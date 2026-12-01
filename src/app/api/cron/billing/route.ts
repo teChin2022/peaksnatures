@@ -265,7 +265,7 @@ export async function GET(req: NextRequest) {
         try {
           const result = await notifyHostAlert(
             host,
-            `แพลน Fixed Rate หมดอายุแล้ว ระบบจะออกใบแจ้งหนี้รายเดือนอัตโนมัติ`,
+            `แพลน Fixed Rate หมดอายุแล้ว ระบบจะออกใบแจ้งหนี้ต่ออายุให้อัตโนมัติ`,
             "แพลน Fixed Rate หมดอายุแล้ว",
           );
           if (result.success) termExpiryNotifications++;
@@ -576,14 +576,15 @@ export async function GET(req: NextRequest) {
 
     // ============================================================
     // DAILY: Bill fixed-rate hosts whose term has run out (or who never had
-    // one) for the whole current month. This used to run on the 1st only, so a
+    // one) for the next term from the 1st of this month: their last term again,
+    // or the shortest one offered. This used to run on the 1st only, so a
     // missed 1st billed nobody that month and a host who settled an overdue
     // invoice mid-month was never billed for it — see ./lapsed for the rule.
     // Hosts mid-term are filtered out here; lapsedTermInvoice re-checks.
     // ============================================================
     const { data: lapsedHosts } = await supabase
       .from("hosts")
-      .select("id, fixed_rate_override, fixed_rate_term_ends_at, name, phone, notification_preference, line_channel_access_token, line_user_id")
+      .select("id, fixed_rate_override, fixed_rate_term_ends_at, fixed_rate_term_months, name, phone, notification_preference, line_channel_access_token, line_user_id")
       .eq("plan_type", "fixed_rate")
       .eq("status", "approved")
       .or(`fixed_rate_term_ends_at.is.null,fixed_rate_term_ends_at.lt.${today}`);
@@ -591,7 +592,7 @@ export async function GET(req: NextRequest) {
     let invoiceCount = 0;
     let invoiceNotifications = 0;
     await runWithConcurrency(
-      (lapsedHosts || []) as { id: string; fixed_rate_override: number | null; fixed_rate_term_ends_at: string | null; name: string; phone: string | null; notification_preference: string | null; line_channel_access_token: string | null; line_user_id: string | null }[],
+      (lapsedHosts || []) as { id: string; fixed_rate_override: number | null; fixed_rate_term_ends_at: string | null; fixed_rate_term_months: number | null; name: string; phone: string | null; notification_preference: string | null; line_channel_access_token: string | null; line_user_id: string | null }[],
       5,
       async (host) => {
         const { data: existing } = await supabase
@@ -609,14 +610,14 @@ export async function GET(req: NextRequest) {
         );
         if (!invoice) return;
 
-        // A comped (฿0) host has nothing to bill, but still rolls onto this
-        // month so the daily term-expiry warnings and the mid-term skip see
+        // A comped (฿0) host has nothing to bill, but still rolls onto the
+        // next term so the daily term-expiry warnings and the mid-term skip see
         // real dates.
         if (invoice.amount <= 0) {
           await supabase
             .from("hosts")
             .update({
-              fixed_rate_term_months: 1,
+              fixed_rate_term_months: invoice.term_months,
               fixed_rate_term_started_at: invoice.period_start,
               fixed_rate_term_ends_at: invoice.period_end,
               updated_by: "system",

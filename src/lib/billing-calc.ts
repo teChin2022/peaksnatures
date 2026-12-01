@@ -73,6 +73,20 @@ export function isValidTermMonths(
 }
 
 /**
+ * The term a lapsed Fixed Rate host is billed for: their last one again, or
+ * the shortest one still offered if it no longer is. 1 (monthly) only when
+ * no terms are configured at all.
+ */
+export function renewalTermMonths(
+  lastTermMonths: number | null,
+  config: FixedRateConfig,
+): number {
+  if (lastTermMonths && isValidTermMonths(lastTermMonths, config)) return lastTermMonths;
+  const offered = getTermTiers(config).map((t) => Number(t.months));
+  return offered.length ? Math.min(...offered) : 1;
+}
+
+/**
  * Compute one upfront invoice covering `months` calendar months starting at
  * `startDate`. The amount is `monthly_rate × months × (1 − discount%)`.
  * `period_end` is the last day of the (startDate.month + months - 1) month.

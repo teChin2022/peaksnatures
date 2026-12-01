@@ -1,4 +1,4 @@
-import { computeImmediateFixedRateInvoice, fixedRateStartDate } from "@/lib/billing-calc";
+import { computeImmediateFixedRateInvoice, fixedRateStartDate, renewalTermMonths } from "@/lib/billing-calc";
 import { fmtDateStr } from "@/lib/format-date";
 import type { Host, PlatformBillingConfig } from "@/types/database";
 import type { CronBillingDates } from "./dates";
@@ -13,16 +13,20 @@ import type { CronBillingDates } from "./dates";
  * for owing, and the next 1st billed the next month. Now any day that finds a
  * lapsed term bills it.
  *
- * Always the whole current month, whatever day the host is caught. It is
- * priced exactly like the host's own re-activation, which fixedRateStartDate
- * also puts on the 1st, so waiting for this and paying up front cost the same.
- * (The one exception is fixedRateStartDate's: a term that ended mid-month is
- * billed from the day after, never twice for days it already covered.)
+ * It renews the host's last term with its discount, or the shortest term
+ * still offered (renewalTermMonths): a 3-month host is not dropped to monthly
+ * billing at the full rate, and a 1-month term is billed only while it is
+ * offered. Whole months from the 1st of the current month, whatever day the
+ * host is caught, priced exactly like the host's own renewal, which
+ * fixedRateStartDate also puts on the 1st, so waiting for this and paying up
+ * front cost the same. (The one exception is fixedRateStartDate's: a term that
+ * ended mid-month is billed from the day after, never twice for days it
+ * already covered.)
  *
  * Kept out of route.ts so it is testable without the whole Supabase surface.
  */
 export function lapsedTermInvoice(
-  host: Pick<Host, "fixed_rate_override" | "fixed_rate_term_ends_at">,
+  host: Pick<Host, "fixed_rate_override" | "fixed_rate_term_ends_at" | "fixed_rate_term_months">,
   hasOpenInvoice: boolean,
   config: PlatformBillingConfig,
   dates: Pick<CronBillingDates, "todayDate" | "today" | "lapsedTermDueDate">,
@@ -37,7 +41,7 @@ export function lapsedTermInvoice(
     ...computeImmediateFixedRateInvoice(
       host,
       config,
-      1,
+      renewalTermMonths(host.fixed_rate_term_months, config),
       fixedRateStartDate({ ...host, plan_type: "fixed_rate" }, dates.todayDate),
     ),
     due_date: dates.lapsedTermDueDate,
@@ -46,15 +50,18 @@ export function lapsedTermInvoice(
 
 /** The host's SMS/LINE for a lapsed-term invoice. */
 export function lapsedInvoiceMessage(
-  invoice: { amount: number; period_start: string; due_date: string },
+  invoice: { amount: number; period_start: string; period_end: string; due_date: string; term_months: number },
   dates: Pick<CronBillingDates, "today" | "tomorrow">,
 ): string {
-  const monthLabel = fmtDateStr(invoice.period_start, "MMMM yyyy", "th"); // e.g. "พฤษภาคม 2569"
+  const title =
+    invoice.term_months > 1
+      ? `ต่ออายุ ${invoice.term_months} เดือน (${fmtDateStr(invoice.period_start, "MMM yyyy", "th")} – ${fmtDateStr(invoice.period_end, "MMM yyyy", "th")})`
+      : `ประจำเดือน${fmtDateStr(invoice.period_start, "MMMM yyyy", "th")}`; // e.g. "ประจำเดือนพฤษภาคม 2569"
   const dueLabel = fmtDateStr(invoice.due_date, "d MMM", "th");
   // A bill due the day it is issued gets no 2-day reminder, so warn here.
   const blockNote =
     invoice.due_date === dates.today
       ? ` หากไม่ชำระ การจองใหม่จะถูกระงับตั้งแต่ ${fmtDateStr(dates.tomorrow, "d MMM", "th")}`
       : "";
-  return `ใบแจ้งหนี้ประจำเดือน${monthLabel} ฿${invoice.amount.toLocaleString()} ครบกำหนดชำระภายใน ${dueLabel}${blockNote} กรุณาเข้าระบบเพื่อชำระเงิน`;
+  return `ใบแจ้งหนี้${title} ฿${invoice.amount.toLocaleString()} ครบกำหนดชำระภายใน ${dueLabel}${blockNote} กรุณาเข้าระบบเพื่อชำระเงิน`;
 }

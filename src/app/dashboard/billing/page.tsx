@@ -12,7 +12,7 @@ import { InvoiceStatusBadge, InvoiceSummary, invoiceStatus, type InvoiceRow } fr
 import { PlanActivationDialog, type PlanQuote } from "@/components/dashboard/plan-activation-dialog";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
 import { billingToday, billingTodayStr } from "@/lib/billing-dates";
-import { computeImmediateFixedRateInvoice, fixedRateStartDate } from "@/lib/billing-calc";
+import { computeImmediateFixedRateInvoice, fixedRateStartDate, renewalTermMonths } from "@/lib/billing-calc";
 import type { Host } from "@/types/database";
 import { getPlanExpiryInfo } from "@/lib/plan-expiry";
 import {
@@ -387,6 +387,12 @@ export default function DashboardBillingPage() {
       fixedRateStartDate({ plan_type: data.plan_type, fixed_rate_term_ends_at: data.fixed_rate_term_ends_at }, billingToday()),
     );
 
+  // The term the cron bills when this one ends (cron/billing/lapsed.ts).
+  const renewalMonths = renewalTermMonths(data.fixed_rate_term_months, {
+    fixed_rate_amount: monthlyRate,
+    fixed_rate_term_tiers: data.fixed_rate_term_tiers || [],
+  });
+
   const daysUntilTermEnd = data.fixed_rate_term_ends_at
     ? Math.ceil(
         (new Date(data.fixed_rate_term_ends_at).getTime() - new Date(todayStr).getTime()) /
@@ -611,12 +617,13 @@ export default function DashboardBillingPage() {
                           {t("daysLeft", { n: daysUntilTermEnd })}
                         </p>
                       )}
-                      {/* What happens next, which hosts used to see only inside the term picker (cron: lapsed.ts bills monthly). */}
+                      {/* What happens next, which hosts used to see only inside the term picker (cron: lapsed.ts renews the term). */}
                       {!termExpired && !data.plan_pending_type && data.effective_fixed_rate != null && (
                         <p className="mt-1 text-sm text-earth-700">
                           {t("afterTerm", {
                             date: fmtDateStr(data.fixed_rate_term_ends_at, "d MMM yyyy", locale),
-                            rate: data.effective_fixed_rate.toLocaleString(),
+                            months: renewalMonths,
+                            amount: termQuote(renewalMonths).amount.toLocaleString(),
                           })}
                         </p>
                       )}
