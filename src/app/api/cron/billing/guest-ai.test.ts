@@ -7,7 +7,7 @@ type Sc = Parameters<typeof chargeGuestAiUsage>[0];
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(new Date("2026-11-20T00:00:00Z")); // the cron's 07:00 Bangkok run
+  vi.setSystemTime(new Date("2026-11-20T00:00:00Z")); // 07:00 Bangkok; the cron now runs at 00:01, same day
 });
 
 describe("chargeGuestAiUsage", () => {

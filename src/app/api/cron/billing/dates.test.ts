@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { cronBillingDates } from "./dates";
 
-/** vercel.json runs the cron at `0 0 * * *` — 07:00 the same day in Bangkok. */
-const SCHEDULED = new Date("2026-09-01T00:00:00Z");
+/** vercel.json runs the cron at `1 17 * * *` — 00:01 the next day in Bangkok. */
+const SCHEDULED = new Date("2026-08-31T17:01:00Z");
+/** The old `0 0 * * *` slot: 07:00 the same Bangkok day. */
+const SEVEN_AM = new Date("2026-09-01T00:00:00Z");
 /** The same Bangkok day, but an instant where UTC still says August. */
 const JUST_AFTER_BANGKOK_MIDNIGHT = new Date("2026-08-31T18:00:00Z");
 
@@ -26,18 +28,19 @@ describe("cronBillingDates", () => {
       isFirstOfMonth: true,
       monthStart: "2026-09-01",
       monthEnd: "2026-09-30",
-      monthDueDate: "2026-09-05",
-      lapsedTermDueDate: "2026-09-05",
+      monthDueDate: "2026-09-01",
+      lapsedTermDueDate: "2026-09-01",
     });
   });
 
   describe("lapsedTermDueDate — when a lapsed Fixed Rate term's bill falls due", () => {
-    it("is the usual 5th when the term is billed on the 1st", () => {
-      expect(cronBillingDates(JUST_AFTER_BANGKOK_MIDNIGHT).lapsedTermDueDate).toBe("2026-09-05");
+    // Due the day it is issued, so an unpaid host is blocked from the 2nd.
+    it("is the 1st itself when the term is billed on the 1st", () => {
+      expect(cronBillingDates(JUST_AFTER_BANGKOK_MIDNIGHT).lapsedTermDueDate).toBe("2026-09-01");
     });
 
-    // A late payer settled on 2 Oct and is billed for October on the 3rd. The
-    // 5th would give them two days; the 6th onwards would block them on sight.
+    // A late payer settled on 2 Oct and is billed for October on the 3rd. Due
+    // that day, they would be blocked again the morning after they paid.
     it("is five days out on any later day", () => {
       expect(cronBillingDates(new Date("2026-10-03T00:00:00Z")).lapsedTermDueDate).toBe("2026-10-08");
       expect(cronBillingDates(new Date("2026-10-20T00:00:00Z")).lapsedTermDueDate).toBe("2026-10-25");
@@ -48,9 +51,10 @@ describe("cronBillingDates", () => {
     });
   });
 
-  it("gives the same answer whether it fires at 00:00 UTC or just after Bangkok midnight", () => {
+  it("gives the same answer whether it fires just after Bangkok midnight or at 07:00", () => {
     // The point of anchoring to the billing calendar: the result is a property
     // of the day, not of what time vercel.json happens to fire.
+    expect(cronBillingDates(SEVEN_AM)).toEqual(cronBillingDates(SCHEDULED));
     expect(cronBillingDates(JUST_AFTER_BANGKOK_MIDNIGHT)).toEqual(
       cronBillingDates(SCHEDULED),
     );
@@ -89,7 +93,7 @@ describe("cronBillingDates", () => {
       expect(cronBillingDates(new Date("2026-02-15T03:00:00Z"))).toMatchObject({
         monthStart: "2026-02-01",
         monthEnd: "2026-02-28",
-        monthDueDate: "2026-02-05",
+        monthDueDate: "2026-02-01",
       });
     });
 
