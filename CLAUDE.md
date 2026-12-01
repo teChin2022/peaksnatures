@@ -168,7 +168,8 @@ For large changes:
   host's edit shows within 30s. Their loaders throw on a failed read so an
   error is never cached as "not found". `/api/bookings/availability` has no
   CDN header on purpose: `revalidateTag` does not clear a CDN copy.
-- The cron's dates rely on `vercel.json` running it at `0 0 * * *`. If a change
+- `vercel.json` runs the cron at `1 17 * * *` (00:01 Bangkok); its dates come
+  from `billingToday()`, not the run time. If a change
   only holds under the current config, say so.
 
 ### 5. Security
@@ -506,7 +507,8 @@ or `fixed_rate` (monthly, always billed upfront). Plan changes apply at once.
   restarts from the 1st. A running term renews like an activation and starts
   the day after it ends. `term_months = 1` means the cron bills month by month.
 - The cron bills a lapsed term (ended or never set) **every day**: the whole
-  current month, due the 5th if billed on the 1st, else five days out
+  current month, due the 1st itself if billed on the 1st (blocked from 00:00
+  on the 2nd), else five days out
   (`src/app/api/cron/billing/lapsed.ts`). A host still owing an invoice is
   skipped, so bills never stack.
 - Nothing writes `plan_pending_*` any more. The cron's apply-pending section

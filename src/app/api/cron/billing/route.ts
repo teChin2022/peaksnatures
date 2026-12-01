@@ -10,7 +10,7 @@ import {
 } from "@/lib/billing";
 import { cronBillingDates } from "./dates";
 import { chargeGuestAiUsage } from "./guest-ai";
-import { lapsedTermInvoice } from "./lapsed";
+import { lapsedInvoiceMessage, lapsedTermInvoice } from "./lapsed";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
 import { GRACE_PERIOD_DAYS } from "@/lib/plan-expiry";
 import { sendSms, notifyHostAlert } from "@/lib/notifications";
@@ -318,8 +318,8 @@ export async function GET(req: NextRequest) {
     // ============================================================
     // DAILY: Mark overdue invoices
     // Fixed-rate gets no grace window — an invoice blocks the host the day
-    // after its due date. Monthly invoices are due on the 5th, so an unpaid
-    // host stops taking new bookings on the 6th. Flipping the status here
+    // after its due date. Monthly invoices are due on the 1st, so an unpaid
+    // host stops taking new bookings on the 2nd. Flipping the status here
     // keeps /admin/billing and the host's invoice list in sync with the block.
     // ============================================================
     const { data: overdueInvoices } = await supabase
@@ -661,9 +661,7 @@ export async function GET(req: NextRequest) {
           },
         });
 
-        const monthLabel = fmtDateStr(invoice.period_start, "MMMM yyyy", "th"); // e.g. "พฤษภาคม 2569"
-        const dueLabel = fmtDateStr(invoice.due_date, "d MMM", "th");
-        const message = `ใบแจ้งหนี้ประจำเดือน${monthLabel} ฿${invoice.amount.toLocaleString()} ครบกำหนดชำระภายใน ${dueLabel} กรุณาเข้าระบบเพื่อชำระเงิน`;
+        const message = lapsedInvoiceMessage(invoice, dates);
         try {
           const preference = host.notification_preference || "sms";
           let sent = false;

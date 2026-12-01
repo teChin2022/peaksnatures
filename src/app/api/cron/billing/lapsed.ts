@@ -1,4 +1,5 @@
 import { computeImmediateFixedRateInvoice, fixedRateStartDate } from "@/lib/billing-calc";
+import { fmtDateStr } from "@/lib/format-date";
 import type { Host, PlatformBillingConfig } from "@/types/database";
 import type { CronBillingDates } from "./dates";
 
@@ -41,4 +42,19 @@ export function lapsedTermInvoice(
     ),
     due_date: dates.lapsedTermDueDate,
   };
+}
+
+/** The host's SMS/LINE for a lapsed-term invoice. */
+export function lapsedInvoiceMessage(
+  invoice: { amount: number; period_start: string; due_date: string },
+  dates: Pick<CronBillingDates, "today" | "tomorrow">,
+): string {
+  const monthLabel = fmtDateStr(invoice.period_start, "MMMM yyyy", "th"); // e.g. "พฤษภาคม 2569"
+  const dueLabel = fmtDateStr(invoice.due_date, "d MMM", "th");
+  // A bill due the day it is issued gets no 2-day reminder, so warn here.
+  const blockNote =
+    invoice.due_date === dates.today
+      ? ` หากไม่ชำระ การจองใหม่จะถูกระงับตั้งแต่ ${fmtDateStr(dates.tomorrow, "d MMM", "th")}`
+      : "";
+  return `ใบแจ้งหนี้ประจำเดือน${monthLabel} ฿${invoice.amount.toLocaleString()} ครบกำหนดชำระภายใน ${dueLabel}${blockNote} กรุณาเข้าระบบเพื่อชำระเงิน`;
 }
