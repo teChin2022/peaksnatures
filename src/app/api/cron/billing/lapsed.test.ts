@@ -5,9 +5,24 @@ import { billingTodayStr, isInvoiceBlocking } from "@/lib/billing-dates";
 import { makeBillingConfig } from "../../../../../test/fixtures/db";
 
 const CONFIG = makeBillingConfig({ fixed_rate_amount: 1500 });
-const host = (fixed_rate_term_ends_at: string | null, fixed_rate_override: number | null = null) => ({
+const host = (
+  fixed_rate_term_ends_at: string | null,
+  fixed_rate_override: number | null = null,
+  fixed_rate_term_months: number | null = null,
+) => ({
   fixed_rate_term_ends_at,
   fixed_rate_override,
+  fixed_rate_term_months,
+});
+
+// The owner's settings on 1 Dec 2569: no 1-month term on offer.
+const TIERS_3_6_9 = makeBillingConfig({
+  fixed_rate_amount: 750,
+  fixed_rate_term_tiers: [
+    { months: 3, discount_pct: 0 },
+    { months: 6, discount_pct: 5 },
+    { months: 9, discount_pct: 10 },
+  ],
 });
 
 /** The cron's 00:01 Bangkok run on the given Bangkok date. */
@@ -79,6 +94,50 @@ describe("lapsedTermInvoice", () => {
     });
   });
 
+  describe("renews the term rather than falling back to monthly", () => {
+    // 1 Dec 2569: a host on a 1-month term was billed ฿750 for one month
+    // although only 3, 6 and 9-month terms were offered.
+    it("bills the shortest offered term when the host's last one is no longer offered", () => {
+      expect(lapsedTermInvoice(host("2026-11-30", null, 1), false, TIERS_3_6_9, runOn("2026-12-01"))).toMatchObject({
+        amount: 2250,
+        period_start: "2026-12-01",
+        period_end: "2027-02-28",
+        term_months: 3,
+        discount_pct: 0,
+        due_date: "2026-12-01",
+      });
+    });
+
+    it("renews the host's own term with its discount", () => {
+      expect(lapsedTermInvoice(host("2026-11-30", null, 6), false, TIERS_3_6_9, runOn("2026-12-01"))).toMatchObject({
+        amount: 4275, // 750 × 6 × 95%
+        period_start: "2026-12-01",
+        period_end: "2027-05-31",
+        term_months: 6,
+        discount_pct: 5,
+      });
+    });
+
+    it("bills a host who never had a term the shortest offered term", () => {
+      expect(lapsedTermInvoice(host(null), false, TIERS_3_6_9, runOn("2026-12-14"))).toMatchObject({
+        amount: 2250,
+        period_start: "2026-12-01",
+        period_end: "2027-02-28",
+        term_months: 3,
+        due_date: "2026-12-19",
+      });
+    });
+
+    it("bills a term that ended mid-month from the day after, then the whole months", () => {
+      expect(lapsedTermInvoice(host("2026-12-15", null, 3), false, TIERS_3_6_9, runOn("2026-12-17"))).toMatchObject({
+        amount: 2637, // 16 of 31 days (387) + 3 × 750
+        period_start: "2026-12-16",
+        period_end: "2027-03-31",
+        term_months: 3,
+      });
+    });
+  });
+
   describe("skips", () => {
     it("a host mid-term, who already paid up front", () => {
       expect(lapsedTermInvoice(host("2026-12-31"), false, CONFIG, runOn("2026-10-03"))).toBeNull();
@@ -102,6 +161,13 @@ describe("lapsedInvoiceMessage", () => {
   it("warns a 1st-of-month bill that bookings stop the next day", () => {
     expect(lapsedInvoiceMessage(bill("2026-10-01"), runOn("2026-10-01"))).toBe(
       "ใบแจ้งหนี้ประจำเดือนตุลาคม 2569 ฿1,500 ครบกำหนดชำระภายใน 1 ต.ค. หากไม่ชำระ การจองใหม่จะถูกระงับตั้งแต่ 2 ต.ค. กรุณาเข้าระบบเพื่อชำระเงิน",
+    );
+  });
+
+  it("names the months of a renewal longer than one", () => {
+    const invoice = lapsedTermInvoice(host("2026-11-30", null, 1), false, TIERS_3_6_9, runOn("2026-12-01"))!;
+    expect(lapsedInvoiceMessage(invoice, runOn("2026-12-01"))).toBe(
+      "ใบแจ้งหนี้ต่ออายุ 3 เดือน (ธ.ค. 2569 – ก.พ. 2570) ฿2,250 ครบกำหนดชำระภายใน 1 ธ.ค. หากไม่ชำระ การจองใหม่จะถูกระงับตั้งแต่ 2 ธ.ค. กรุณาเข้าระบบเพื่อชำระเงิน",
     );
   });
 

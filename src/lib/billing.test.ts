@@ -9,6 +9,7 @@ import {
   getFixedRateDiscount,
   isValidTermMonths,
 } from "@/lib/billing";
+import { renewalTermMonths } from "@/lib/billing-calc";
 import { makeBillingConfig } from "../../test/fixtures/db";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
 
@@ -123,6 +124,31 @@ describe("isValidTermMonths", () => {
 
   it("rejects everything when no terms are configured", () => {
     expect(isValidTermMonths(12, makeBillingConfig({ fixed_rate_term_tiers: null as never }))).toBe(false);
+  });
+});
+
+describe("renewalTermMonths", () => {
+  const config = makeBillingConfig({
+    fixed_rate_term_tiers: [
+      { months: 6, discount_pct: 5 },
+      { months: 3, discount_pct: 0 },
+      { months: 9, discount_pct: 10 },
+    ],
+  });
+
+  it("renews the host's last term while it is offered", () => {
+    expect(renewalTermMonths(6, config)).toBe(6);
+  });
+
+  it("falls back to the shortest offered term, whatever order the tiers are in", () => {
+    expect(renewalTermMonths(1, config)).toBe(3);
+    expect(renewalTermMonths(12, config)).toBe(3);
+    expect(renewalTermMonths(null, config)).toBe(3);
+  });
+
+  it("bills monthly only when no terms are configured", () => {
+    expect(renewalTermMonths(6, makeBillingConfig({ fixed_rate_term_tiers: [] }))).toBe(1);
+    expect(renewalTermMonths(null, makeBillingConfig({ fixed_rate_term_tiers: null as never }))).toBe(1);
   });
 });
 

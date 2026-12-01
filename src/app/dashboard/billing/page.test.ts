@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next-intl", () => ({
-  useTranslations: () => (key: string, values?: Record<string, string>) => (values?.min ? `${key}:${values.min}` : key),
+  useTranslations: () => (key: string, values?: Record<string, string>) =>
+    values?.min ? `${key}:${values.min}` : values?.amount ? `${key}:${values.months}:${values.amount}` : key,
   useLocale: () => "th",
 }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/billing", useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
@@ -90,5 +91,19 @@ describe("BillingPage: a running Fixed Rate term", () => {
     await render(billing({ fixed_rate_term_months: 3, fixed_rate_term_started_at: "2026-09-01", fixed_rate_term_ends_at: "2026-11-30" }));
     vi.useRealTimers();
     expect(container.textContent).toContain("afterTerm");
+  });
+
+  // Matches the cron's lapsed-term bill: the same term again, or the shortest offered.
+  it("quotes the term the cron will renew, not the monthly rate", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-17T05:00:00Z"));
+    await render(billing({
+      plan_type: "fixed_rate",
+      effective_fixed_rate: 750,
+      fixed_rate_term_tiers: [{ months: 3, discount_pct: 0 }, { months: 6, discount_pct: 5 }, { months: 9, discount_pct: 10 }],
+      fixed_rate_term_months: 1, fixed_rate_term_started_at: "2026-11-01", fixed_rate_term_ends_at: "2026-11-30",
+    }));
+    vi.useRealTimers();
+    expect(container.textContent).toContain("afterTerm:3:2,250");
   });
 });

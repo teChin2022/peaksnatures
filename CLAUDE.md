@@ -505,9 +505,12 @@ or `fixed_rate` (monthly, always billed upfront). Plan changes apply at once.
   `computeImmediateFixedRateInvoice` (`src/lib/billing.ts`) prorates the rest
   of the month at the day rate, plus whole discounted months. A lapsed term
   restarts from the 1st. A running term renews like an activation and starts
-  the day after it ends. `term_months = 1` means the cron bills month by month.
-- The cron bills a lapsed term (ended or never set) **every day**: the whole
-  current month, due the 1st itself if billed on the 1st (blocked from 00:00
+  the day after it ends. `term_months = 1` means the cron bills month by month,
+  but only while a 1-month tier is offered.
+- The cron bills a lapsed term (ended or never set) **every day**: the host's
+  last term again with its discount, or the shortest tier still offered
+  (`renewalTermMonths`, `src/lib/billing-calc.ts`, also quoted on the host's
+  billing card), from the 1st of the current month, due the 1st itself if billed on the 1st (blocked from 00:00
   on the 2nd), else five days out
   (`src/app/api/cron/billing/lapsed.ts`). A host still owing an invoice is
   skipped, so bills never stack.
