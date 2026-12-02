@@ -970,3 +970,19 @@ test.describe("the guest AI assistant", () => {
     });
   }
 });
+
+test.describe("a host who can't take bookings", () => {
+  // A real blocked host (unpaid past the due date, a Free plan expired 7+ days, or a wallet negative too long):
+  // the redirect is decided on the server, so no payload rewrite can stand in for one.
+  const blockedSlug = process.env.E2E_BLOCKED_SLUG;
+
+  test("sends a /book link, promo and all, to the landing that says bookings are paused", async ({ page, context }) => {
+    test.skip(!blockedSlug, "Set E2E_BLOCKED_SLUG to the slug of a homestay whose host is blocked.");
+    session = await startSession(page, context);
+    await page.goto(`/${blockedSlug}/book?promo=E2E`);
+
+    await expect(page).toHaveURL(new RegExp(`/${blockedSlug}$`));
+    await expect(page.getByText(T.booking.unavailableTitle).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: T.booking.bookHouse })).toHaveCount(0);
+  });
+});

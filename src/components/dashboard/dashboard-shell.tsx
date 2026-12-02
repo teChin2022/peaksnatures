@@ -9,8 +9,9 @@ import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
 import { getPlanExpiryInfo, type PlanExpiryInfo } from "@/lib/plan-expiry";
 import { blockingInvoiceFilter } from "@/lib/billing-dates";
+import { fmtDateStr } from "@/lib/format-date";
 import Link from "next/link";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 
 interface DashboardShellProps {
   children: React.ReactNode;
@@ -22,13 +23,15 @@ export function DashboardShell({ children }: DashboardShellProps) {
   const t = useTranslations("billing");
   const tc = useTranslations("common");
   const tNav = useTranslations("dashboardNav");
+  const locale = useLocale();
   const pageKey = navKeyFor(pathname);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [brandName, setBrandName] = useState("Peaksnature");
   const [brandLogo, setBrandLogo] = useState<string | null>(null);
   const [expiryInfo, setExpiryInfo] = useState<PlanExpiryInfo | null>(null);
-  const [invoiceBlocked, setInvoiceBlocked] = useState(false);
+  // The oldest unpaid Fixed Rate invoice past its due date: what the banner says is owed.
+  const [blockingInvoice, setBlockingInvoice] = useState<{ amount: number; due_date: string } | null>(null);
   const [role, setRole] = useState<DashboardRole>(null);
   const [accountEmail, setAccountEmail] = useState<string | null>(null);
   // Staff cannot open billing, so they get a plain notice when guests cannot book.
@@ -87,13 +90,14 @@ export function DashboardShell({ children }: DashboardShellProps) {
       if (!staff && hostRow.plan_type === "fixed_rate") {
         const { data: pastDue } = await supabase
           .from("invoices")
-          .select("id")
+          .select("amount, due_date")
           .eq("host_id", hostRow.id)
           .or(blockingInvoiceFilter())
+          .order("due_date")
           .limit(1);
-        setInvoiceBlocked(((pastDue as unknown[] | null)?.length ?? 0) > 0);
+        setBlockingInvoice((pastDue as { amount: number; due_date: string }[] | null)?.[0] ?? null);
       } else {
-        setInvoiceBlocked(false);
+        setBlockingInvoice(null);
       }
 
       const { data: homestay } = await supabase
@@ -176,18 +180,26 @@ export function DashboardShell({ children }: DashboardShellProps) {
         )}
 
         {/* Fixed-rate banner — unpaid invoice past its due date */}
-        {invoiceBlocked && (
+        {/* Red banners with a button: on phones (max-sm) the button wraps under the text, which then gets the full width. */}
+        {blockingInvoice && (
           <div className="mx-4 sm:mx-6 lg:mx-8 mt-4">
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 flex items-center gap-3">
+            <div role="status" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 flex items-center gap-3 max-sm:flex-wrap">
               <div className="rounded-lg bg-red-100 p-2 shrink-0">
                 <ShieldAlert className="h-4 w-4 text-red-600" />
               </div>
-              <div className="flex-1 min-w-0">
+              <div className="flex-1 min-w-0 max-sm:basis-[calc(100%-2.75rem)]">
                 <p className="text-sm font-medium text-red-800">{t("blockedTitle")}</p>
-                <p className="text-sm text-red-700 mt-0.5">{t("invoiceBlockedDesc")}</p>
+                <p className="text-sm text-red-700 mt-0.5">
+                  {t("invoiceBlockedDesc", {
+                    amount: blockingInvoice.amount.toLocaleString(),
+                    date: fmtDateStr(blockingInvoice.due_date, "d MMM yyyy", locale),
+                  })}
+                </p>
+                {/* The same gate refuses these too; hosts used to find out one toast at a time. */}
+                <p className="text-sm text-red-700 mt-0.5">{t("blockedAlsoStops")}</p>
               </div>
               {/* Button asChild: one control, not a button inside a link (two tab stops). */}
-              <Button asChild size="sm" className="bg-red-600 hover:bg-red-700 text-white text-sm shrink-0 max-sm:h-10">
+              <Button asChild size="sm" className="bg-red-600 hover:bg-red-700 text-white text-sm shrink-0 max-sm:h-10 max-sm:ml-11">
                 <Link href="/dashboard/billing">{t("payNow")}</Link>
               </Button>
             </div>
@@ -197,16 +209,17 @@ export function DashboardShell({ children }: DashboardShellProps) {
         {/* Commission owner: the wallet stayed negative past the grace days. */}
         {role === "owner" && walletBlocked && (
           <div className="mx-4 sm:mx-6 lg:mx-8 mt-4">
-            <div role="status" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 flex items-center gap-3">
+            <div role="status" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 flex items-center gap-3 max-sm:flex-wrap">
               <div className="rounded-lg bg-red-100 p-2 shrink-0">
                 <ShieldAlert className="h-4 w-4 text-red-600" />
               </div>
-              <div className="flex-1 min-w-0">
+              <div className="flex-1 min-w-0 max-sm:basis-[calc(100%-2.75rem)]">
                 <p className="text-sm font-medium text-red-800">{t("blockedTitle")}</p>
                 <p className="text-sm text-red-700 mt-0.5">{t("walletBlockedDesc")}</p>
+                <p className="text-sm text-red-700 mt-0.5">{t("blockedAlsoStops")}</p>
               </div>
               {/* Button asChild: one control, not a button inside a link (two tab stops). */}
-              <Button asChild size="sm" className="bg-red-600 hover:bg-red-700 text-white text-sm shrink-0 max-sm:h-10">
+              <Button asChild size="sm" className="bg-red-600 hover:bg-red-700 text-white text-sm shrink-0 max-sm:h-10 max-sm:ml-11">
                 <Link href="/dashboard/wallet">{t("topUpNow")}</Link>
               </Button>
             </div>
@@ -223,6 +236,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-red-800">{t("staffBlockedTitle")}</p>
                 <p className="text-sm text-red-700 mt-0.5">{t("staffBlockedDesc")}</p>
+                <p className="text-sm text-red-700 mt-0.5">{t("blockedAlsoStops")}</p>
               </div>
             </div>
           </div>
@@ -231,16 +245,17 @@ export function DashboardShell({ children }: DashboardShellProps) {
         {/* Plan expiry banner — blocked */}
         {expiryInfo?.phase === "blocked" && (
           <div className="mx-4 sm:mx-6 lg:mx-8 mt-4">
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 flex items-center gap-3">
+            <div role="status" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 flex items-center gap-3 max-sm:flex-wrap">
               <div className="rounded-lg bg-red-100 p-2 shrink-0">
                 <ShieldAlert className="h-4 w-4 text-red-600" />
               </div>
-              <div className="flex-1 min-w-0">
+              <div className="flex-1 min-w-0 max-sm:basis-[calc(100%-2.75rem)]">
                 <p className="text-sm font-medium text-red-800">{t("blockedTitle")}</p>
                 <p className="text-sm text-red-700 mt-0.5">{t("blockedDesc")}</p>
+                <p className="text-sm text-red-700 mt-0.5">{t("blockedAlsoStops")}</p>
               </div>
               {/* Button asChild: one control, not a button inside a link (two tab stops). */}
-              <Button asChild size="sm" className="bg-red-600 hover:bg-red-700 text-white text-sm shrink-0 max-sm:h-10">
+              <Button asChild size="sm" className="bg-red-600 hover:bg-red-700 text-white text-sm shrink-0 max-sm:h-10 max-sm:ml-11">
                 <Link href="/dashboard/billing">{t("upgradePlan")}</Link>
               </Button>
             </div>

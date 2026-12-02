@@ -225,7 +225,9 @@ From earlier sessions with the owner:
     in `src/components/booking/reveal.tsx`, CSS in `globals.css`).
   - The verified badge shows only for verified hosts; "last booking" only
     within 30 days.
-  - Blocked hosts show the unavailable notice.
+  - Blocked hosts show the unavailable notice. Their `/book` redirects to
+    the landing (owner, 2026-12-02: on `/book` a guest could choose a house
+    and "จองเลย" then did nothing).
   - Phones: 3 gallery tiles, then "Show all"; reviews in a swipe row; read
     more expands in place.
   - House rows stack on phones (3:2 photo over the details) and alternate

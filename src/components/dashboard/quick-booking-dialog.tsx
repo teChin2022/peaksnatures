@@ -37,6 +37,7 @@ import {
 import { Calendar } from "@/components/ui/calendar";
 import { toast } from "sonner";
 import { isValidEmail, isValidPhone, sanitizePhoneInput } from "@/lib/utils";
+import { hostErrorKey } from "@/lib/host-error";
 
 interface Room {
   id: string;
@@ -75,6 +76,7 @@ export function QuickBookingDialog({
   defaultCheckOut,
 }: QuickBookingDialogProps) {
   const t = useTranslations("dashboard");
+  const th = useTranslations("hostErrors");
   const locale = useLocale();
 
 
@@ -195,7 +197,9 @@ export function QuickBookingDialog({
         } else if (err.error === "DATES_HELD") {
           toast.error(t("datesHeld"));
         } else {
-          toast.error(t("quickBookingError"));
+          // A host blocked for an unpaid bill learns why, not "could not create the booking".
+          const hostKey = hostErrorKey(err);
+          toast.error(hostKey ? th(hostKey) : t("quickBookingError"));
         }
         setSaving(false);
         return;

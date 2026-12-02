@@ -2,11 +2,14 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createSupabaseMock } from "../../../test/helpers/supabase";
+import { createSupabaseMock, type QueryResponse } from "../../../test/helpers/supabase";
 
 const h = vi.hoisted(() => ({ createClient: vi.fn(), pathname: "/dashboard" }));
 
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+vi.mock("next-intl", () => ({
+  useTranslations: () => (key: string, values?: Record<string, string>) => (values ? `${key}:${Object.values(values).join(",")}` : key),
+  useLocale: () => "th",
+}));
 vi.mock("next/navigation", () => ({ usePathname: () => h.pathname, useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("next/link", () => ({
   default: ({ children, href }: { children: unknown; href: string }) => createElement("a", { href }, children as never),
@@ -23,7 +26,7 @@ let container: HTMLDivElement;
 let root: Root;
 let fetchMock: ReturnType<typeof vi.fn>;
 
-async function render(signedInAs: string, host: Record<string, unknown> = {}) {
+async function render(signedInAs: string, host: Record<string, unknown> = {}, tables: Record<string, QueryResponse | QueryResponse[]> = {}) {
   h.createClient.mockReturnValue(
     createSupabaseMock({
       user: { id: signedInAs, email: `${signedInAs}@example.com` } as { id: string },
@@ -31,6 +34,7 @@ async function render(signedInAs: string, host: Record<string, unknown> = {}) {
         // An expired free plan: the owner's blocked banner would show.
         hosts: { data: { id: "host-1", user_id: "owner-1", plan_type: "free", plan_free_expires_at: "2020-01-01", plan_pending_type: null, ...host } },
         homestays: { data: { name: "Doi Homestay", logo_url: null } },
+        ...tables,
       },
     }),
   );
@@ -104,6 +108,53 @@ describe("DashboardShell: a Commission owner's wallet", () => {
     await render("owner-1", { plan_type: "commission", plan_free_expires_at: null });
 
     expect(container.textContent).not.toContain("walletBlockedDesc");
+  });
+});
+
+// A Fixed Rate bill unpaid past its due date. The banner said only "new bookings paused":
+// not what was owed, nor that check-ins, date changes and quick bookings stop too.
+const FIXED_RATE = { plan_type: "fixed_rate", plan_free_expires_at: null };
+const OVERDUE: QueryResponse = { data: [{ amount: 4275, due_date: "2026-12-01" }] };
+const statusText = () => [...container.querySelectorAll("[role=status]")].map((el) => el.textContent).join(" | ");
+
+describe("DashboardShell: a Fixed Rate invoice past its due date", () => {
+  it("names the amount and the due date, with a link to pay", async () => {
+    await render("owner-1", FIXED_RATE, { invoices: OVERDUE });
+
+    expect(statusText()).toContain("invoiceBlockedDesc:4,275,1 ธ.ค. 2569");
+    expect(links()).toContain("/dashboard/billing");
+  });
+
+  it("goes once the invoice is paid, when the pay dialog says so", async () => {
+    await render("owner-1", FIXED_RATE, { invoices: [OVERDUE, { data: [] }] });
+    expect(container.textContent).toContain("invoiceBlockedDesc");
+
+    await act(async () => window.dispatchEvent(new Event("host:plan-changed")));
+    await act(async () => {});
+    expect(container.textContent).not.toContain("invoiceBlockedDesc");
+  });
+});
+
+describe("DashboardShell: what else stops while bookings are paused", () => {
+  it("is on the expired Free plan's banner", async () => {
+    await render("owner-1");
+    expect(statusText()).toContain("blockedAlsoStops");
+  });
+
+  it("is on the unpaid invoice's banner", async () => {
+    await render("owner-1", FIXED_RATE, { invoices: OVERDUE });
+    expect(statusText()).toContain("blockedAlsoStops");
+  });
+
+  it("is on the wallet's banner", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ id: "host-1", role: "owner", bookingBlocked: true }) });
+    await render("owner-1", { plan_type: "commission", plan_free_expires_at: null });
+    expect(statusText()).toContain("blockedAlsoStops");
+  });
+
+  it("is on the staff notice", async () => {
+    await render("staff-1");
+    expect(statusText()).toContain("blockedAlsoStops");
   });
 });
 

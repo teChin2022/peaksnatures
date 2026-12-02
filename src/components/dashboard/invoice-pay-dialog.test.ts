@@ -72,3 +72,27 @@ describe("InvoicePayDialog: a refused slip", () => {
     expect(alertText()).toBe("network");
   });
 });
+
+// The dashboard's "bookings paused" banner re-checks on this event; paying used to leave it up until a reload.
+describe("InvoicePayDialog: a paid invoice", () => {
+  const listen = () => {
+    const heard = vi.fn();
+    window.addEventListener("host:plan-changed", heard);
+    return heard;
+  };
+
+  it("tells the dashboard shell, so the unpaid banner goes", async () => {
+    const heard = listen();
+    await payWith({ success: true });
+    expect(onPaid).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveBeenCalledTimes(1);
+    window.removeEventListener("host:plan-changed", heard);
+  });
+
+  it("stays quiet when the slip is refused", async () => {
+    const heard = listen();
+    await payWith({ verified: false, message: "Slip is too old." });
+    expect(heard).not.toHaveBeenCalled();
+    window.removeEventListener("host:plan-changed", heard);
+  });
+});

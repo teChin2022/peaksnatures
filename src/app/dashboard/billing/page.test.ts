@@ -107,3 +107,55 @@ describe("BillingPage: a running Fixed Rate term", () => {
     expect(container.textContent).toContain("afterTerm:3:2,250");
   });
 });
+
+// 2026-12-02: an overdue invoice said "pay by {a date already gone}", and the term box above the
+// pay box offered a new term, which the server refuses while an invoice is open (UNPAID_INVOICE).
+describe("BillingPage: an open Fixed Rate invoice", () => {
+  const LAPSED = { fixed_rate_term_months: 3, fixed_rate_term_started_at: "2026-09-01", fixed_rate_term_ends_at: "2026-11-30" };
+  const invoice = (due_date: string) => ({
+    id: "inv-1", amount: 4275, period_start: "2026-12-01", period_end: "2027-02-28", status: "pending", due_date,
+    paid_at: null, term_months: 3, discount_pct: 5, slip_trans_ref: null, easyslip_verified: false,
+  });
+  const renewButton = () => [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("renewTerm"));
+  const at = async (iso: string, data: Record<string, unknown>) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(iso));
+    await render(billing(data));
+  };
+
+  afterEach(() => vi.useRealTimers());
+
+  it("says an overdue invoice was due, instead of asking to pay by a date gone by", async () => {
+    await at("2026-12-02T05:00:00Z", { ...LAPSED, invoices: [invoice("2026-12-01")] });
+    expect(container.textContent).toContain("overdueConsequence");
+    expect(container.textContent).not.toContain("payByConsequence");
+  });
+
+  it("keeps 'pay by' on its due date", async () => {
+    await at("2026-12-01T05:00:00Z", { ...LAPSED, invoices: [invoice("2026-12-01")] });
+    expect(container.textContent).toContain("payByConsequence");
+    expect(container.textContent).not.toContain("overdueConsequence");
+  });
+
+  it("offers no new term while the invoice is open, only paying it", async () => {
+    await at("2026-12-02T05:00:00Z", { ...LAPSED, invoices: [invoice("2026-12-01")] });
+    expect(renewButton()).toBeUndefined();
+    expect(container.textContent).not.toContain("termExpired");
+    expect(container.textContent).toContain("payNow");
+  });
+
+  it("does not promise a renewal 'unless you choose a new term' while an invoice is open", async () => {
+    await at("2026-12-02T05:00:00Z", {
+      fixed_rate_term_months: 3, fixed_rate_term_started_at: "2026-10-01", fixed_rate_term_ends_at: "2026-12-31",
+      invoices: [invoice("2026-12-05")],
+    });
+    expect(container.textContent).not.toContain("afterTerm");
+    expect(renewButton()).toBeUndefined();
+  });
+
+  it("still offers a new term once nothing is owed", async () => {
+    await at("2026-12-02T05:00:00Z", { ...LAPSED, invoices: [] });
+    expect(container.textContent).toContain("termExpired");
+    expect(renewButton()).toBeDefined();
+  });
+});

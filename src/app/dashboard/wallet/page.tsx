@@ -314,6 +314,8 @@ export default function WalletPage() {
         setTopupAmount("");
         fetchBilling();
         fetchTransactions(1);
+        // The dashboard shell re-checks its "bookings paused" banner on this; it stayed up until a reload.
+        window.dispatchEvent(new Event("host:plan-changed"));
       } else {
         setTopupError(slipErrorKey(d));
       }
