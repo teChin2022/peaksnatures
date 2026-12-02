@@ -10,7 +10,7 @@ import {
 } from "@/lib/billing";
 import { cronBillingDates } from "./dates";
 import { chargeGuestAiUsage } from "./guest-ai";
-import { lapsedInvoiceMessage, lapsedTermInvoice } from "./lapsed";
+import { lapsedInvoiceMessage, lapsedTermInvoice, termExpiryMessage } from "./lapsed";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
 import { GRACE_PERIOD_DAYS } from "@/lib/plan-expiry";
 import { sendSms, notifyHostAlert } from "@/lib/notifications";
@@ -232,10 +232,9 @@ export async function GET(req: NextRequest) {
       async (host) => {
         if (!host.fixed_rate_term_ends_at) return;
         try {
-          const endDate = fmtDateStr(host.fixed_rate_term_ends_at, "d MMM", "th");
           const result = await notifyHostAlert(
             host,
-            `แพลน Fixed Rate จะหมดอายุใน 7 วัน (${endDate}) เข้าระบบต่ออายุรับส่วนลด`,
+            termExpiryMessage(dates),
             "แพลน Fixed Rate ใกล้หมดอายุ",
           );
           if (result.success) termExpiryPreNotifications++;

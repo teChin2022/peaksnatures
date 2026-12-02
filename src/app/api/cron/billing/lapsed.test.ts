@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lapsedInvoiceMessage, lapsedTermInvoice } from "./lapsed";
+import { lapsedInvoiceMessage, lapsedTermInvoice, termExpiryMessage } from "./lapsed";
 import { cronBillingDates } from "./dates";
 import { billingTodayStr, isInvoiceBlocking } from "@/lib/billing-dates";
 import { makeBillingConfig } from "../../../../../test/fixtures/db";
@@ -174,6 +174,25 @@ describe("lapsedInvoiceMessage", () => {
   it("leaves a mid-month bill's text as it was", () => {
     expect(lapsedInvoiceMessage(bill("2026-10-03"), runOn("2026-10-03"))).toBe(
       "ใบแจ้งหนี้ประจำเดือนตุลาคม 2569 ฿1,500 ครบกำหนดชำระภายใน 8 ต.ค. กรุณาเข้าระบบเพื่อชำระเงิน",
+    );
+  });
+});
+
+describe("termExpiryMessage — the alert 7 days before a term ends", () => {
+  // Billed on the 1st and due that day: the only warning that comes in time.
+  it("tells a term ending on a month's last day that the 1st's bill is due that day", () => {
+    expect(termExpiryMessage(runOn("2026-12-24"))).toBe(
+      "แพลน Fixed Rate จะหมดอายุใน 7 วัน (31 ธ.ค.) เข้าระบบต่ออายุรับส่วนลด หากไม่ต่ออายุก่อน ระบบจะออกใบแจ้งหนี้วันที่ 1 ม.ค. ครบกำหนดชำระภายในวันนั้น หากไม่ชำระ การจองใหม่จะถูกระงับตั้งแต่ 2 ม.ค.",
+    );
+    expect(termExpiryMessage(runOn("2027-02-21"))).toContain(
+      "ระบบจะออกใบแจ้งหนี้วันที่ 1 มี.ค. ครบกำหนดชำระภายในวันนั้น หากไม่ชำระ การจองใหม่จะถูกระงับตั้งแต่ 2 มี.ค.",
+    );
+  });
+
+  // Billed the day after it ends with 5 days to pay and a 2-day reminder.
+  it("leaves a mid-month term's text as it was", () => {
+    expect(termExpiryMessage(runOn("2026-12-08"))).toBe(
+      "แพลน Fixed Rate จะหมดอายุใน 7 วัน (15 ธ.ค.) เข้าระบบต่ออายุรับส่วนลด",
     );
   });
 });

@@ -14,9 +14,10 @@
  * Day +7 — so graceDaysRemaining reads 2 on Day +5, and the message is true.
  *
  * Fixed-rate hosts get no grace: they are blocked the day after an unpaid
- * invoice passes its due_date. Monthly invoices are generated on the 1st with
- * due_date = the 5th, so a host who hasn't paid by the 5th stops taking new
- * bookings on the 6th. GRACE_PERIOD_DAYS does not apply to this plan.
+ * invoice passes its due_date. A bill issued on the 1st is due that day, so a
+ * host who hasn't paid by the end of the 1st stops taking new bookings on the
+ * 2nd; a bill issued on any other day is due in 5. GRACE_PERIOD_DAYS does not
+ * apply to this plan.
  *
  * Commission hosts are blocked when wallet has been negative (and below the
  * per-host credit limit) for more than GRACE_PERIOD_DAYS. They are warned by
