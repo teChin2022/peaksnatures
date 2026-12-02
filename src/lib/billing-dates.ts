@@ -65,8 +65,8 @@ export function billingTodayStr(now?: Date): string {
  *    due_date directly rather than waiting on the cron, so a missed or failed
  *    cron run can't hand a non-paying host extra free days.
  *
- * `due_date < today` means an invoice due on the 5th still allows bookings on
- * the 5th and blocks them from the 6th onwards — where "the 6th" starts at
+ * `due_date < today` means an invoice due on the 1st still allows bookings on
+ * the 1st and blocks them from the 2nd onwards — where "the 2nd" starts at
  * midnight in Bangkok, the same boundary the due date itself was written on.
  * Defaulting this to UTC instead handed the host seven extra hours past their
  * own midnight before the block took effect.

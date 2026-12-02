@@ -65,3 +65,16 @@ export function lapsedInvoiceMessage(
       : "";
   return `ใบแจ้งหนี้${title} ฿${invoice.amount.toLocaleString()} ครบกำหนดชำระภายใน ${dueLabel}${blockNote} กรุณาเข้าระบบเพื่อชำระเงิน`;
 }
+
+/**
+ * The host's alert 7 days before their term ends (it ends on `in7Days`). The
+ * cron bills a lapsed term the next day; a bill issued on the 1st is due that
+ * same day, too soon for the 2-day reminder, so this alert says so a week ahead.
+ */
+export function termExpiryMessage(dates: Pick<CronBillingDates, "in7Days" | "in7DaysNext">): string {
+  const text = `แพลน Fixed Rate จะหมดอายุใน 7 วัน (${fmtDateStr(dates.in7Days, "d MMM", "th")}) เข้าระบบต่ออายุรับส่วนลด`;
+  const billDay = dates.in7DaysNext;
+  if (!billDay.endsWith("-01")) return text;
+  const blockDay = `${billDay.slice(0, 8)}02`; // the 2nd of the same month
+  return `${text} หากไม่ต่ออายุก่อน ระบบจะออกใบแจ้งหนี้วันที่ ${fmtDateStr(billDay, "d MMM", "th")} ครบกำหนดชำระภายในวันนั้น หากไม่ชำระ การจองใหม่จะถูกระงับตั้งแต่ ${fmtDateStr(blockDay, "d MMM", "th")}`;
+}
