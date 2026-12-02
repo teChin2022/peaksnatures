@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import dynamic from "next/dynamic";
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { resolveSlugRedirect } from "@/lib/slug-redirect";
 import { bookingPath } from "@/lib/booking-path";
@@ -70,6 +70,10 @@ export default async function HomestayBookingPage({ params, searchParams }: Page
     }
     notFound();
   }
+
+  // A host who can't take bookings: the landing says so up front. Here the guest could pick
+  // dates and a house, and "จองเลย" then did nothing. No promo: the landing sends it back here.
+  if (data.bookingDisabled) redirect(`/${data.homestay.slug}`);
 
   const { homestay, rooms, blockedDates, bookedRanges, seasonalPrices, specialPrices, roomOptions, guestPricing, bookingDisabled, mostBookedRoomId, hasConfirmedBookings } = data;
 

@@ -40,10 +40,12 @@ describe("LandingBookBar", () => {
     expect(html).not.toContain("card.from");
   });
 
-  it("is a dimmed label, not a link, while the host can't take bookings", async () => {
+  // It was a Pine pill at 40% opacity: white on about #A5B0AD, 2.2:1, and it read as a broken button.
+  it("is a readable notice, not a link, while the host can't take bookings", async () => {
     const html = await bar({ bookingDisabled: true });
     expect(html).not.toContain("href=");
-    expect(html).toContain("opacity-40");
+    expect(html).not.toContain("opacity-40");
+    expect(html).toContain("text-amber-800"); // 6.9:1 on amber-50, as the hero's notice
     expect(html).toContain("unavailableTitle");
   });
 

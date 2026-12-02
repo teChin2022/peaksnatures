@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Clock } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 
 /**
@@ -86,8 +86,11 @@ export async function LandingBookBar({
     >
       <div className="flex items-center justify-between gap-3 px-4 py-2.5">
         {bookingDisabled ? (
-          // Dimmed, not a link, as the booking page's bar is while bookings are off.
-          <div className={`${button} w-full opacity-40`}>{tb("unavailableTitle")}</div>
+          // The hero's notice, not a faded button: amber-800 on amber-50 (6.9:1). Faded Pine was 2.2:1.
+          <p className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-amber-50 px-5 text-base font-medium text-amber-800">
+            <Clock aria-hidden className="h-4 w-4 shrink-0" />
+            {tb("unavailableTitle")}
+          </p>
         ) : (
           <>
             {price !== null && (

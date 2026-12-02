@@ -617,8 +617,9 @@ export default function DashboardBillingPage() {
                           {t("daysLeft", { n: daysUntilTermEnd })}
                         </p>
                       )}
-                      {/* What happens next, which hosts used to see only inside the term picker (cron: lapsed.ts renews the term). */}
-                      {!termExpired && !data.plan_pending_type && data.effective_fixed_rate != null && (
+                      {/* What happens next, which hosts used to see only inside the term picker (cron: lapsed.ts renews the term).
+                          While an invoice is open, paying it is the next step: the server refuses a new term (UNPAID_INVOICE). */}
+                      {!pendingInvoice && !termExpired && !data.plan_pending_type && data.effective_fixed_rate != null && (
                         <p className="mt-1 text-sm text-earth-700">
                           {t("afterTerm", {
                             date: fmtDateStr(data.fixed_rate_term_ends_at, "d MMM yyyy", locale),
@@ -627,10 +628,10 @@ export default function DashboardBillingPage() {
                           })}
                         </p>
                       )}
-                      {termExpired && (
+                      {termExpired && !pendingInvoice && (
                         <p className="mt-2 text-sm text-red-700">{t("termExpired")}</p>
                       )}
-                      {!data.plan_pending_type && (
+                      {!data.plan_pending_type && !pendingInvoice && (
                         <Button
                           size="sm"
                           className="mt-3 bg-brand hover:bg-brand-hover text-white"
@@ -686,7 +687,10 @@ export default function DashboardBillingPage() {
                           <InvoiceStatusBadge status="overdue" className="mt-2" />
                         )}
                         <p className="mt-2 max-w-xs text-center text-sm text-earth-800">
-                          {t("payByConsequence", { date: fmtDateStr(pendingInvoice.due_date, "d MMM yyyy", locale) })}
+                          {/* Past its due date the block has started: "pay by {a date gone by}" read as still to come. */}
+                          {t(invoiceStatus(pendingInvoice) === "overdue" ? "overdueConsequence" : "payByConsequence", {
+                            date: fmtDateStr(pendingInvoice.due_date, "d MMM yyyy", locale),
+                          })}
                         </p>
                       </div>
 

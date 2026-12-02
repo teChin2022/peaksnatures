@@ -75,6 +75,8 @@ export function InvoicePayDialog({
         toast.success(t("verifiedToast"));
         onOpenChange(false);
         onPaid();
+        // The dashboard shell re-checks its "bookings paused" banner on this; it stayed up until a reload.
+        window.dispatchEvent(new Event("host:plan-changed"));
       } else {
         setSlipError(slipErrorKey(d));
       }

@@ -31,7 +31,8 @@ async function render(balance: number) {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     const body = url.startsWith("/api/host/billing")
       ? { plan_type: "commission", wallet_balance: balance, effective_commission_pct: 3, effective_quick_commission_pct: 1, platform_payment: { promptpay_id: "0812345678", bank_account_name: "Peaksnature", payment_display: "qr" }, invoices: [] }
-      : url.startsWith("/api/host/wallet/transactions") ? { transactions: [], total: 0 } : { invoices: [] };
+      : url.startsWith("/api/host/wallet/transactions") ? { transactions: [], total: 0 }
+      : url.startsWith("/api/host/wallet/topup") ? { success: true, new_balance: balance + 500 } : { invoices: [] };
     return { ok: true, json: async () => body };
   }));
   await act(async () => root.render(createElement(WalletPage)));
@@ -72,6 +73,24 @@ describe("WalletPage: top-up", () => {
   it("does not mention several top-ups when one is enough", async () => {
     await render(141);
     expect(container.textContent).not.toContain("threshold_multiple");
+  });
+});
+
+describe("WalletPage: a top-up that goes through", () => {
+  // The dashboard shell re-checks its "bookings paused" banner on this; a top-up left it up until a reload.
+  it("tells the dashboard shell, so a wallet-blocked banner goes", async () => {
+    await render(-400);
+    const heard = vi.fn();
+    window.addEventListener("host:plan-changed", heard);
+    await act(async () => amountButton("500").click());
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { value: [new File(["x"], "slip.jpg", { type: "image/jpeg" })] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    await act(async () => container.querySelector("form")!.requestSubmit());
+    await act(async () => {});
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith("/api/host/wallet/topup", expect.objectContaining({ method: "POST" }));
+    expect(heard).toHaveBeenCalledTimes(1);
+    window.removeEventListener("host:plan-changed", heard);
   });
 });
 
