@@ -338,6 +338,23 @@
   }
 }
 
+/* /book: the house the guest picked on the landing (#house-<id>). An outer Pine outline that fades
+   out, so it reads as "here", not as the inset ring of a chosen house. */
+@keyframes house-arrived {
+  from { outline-color: var(--color-pine); }
+  to { outline-color: transparent; }
+}
+.house-arrived {
+  outline: 2px solid transparent;
+  outline-offset: 4px;
+  animation: house-arrived 2.4s ease-out 0.6s both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .house-arrived {
+    animation: none;
+  }
+}
+
 /* ── Dashboard: Organic Luxury utilities ── */
 
 /* Card hover lift */

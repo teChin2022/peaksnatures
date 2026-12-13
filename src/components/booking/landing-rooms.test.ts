@@ -47,7 +47,7 @@ afterEach(() => {
 type Terms = { checkInTime?: string | null; checkOutTime?: string | null; cancellationDays?: number };
 const render = (rooms: LandingRoom[], bookingDisabled?: boolean, quickOnly?: boolean, terms: Terms = {}) =>
   act(() => root.render(createElement(LandingRooms, { rooms, bookHref: "/baan/book", bookingDisabled, quickOnly, ...terms })));
-const bookLinks = () => container.querySelectorAll('a[href="/baan/book"]');
+const bookLinks = () => container.querySelectorAll('a[href^="/baan/book"]');
 
 describe("LandingRooms", () => {
   it("shows each house with its description and standard rate", () => {
@@ -72,6 +72,12 @@ describe("LandingRooms", () => {
     render([ROOM, { ...ROOM, id: "room-2", name: "บ้านบนดอย" }]);
     expect(bookLinks()).toHaveLength(2);
     expect(bookLinks()[0].textContent).toContain("checkAvailability");
+  });
+
+  // Critique 2026-12-13: every card went to plain /book, where the guest had to find the house again.
+  it("takes each house's link to that house on /book", () => {
+    render([ROOM, { ...ROOM, id: "room-2", name: "บ้านบนดอย" }]);
+    expect([...bookLinks()].map((a) => a.getAttribute("href"))).toEqual([`/baan/book#house-${ROOM.id}`, "/baan/book#house-room-2"]);
   });
 
   it("leaves the link off a closed house, and off every house while bookings are off", () => {

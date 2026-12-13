@@ -288,6 +288,36 @@ test.describe("landing booking facts", () => {
   });
 });
 
+// Critique 2026-12-13: each landing house card went to plain /book, and the date pickers there (which name no house)
+// then started the list at the first free house, hiding the one the guest had chosen.
+test.describe("a house chosen on the landing", () => {
+  test("opens /book on that house, which leads the list once dates are picked", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}`);
+    const links = page.locator('#rooms a[href*="/book#house-"]');
+    test.skip((await links.count()) < 2, "The E2E homestay needs two open houses: with one, every picker starts at it anyway.");
+
+    // The last house: the list would otherwise start at the first free one, so a lost choice shows.
+    const link = links.last();
+    const id = (await link.getAttribute("href"))!.split("#house-")[1];
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`/${slug}/book#house-${id}$`));
+    const card = page.locator(`[data-room-id="${id}"]`);
+    await expect(card).toHaveAttribute("data-arrived", "");
+    await expect(card).toBeInViewport();
+
+    await chooseDates(page);
+    const firstShown = await page.locator("[data-room-id]").first().getAttribute("data-room-id");
+    if (firstShown !== id) {
+      // Allowed only when that house is not free for the nights chooseDates found: then it never shows at all.
+      const others = page.getByRole("button", { name: T.rooms.showOtherHouses });
+      if (await others.count()) await others.first().click();
+      await expect(card, "the house the guest came for is free but did not lead the list").toHaveCount(0);
+    }
+  });
+});
+
 test.describe("Thai typography", () => {
   test("letter-spaces no Thai text, only Latin marked lang=en", async ({ page, context }) => {
     const slug = requireSlug();

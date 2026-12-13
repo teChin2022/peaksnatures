@@ -275,6 +275,59 @@ describe("the house list after the date picker's Done", () => {
   });
 });
 
+// The landing's house cards link to /book#house-<id> (critique 2026-12-13). The room-agnostic date pickers
+// (phone bar, desktop search, step 1) send no house, so without this the list started at the first free house
+// and hid the one the guest came for.
+describe("a guest arriving for one house (#house-<id> from the landing)", () => {
+  const arrive = (hash: string) => {
+    window.location.hash = hash;
+  };
+  afterEach(() => {
+    window.location.hash = "";
+  });
+  const arrived = () => [...container.querySelectorAll("[data-arrived]")].map((el) => el.getAttribute("data-room-id"));
+
+  it("gives each card the id the landing links to, and marks the house the guest came for", () => {
+    arrive("#house-b");
+    renderList([house("a"), house("b")]);
+    expect(container.querySelector("#house-a")?.getAttribute("data-room-id")).toBe("a");
+    expect(arrived()).toEqual(["b"]);
+  });
+
+  it("starts the list at that house once dates are picked on a picker that names none", () => {
+    arrive("#house-c");
+    renderList([house("a"), house("b"), house("c")]);
+    act(() => cart.setDates(stay));
+    picked();
+    expect(shownIds()).toEqual(["c"]);
+  });
+
+  it("falls back to the first free house when that house is taken for the stay", () => {
+    arrive("#house-a");
+    renderList([house("a"), house("b")], [{ room_id: "a", check_in: "2026-12-20", check_out: "2026-12-22" }]);
+    act(() => cart.setDates(stay));
+    picked();
+    expect(shownIds()).toEqual(["b"]);
+  });
+
+  it("still starts at a house picked on the availability calendar", () => {
+    arrive("#house-a");
+    renderList([house("a"), house("b"), house("c")]);
+    act(() => cart.setDates(stay));
+    picked("c");
+    expect(shownIds()).toEqual(["c"]);
+  });
+
+  it("ignores a fragment that names no house of this homestay", () => {
+    arrive("#house-elsewhere");
+    renderList([house("a"), house("b")]);
+    expect(arrived()).toEqual([]);
+    act(() => cart.setDates(stay));
+    picked();
+    expect(shownIds()).toEqual(["a"]);
+  });
+});
+
 describe("a house card's price on the list", () => {
   const ended = { id: "old", room_id: "a", name: "August", start_date: "2026-08-01", end_date: "2026-08-31", price_per_night: 3 } as never;
   const renderWith = (seasonalPrices: never[]) =>

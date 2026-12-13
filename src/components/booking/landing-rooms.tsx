@@ -157,8 +157,9 @@ export function LandingRooms({
                   </div>
                   {room.is_active && !bookingDisabled && (
                     // Secondary pill: the page's one filled action is the Book button.
+                    // Lands on this house's card on /book (#house-<id>), which leads the list once dates are picked.
                     <Link
-                      href={bookHref}
+                      href={`${bookHref}#house-${room.id}`}
                       className="group/cta inline-flex min-h-12 items-center gap-2 rounded-full border border-line-strong px-6 text-[15px] font-medium text-ink outline-none transition-colors hover:bg-mist focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
                     >
                       {th("checkAvailability")}
