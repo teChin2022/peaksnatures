@@ -254,6 +254,27 @@
   }
 }
 
+/* Host section on / (src/components/landing/device-showcase.tsx): laptop and phone hold on the same
+   section (hero, gallery, houses, reviews) at the same moment, glide to the next, then back to the top.
+   Each image sets its own stops (--s1..--s3, % of its own height). Static under reduced motion. */
+@keyframes device-scroll {
+  0%, 14% { transform: translateY(0); }
+  24%, 38% { transform: translateY(var(--s1)); }
+  48%, 62% { transform: translateY(var(--s2)); }
+  72%, 86% { transform: translateY(var(--s3)); }
+  100% { transform: translateY(0); }
+}
+
+.device-scroll {
+  animation: device-scroll 14s cubic-bezier(0.77, 0, 0.175, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .device-scroll {
+    animation: none;
+  }
+}
+
 /* Landing (/[slug]) motion, settled 2026-11-13. RevealScope (src/components/booking/reveal.tsx)
    marks below-the-fold elements data-reveal="pending", then "in" once they scroll into view;
    without JS, on screen at load, or under reduced motion they never leave their final state.

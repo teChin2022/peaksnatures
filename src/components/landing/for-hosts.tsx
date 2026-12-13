@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { BellRing, CalendarCheck, ChartLine, Globe, ShieldCheck, Tags } from "lucide-react";
 import { FeatureList, nw } from "./feature-list";
+import { DeviceShowcase } from "./device-showcase";
 
 export function ForHosts() {
   const t = useTranslations("home.hosts");
@@ -42,19 +43,22 @@ export function ForHosts() {
               <FeatureList items={benefits} />
             </div>
 
-            {/* Right — CTA card */}
-            <div className="text-center border border-line rounded-2xl p-10 md:p-14 bg-mist">
-              <h3 className="text-3xl md:text-4xl font-serif text-ink mb-4">
-                {t("cardTitle1")}
-                <span className="text-pine">{t("cardTitle2")}</span>
-              </h3>
-              <p className="text-ink-2 leading-relaxed mb-8 text-balance">{t("cardDesc")}</p>
-              <Link
-                href="/register"
-                className="inline-flex min-h-11 items-center justify-center rounded-full bg-pine px-10 py-4 text-sm font-bold text-white transition-colors hover:bg-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
-              >
-                {t("cta")}
-              </Link>
+            {/* Right — the host page on laptop and phone, then the CTA card */}
+            <div className="flex flex-col gap-10">
+              <DeviceShowcase />
+              <div className="text-center border border-line rounded-2xl p-10 md:p-14 bg-mist">
+                <h3 className="text-3xl md:text-4xl font-serif text-ink mb-4">
+                  {t("cardTitle1")}
+                  <span className="text-pine">{t("cardTitle2")}</span>
+                </h3>
+                <p className="text-ink-2 leading-relaxed mb-8 text-balance">{t("cardDesc")}</p>
+                <Link
+                  href="/register"
+                  className="inline-flex min-h-11 items-center justify-center rounded-full bg-pine px-10 py-4 text-sm font-bold text-white transition-colors hover:bg-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+                >
+                  {t("cta")}
+                </Link>
+              </div>
             </div>
           </div>
         </div>

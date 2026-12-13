@@ -191,7 +191,11 @@
       "cardTitle1": "Sign up ",
       "cardTitle2": "free",
       "cardDesc": "Our team reviews each homestay before its page opens. Free for 1 month after approval, then choose a commission per booking or a monthly plan.",
-      "cta": "Register as a host"
+      "cta": "Register as a host",
+      "showcaseDesktopAlt": "A homestay's booking page on a computer",
+      "showcasePhoneAlt": "The same booking page on a phone",
+      "showcasePause": "Pause scrolling",
+      "showcasePlay": "Resume scrolling"
     },
     "footer": {
       "tagline": "Book directly with nature homestays in Thailand",
