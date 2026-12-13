@@ -213,8 +213,10 @@ density change.
 
 From earlier sessions with the owner:
 - **`/[slug]` landing (2026-11-05):**
-  - Section order: Hero, Gallery, About, Houses, Reviews, Host and Location,
-    Check-in, Policies, FAQ, closing band.
+  - Section order: Hero, Gallery, About, Amenities, Houses, Reviews, Host
+    and Location, House rules, Check-in, Policies, FAQ, closing band.
+    Amenities and house rules became sections of their own, with bigger
+    icons (owner, 2026-12-13; they sat side by side inside About).
   - Motion only on the hero entrance and scroll cue, `SectionMark`, and
     `SectionHeading`. Widened by the owner 2026-11-13: the hero name rises
     from a mask and its photo settles; photos (gallery, houses) unveil
@@ -282,7 +284,8 @@ From earlier sessions with the owner:
 - **Guest pages palette (2026-11-13):** Mist Ridge (DESIGN.md "Mist Ridge"),
   guest pages only. `/[slug]` shipped first: hero name and tagline centred
   (owner, 2026-11-14; briefly low and left); gallery a 5-photo mosaic (3 tiles on phones) with "Show all" over the
-  last tile; amenities and rules side by side; houses as white cards; host
+  last tile; amenities and rules as their own sections (side by side in About
+  until 2026-12-13); houses as white cards; host
   card and map in one section; check-in and policies side by side from lg;
   closing band over the host's hero photo; phone bar shows the "from" price
   beside the Book button. Header menu and language switcher unchanged.

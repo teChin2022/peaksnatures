@@ -12,7 +12,7 @@ import { galleryPhotos } from "@/lib/gallery-layout";
 import { BookingHeader } from "@/components/booking/booking-header";
 import { BookingFooter } from "@/components/booking/booking-footer";
 import { LandingHero } from "@/components/booking/landing-hero";
-import { AboutSection } from "@/components/booking/about-section";
+import { AboutSection, ListSection } from "@/components/booking/about-section";
 import { GallerySection } from "@/components/booking/gallery-section";
 import { HostLocationSection } from "@/components/booking/host-location-section";
 import { CheckInInfoSection } from "@/components/booking/check-in-info-section";
@@ -217,14 +217,8 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
         {/* What guests decide on comes first: photos, the place, its houses, reviews. Then host, map and the fine print. */}
         <GallerySection images={photos} name={homestay.name} />
 
-        <AboutSection
-          description={homestay.description}
-          amenities={homestay.amenities}
-          maxGuests={homestayCapacity(activeRooms)}
-          prohibitions={homestay.prohibitions}
-          amenityIcons={amenityIcons}
-          prohibitionIcons={prohibitionIcons}
-        />
+        <AboutSection description={homestay.description} maxGuests={homestayCapacity(activeRooms)} />
+        <ListSection kind="amenity" labels={homestay.amenities} icons={amenityIcons} />
 
         <LandingRooms
           rooms={landingRooms}
@@ -264,6 +258,9 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           location={homestay.location}
           mapEmbedUrl={homestay.map_embed_url}
         />
+
+        {/* House rules lead the fine print (owner, 2026-12-13). */}
+        <ListSection kind="rule" labels={homestay.prohibitions} icons={prohibitionIcons} />
 
         {/* Check-in and policies side by side from lg; one alone takes the row. Each renders nothing when empty. */}
         <div className="mx-auto grid max-w-6xl gap-14 px-4 pb-14 empty:hidden sm:px-6 md:pb-20 lg:grid-cols-2 lg:gap-12 lg:pb-28 lg:[&>*:only-child]:col-span-2">

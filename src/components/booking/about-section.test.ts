@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AboutSection } from "@/components/booking/about-section";
+import { AboutSection, ListSection } from "@/components/booking/about-section";
 
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 
@@ -32,11 +32,11 @@ afterEach(() => {
 });
 
 const amenities = (count: number) => Array.from({ length: count }, (_, i) => `Amenity ${i + 1}`);
-const render = (list: string[]) =>
-  act(() => root.render(createElement(AboutSection, { description: "<p>Hello</p>", amenities: list, maxGuests: 4 })));
+const render = (list: string[], kind: "amenity" | "rule" = "amenity") =>
+  act(() => root.render(createElement(ListSection, { kind, labels: list })));
 const showAll = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "showAll");
 
-describe("AboutSection amenities", () => {
+describe("ListSection", () => {
   it("offers the whole list once phones would cut it, past six", () => {
     render(amenities(8));
     expect(showAll()).toBeDefined();
@@ -60,10 +60,8 @@ describe("AboutSection amenities", () => {
   });
 
   it("puts house rules in one column on phones", () => {
-    act(() =>
-      root.render(createElement(AboutSection, { description: "<p>Hello</p>", amenities: [], maxGuests: 4, prohibitions: ["ห้ามนำสัตว์เลี้ยงเข้ามาในที่พัก"] })),
-    );
-    const list = container.querySelector("h3 + div")!;
+    render(["ห้ามนำสัตว์เลี้ยงเข้ามาในที่พัก"], "rule");
+    const list = container.querySelector("#rules .grid")!;
     expect(list.className).toContain("grid-cols-1");
     expect(list.className).toContain("sm:grid-cols-2");
   });
@@ -72,5 +70,22 @@ describe("AboutSection amenities", () => {
     render(amenities(8));
     act(() => showAll()!.click());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Amenity 8");
+  });
+
+  // Owner 2026-12-13: each list is a numbered section of its own; the header's #amenities link lands on it.
+  it("is its own section with a heading, and renders nothing when empty", () => {
+    render(amenities(2));
+    expect(container.querySelector("section#amenities h2")?.textContent).toBe("amenities");
+    render(["ห้ามสูบบุหรี่"], "rule");
+    expect(container.querySelector("section#rules h2")?.textContent).toBe("rules");
+    render([], "rule");
+    expect(container.innerHTML).toBe("");
+  });
+});
+
+describe("AboutSection", () => {
+  it("no longer holds the amenities or rules", () => {
+    act(() => root.render(createElement(AboutSection, { description: "<p>Hello</p>", maxGuests: 4 })));
+    expect(container.querySelector("#amenities, #rules, h3")).toBeNull();
   });
 });
