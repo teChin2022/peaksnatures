@@ -1,17 +1,18 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { CalendarCheck, ListChecks, Star, Wallet } from "lucide-react";
-import { FeatureList } from "./feature-list";
+import { CalendarCheck, CalendarClock, ListChecks, Star, Wallet } from "lucide-react";
+import { FeatureList, nw } from "./feature-list";
 
-/** Why book here: only mechanisms true for every host (owner-approved copy, 2026-11-13; steps row 2026-12-13). */
+/** Why book here: only mechanisms true for every host (owner-approved copy, 2026-11-13; steps and after-booking rows 2026-12-13). */
 export function WhyPeaksnature() {
   const t = useTranslations("home.why");
   const features = [
-    { icon: <Wallet className="text-pine" size={22} aria-hidden="true" />, title: t("payTitle"), description: t("payDesc") },
-    { icon: <CalendarCheck className="text-pine" size={22} aria-hidden="true" />, title: t("priceTitle"), description: t("priceDesc") },
-    { icon: <Star className="text-pine" size={22} aria-hidden="true" />, title: t("reviewsTitle"), description: t("reviewsDesc") },
-    { icon: <ListChecks className="text-pine" size={22} aria-hidden="true" />, title: t("stepsTitle"), description: t("stepsDesc") },
+    { icon: <Wallet className="text-pine" size={22} aria-hidden="true" />, title: t("payTitle"), description: t.rich("payDesc", { nw }) },
+    { icon: <CalendarCheck className="text-pine" size={22} aria-hidden="true" />, title: t("priceTitle"), description: t.rich("priceDesc", { nw }) },
+    { icon: <Star className="text-pine" size={22} aria-hidden="true" />, title: t("reviewsTitle"), description: t.rich("reviewsDesc", { nw }) },
+    { icon: <ListChecks className="text-pine" size={22} aria-hidden="true" />, title: t("stepsTitle"), description: t.rich("stepsDesc", { nw }) },
+    { icon: <CalendarClock className="text-pine" size={22} aria-hidden="true" />, title: t("afterTitle"), description: t.rich("afterDesc", { nw }) },
   ];
 
   return (

@@ -3,8 +3,11 @@ import type { ReactNode } from "react";
 export interface Feature {
   icon: ReactNode;
   title: string;
-  description: string;
+  description: ReactNode;
 }
+
+/** `<nw>` in a message keeps a Thai compound whole where Chrome's dictionary splits it (ราย|ได้, บริการ|เสริม, Walk-|in). */
+export const nw = (chunks: ReactNode) => <span className="whitespace-nowrap">{chunks}</span>;
 
 /** The icon + title + line rows of the "why" and host sections: one pattern, so the two can't drift apart. */
 export function FeatureList({ items }: { items: Feature[] }) {

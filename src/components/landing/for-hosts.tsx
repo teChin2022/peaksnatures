@@ -2,15 +2,19 @@
 
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { Users, CalendarCheck, ShieldCheck } from "lucide-react";
-import { FeatureList } from "./feature-list";
+import { BellRing, CalendarCheck, ChartLine, Globe, ShieldCheck, Tags } from "lucide-react";
+import { FeatureList, nw } from "./feature-list";
 
 export function ForHosts() {
   const t = useTranslations("home.hosts");
+  // What every host gets, checked against the dashboard (owner's picks 2026-12-13); no prices or rates here.
   const benefits = [
-    { icon: <Users className="text-pine" size={22} aria-hidden="true" />, title: t("reachTitle"), description: t("reachDesc") },
-    { icon: <CalendarCheck className="text-pine" size={22} aria-hidden="true" />, title: t("manageTitle"), description: t("manageDesc") },
-    { icon: <ShieldCheck className="text-pine" size={22} aria-hidden="true" />, title: t("riskTitle"), description: t("riskDesc") },
+    { icon: <Globe className="text-pine" size={22} aria-hidden="true" />, title: t("pageTitle"), description: t.rich("pageDesc", { nw }) },
+    { icon: <ShieldCheck className="text-pine" size={22} aria-hidden="true" />, title: t("riskTitle"), description: t.rich("riskDesc", { nw }) },
+    { icon: <BellRing className="text-pine" size={22} aria-hidden="true" />, title: t("dayTitle"), description: t.rich("dayDesc", { nw }) },
+    { icon: <CalendarCheck className="text-pine" size={22} aria-hidden="true" />, title: t("calendarTitle"), description: t.rich("calendarDesc", { nw }) },
+    { icon: <Tags className="text-pine" size={22} aria-hidden="true" />, title: t("pricingTitle"), description: t.rich("pricingDesc", { nw }) },
+    { icon: <ChartLine className="text-pine" size={22} aria-hidden="true" />, title: t("numbersTitle"), description: t.rich("numbersDesc", { nw }) },
   ];
 
   return (
