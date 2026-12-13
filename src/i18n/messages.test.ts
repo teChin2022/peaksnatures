@@ -36,14 +36,16 @@ describe.each([
 });
 
 // Guests check in and out on /[slug]/check-in-out with phone + email (api/bookings/checkin); the dashboard's
-// check-in QR card was removed in 014f141 (2026-05-09). These public pages claimed QR check-in until 2026-12-13.
+// check-in QR card was removed in 014f141 (2026-05-09). These public pages claimed (or hinted at) QR check-in until 2026-12-13.
 describe.each([
   ["th", th],
   ["en", en],
 ])("public pages in messages/%s.json", (_locale, messages) => {
   it("do not claim a QR check-in", () => {
     // Values only: the keys keep their old qr* names.
-    const text = [messages.trustSafetyPage, messages.aboutPage].flatMap((page) => Object.values(page)).join(" ");
+    const text = [messages.trustSafetyPage, messages.aboutPage, messages.hostGuidelinesPage]
+      .flatMap((page) => Object.values(page))
+      .join(" ");
     expect(text).not.toMatch(/QR/i);
   });
 });
