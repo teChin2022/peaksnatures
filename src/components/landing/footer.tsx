@@ -19,7 +19,7 @@ export function LandingFooter() {
   return (
     <>
     {/* The base outline (ring at /50) is near invisible on this dark ground: a light one for every link and button. */}
-    <footer className="bg-pine-deep text-white pt-24 pb-12 [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-2 [&_:focus-visible]:outline-white">
+    <footer className="bg-pine-deep text-white pt-16 md:pt-24 pb-12 [&_:focus-visible]:outline-2 [&_:focus-visible]:outline-offset-2 [&_:focus-visible]:outline-white">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid md:grid-cols-4 gap-12 mb-16">
           <div className="col-span-2">
@@ -62,7 +62,8 @@ export function LandingFooter() {
             <h2 className="text-sm font-semibold text-white mb-6">
               {t("connect")}
             </h2>
-            <ul className="space-y-4 text-sm text-[#B9C4BD]">
+            {/* Balanced: at 375 the narrow column split "ความน่า|เชื่อถือ". */}
+            <ul className="space-y-4 text-sm text-[#B9C4BD] text-balance">
               <li>
                 <button
                   onClick={() => setContactOpen(true)}

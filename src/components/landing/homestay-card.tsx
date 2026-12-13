@@ -65,18 +65,23 @@ export function HomestayCard({
               <span className="text-ink-2 text-sm">{t("noImage")}</span>
             </div>
           )}
+          {/* No house open: said once, on the photo, so it scans before the name. */}
+          {minPrice === null && (
+            <span className="absolute left-3 top-3 rounded-full bg-white px-3 py-1 text-xs font-semibold text-ink">{t("closed")}</span>
+          )}
         </div>
 
         <div className="flex justify-between items-start gap-3">
           <div className="min-w-0">
             {/* DESIGN.md Title role: the place name in serif. */}
             <h3 className="font-serif text-2xl leading-[1.333] text-ink">{name}</h3>
-            <p className="text-sm text-ink-2 flex items-center gap-1">
-              <MapPin size={12} /> {location}
+            {/* items-start + mt-1: the icon stays on the first line when a long address wraps. */}
+            <p className="text-sm text-ink-2 flex items-start gap-1">
+              <MapPin size={12} aria-hidden="true" className="mt-1 shrink-0" /> {location}
             </p>
             {maxGuests > 0 && (
-              <p className="text-sm text-ink-2 flex items-center gap-1">
-                <Users size={12} aria-hidden="true" /> {ta("upToGuests", { count: maxGuests })}
+              <p className="text-sm text-ink-2 flex items-start gap-1">
+                <Users size={12} aria-hidden="true" className="mt-1 shrink-0" /> {ta("upToGuests", { count: maxGuests })}
               </p>
             )}
             {tagline && (
@@ -90,8 +95,8 @@ export function HomestayCard({
                 {t("verifiedHost")}
               </p>
             )}
-            {/* Tonight's price of the cheapest open house; "from" only when the houses differ. Null means no house is open. */}
-            {minPrice !== null ? (
+            {/* Tonight's price of the cheapest open house; "from" only when the houses differ. Null means no house is open (badge on the photo). */}
+            {minPrice !== null && (
               <p className="mt-3 text-sm text-ink-2">
                 {t(priceFrom ? "from" : "price")} ฿
                 {/* DESIGN.md Price role: serif, lining tabular figures (old-style ones read ฿100 as ฿1OO). */}
@@ -100,8 +105,6 @@ export function HomestayCard({
                 </span>{" "}
                 {t("perNight")}
               </p>
-            ) : (
-              <p className="mt-2 text-sm text-ink-2">{t("closed")}</p>
             )}
           </div>
           {reviewCount > 0 && (
