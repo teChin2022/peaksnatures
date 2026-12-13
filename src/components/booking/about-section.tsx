@@ -16,9 +16,9 @@ import { ListIcon } from "@/components/booking/list-icon";
 import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
 import { autoIconKey, type ListKind } from "@/lib/list-icons";
 
-/** Rows before "show all": amenities and rules sit side by side from md, so each stays at six. */
+/** Rows before "show all" from md: two rows of three amenities, three rows of two rules (two of three from lg). */
 const VISIBLE_ITEMS = 6;
-/** Phones stack the two lists right before the houses: six of each pushed the houses four screens down (critique 2026-12-13). */
+/** Phones show four: the amenities sit right before the houses, and six pushed them down (critique 2026-12-13). */
 const PHONE_VISIBLE_ITEMS = 4;
 
 /**
@@ -31,12 +31,12 @@ function ListRows({ labels, icons, kind, limit }: { labels: string[]; icons?: st
   return (
     <>
       {labels.slice(0, limit).map((label, i) => (
-        <div key={label} className={`flex items-center gap-3 text-[15px] text-ink ${limit && i >= PHONE_VISIBLE_ITEMS ? "max-md:hidden" : ""}`}>
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white">
+        <div key={label} className={`flex items-center gap-3 text-[15px] text-ink md:gap-4 ${limit && i >= PHONE_VISIBLE_ITEMS ? "max-md:hidden" : ""}`}>
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white md:h-14 md:w-14">
             <ListIcon
               name={(aligned && icons[i]) || autoIconKey(label, kind)}
               kind={kind}
-              className={`h-[18px] w-[18px] ${kind === "rule" ? "text-ink-2" : "text-pine"}`}
+              className={`h-6 w-6 md:h-7 md:w-7 ${kind === "rule" ? "text-ink-2" : "text-pine"}`}
             />
           </span>
           <span>{label}</span>
@@ -63,26 +63,50 @@ function ShowAllButton({ count, onClick }: { count: number; onClick: () => void 
   );
 }
 
-interface AboutSectionProps {
-  description: string;
-  amenities: string[];
-  maxGuests: number;
-  prohibitions?: string[];
-  amenityIcons?: string[];
-  prohibitionIcons?: string[];
+/**
+ * สิ่งอำนวยความสะดวก or กฎของที่พัก as a numbered section of its own (owner,
+ * 2026-12-13; they sat side by side inside About). Renders nothing when empty.
+ */
+export function ListSection({ kind, labels, icons }: { kind: ListKind; labels: string[]; icons?: string[] }) {
+  const t = useTranslations("about");
+  const [open, setOpen] = useState(false);
+  if (labels.length === 0) return null;
+  const title = t(kind === "rule" ? "rules" : "amenities");
+
+  return (
+    <section id={kind === "rule" ? "rules" : "amenities"} className="scroll-mt-20 pb-14 md:pb-20 lg:pb-28">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+        <SectionMark />
+        <SectionHeading>{title}</SectionHeading>
+        {/* Rules in one column on phones: Thai rules are sentences, and two columns wrapped them to three lines. */}
+        <div className={`mt-7 grid gap-x-6 gap-y-4 ${kind === "rule" ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" : "grid-cols-2 md:grid-cols-3"}`}>
+          <ListRows labels={labels} icons={icons} kind={kind} limit={VISIBLE_ITEMS} />
+        </div>
+        <ShowAllButton count={labels.length} onClick={() => setOpen(true)} />
+      </div>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-md overflow-y-auto max-h-[85svh]">
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+            <DialogDescription className="sr-only">{title}</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <ListRows labels={labels} icons={icons} kind={kind} />
+          </div>
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
 }
 
-export function AboutSection({
-  description,
-  amenities,
-  maxGuests,
-  prohibitions = [],
-  amenityIcons,
-  prohibitionIcons,
-}: AboutSectionProps) {
+interface AboutSectionProps {
+  description: string;
+  maxGuests: number;
+}
+
+export function AboutSection({ description, maxGuests }: AboutSectionProps) {
   const t = useTranslations("about");
-  const [amenitiesModal, setAmenitiesModal] = useState(false);
-  const [rulesModal, setRulesModal] = useState(false);
 
   return (
     <section id="about" className="scroll-mt-20 pb-14 md:pb-20 lg:pb-28">
@@ -107,59 +131,9 @@ export function AboutSection({
                 {t("upToGuests", { count: maxGuests })}
               </p>
             )}
-
-            {(amenities.length > 0 || prohibitions.length > 0) && (
-              <div className="mt-10 grid gap-8 md:grid-cols-2 md:gap-10">
-                {amenities.length > 0 && (
-                  <div id="amenities" className="scroll-mt-20">
-                    <h3 className="mb-4 font-serif text-2xl text-ink">{t("amenities")}</h3>
-                    <div className="grid grid-cols-2 gap-x-5 gap-y-3">
-                      <ListRows labels={amenities} icons={amenityIcons} kind="amenity" limit={VISIBLE_ITEMS} />
-                    </div>
-                    <ShowAllButton count={amenities.length} onClick={() => setAmenitiesModal(true)} />
-                  </div>
-                )}
-                {prohibitions.length > 0 && (
-                  <div>
-                    <h3 className="mb-4 font-serif text-2xl text-ink">{t("rules")}</h3>
-                    {/* One column on phones: Thai rules are sentences, and two columns wrapped them to three lines. */}
-                    <div className="grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2">
-                      <ListRows labels={prohibitions} icons={prohibitionIcons} kind="rule" limit={VISIBLE_ITEMS} />
-                    </div>
-                    <ShowAllButton count={prohibitions.length} onClick={() => setRulesModal(true)} />
-                  </div>
-                )}
-              </div>
-            )}
           </div>
         </div>
       </div>
-
-      {/* Amenities Modal */}
-      <Dialog open={amenitiesModal} onOpenChange={setAmenitiesModal}>
-        <DialogContent className="sm:max-w-md overflow-y-auto max-h-[85svh]">
-          <DialogHeader>
-            <DialogTitle>{t("amenities")}</DialogTitle>
-            <DialogDescription className="sr-only">{t("amenities")}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <ListRows labels={amenities} icons={amenityIcons} kind="amenity" />
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* House Rules Modal */}
-      <Dialog open={rulesModal} onOpenChange={setRulesModal}>
-        <DialogContent className="sm:max-w-md overflow-y-auto max-h-[85svh]">
-          <DialogHeader>
-            <DialogTitle>{t("rules")}</DialogTitle>
-            <DialogDescription className="sr-only">{t("rules")}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <ListRows labels={prohibitions} icons={prohibitionIcons} kind="rule" />
-          </div>
-        </DialogContent>
-      </Dialog>
     </section>
   );
 }
