@@ -1,12 +1,13 @@
 "use client";
 
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Banknote, CalendarX, Clock, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
 import { ExpandableText } from "@/components/booking/expandable-text";
+import { PhotoViewer } from "@/components/booking/gallery-section";
 
 /** The fields a landing house card shows; the page sends nothing more to the browser. */
 export interface LandingRoom {
@@ -53,6 +54,9 @@ export function LandingRooms({
   const ta = useTranslations("about");
   const tav = useTranslations("availability");
   const th = useTranslations("hero");
+  const tg = useTranslations("gallery");
+  // The house whose photos are open, and which one shows.
+  const [viewer, setViewer] = useState<{ room: LandingRoom; index: number } | null>(null);
 
   if (rooms.length === 0) return null;
 
@@ -127,6 +131,20 @@ export function LandingRooms({
                     className={`object-cover ${room.is_active ? "" : "opacity-60 grayscale"}`}
                   />
                 )}
+                {room.images.length > 1 && (
+                  // The house's own photos, from its card: in the gallery they mix with every other photo, unlabelled
+                  // (critique 2026-12-13). The pill is the gallery's own "show all".
+                  <button
+                    type="button"
+                    onClick={() => setViewer({ room, index: 0 })}
+                    className="absolute inset-0 outline-none focus-visible:shadow-[inset_0_0_0_3px_var(--color-pine),inset_0_0_0_6px_white]"
+                  >
+                    <span className="sr-only">{room.name}</span>
+                    <span className="absolute right-3 bottom-3 inline-flex min-h-11 items-center rounded-full bg-white/95 px-4 text-sm font-medium text-ink">
+                      {tg("showAll")} ({room.images.length})
+                    </span>
+                  </button>
+                )}
               </div>
               <div className="flex min-w-0 flex-col gap-2.5 px-5 pt-5 pb-6 md:px-10 md:py-9">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -172,6 +190,14 @@ export function LandingRooms({
           ))}
         </div>
       </div>
+      <PhotoViewer
+        images={viewer?.room.images ?? []}
+        index={viewer ? viewer.index : null}
+        onIndexChange={(index) => setViewer((v) => (v && index !== null ? { ...v, index } : null))}
+        title={viewer?.room.name ?? ""}
+        description={viewer ? `${tg("showAll")} (${viewer.room.images.length})` : ""}
+        photoAlt={(index) => tg("photoAlt", { name: viewer?.room.name ?? "", number: index + 1 })}
+      />
     </section>
   );
 }

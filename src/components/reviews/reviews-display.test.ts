@@ -109,6 +109,29 @@ describe("ReviewsDisplay all-reviews modal", () => {
     expect(fetchMock).toHaveBeenCalledWith("/api/reviews?homestay_id=homestay-1&page=1&limit=20");
     expect(dialogs()[0].textContent).toContain(getProvinceLabel("เชียงใหม่", "en"));
   });
+
+  // Critique 2026-12-13: a failed load left "showing 0 of 10" and a load-more button, and no word of what happened.
+  it("says the reviews did not load and retries, instead of showing none of them", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ reviews: [review({ id: "m1", guest_name: "Retry Guest" })], totalCount: 7 }) });
+    vi.stubGlobal("fetch", fetchMock);
+    render(Array.from({ length: 7 }, (_, i) => review({ id: `g${i}` })));
+
+    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "seeAllReviews")!.click());
+
+    const dialog = dialogs()[0];
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toBe("loadError");
+    expect(dialog.textContent).not.toContain("showingCount");
+    expect([...dialog.querySelectorAll("button")].some((b) => b.textContent === "loadMore")).toBe(false);
+
+    await act(async () => [...dialog.querySelectorAll("button")].find((b) => b.textContent === "retry")!.click());
+
+    expect(fetchMock).toHaveBeenLastCalledWith("/api/reviews?homestay_id=homestay-1&page=1&limit=20");
+    expect(dialogs()[0].querySelector('[role="alert"]')).toBeNull();
+    expect(dialogs()[0].textContent).toContain("Retry Guest");
+  });
 });
 
 describe("ReviewsDisplay photo viewer", () => {
@@ -181,11 +204,38 @@ describe("ReviewsDisplay cards", () => {
     expect(container.textContent).not.toContain("wouldReturn");
   });
 
-  it("show only the categories the guest rated, and their would-return answer", () => {
+  // Owner 2026-12-13: the card leads with the guest's words; the bars wait in the full review, one tap away
+  // even when the comment fits (a homestay with six reviews or fewer has no "see all").
+  it("keep the rating bars off the card and offer them through read more, even when the comment fits", () => {
     render([review({ rating_environment: 4, would_return: "yes" })]);
-    expect(container.textContent).toContain("categoryEnvironment");
-    expect(container.textContent).not.toContain("categoryCleanliness");
-    expect(container.textContent).toContain("wouldReturnDisplay");
-    expect(container.textContent).toContain("wouldReturnYes");
+    layout(68, 68);
+    expect(container.textContent).not.toContain("categoryEnvironment");
+    expect(container.textContent).not.toContain("wouldReturnDisplay");
+
+    act(() => readMoreButton()!.click());
+
+    const full = dialogs()[0].textContent;
+    expect(full).toContain("categoryEnvironment");
+    expect(full).not.toContain("categoryCleanliness");
+    expect(full).toContain("wouldReturnDisplay");
+    expect(full).toContain("wouldReturnYes");
+  });
+
+  it("lead with the comment in the body text colour, and are not stretched to the row's tallest card", () => {
+    render([review(), review({ id: "review-2", booking_id: "booking-2" }), review({ id: "review-3", booking_id: "booking-3" })]);
+    const card = container.querySelector("div.rounded-\\[20px\\].bg-white")!;
+    expect(card.className).not.toContain("h-full");
+    expect(card.querySelector("p")!.className).toContain("text-ink ");
+    expect(card.querySelector("p")!.className).not.toContain("text-ink-2");
+  });
+
+  it("describe review photos in the visitor's language, by whose review they are from", () => {
+    render([review({ photos: ["/p1.jpg"] })]);
+    expect(container.querySelector("button img")!.getAttribute("alt")).toBe("photoAlt");
+  });
+
+  it("start a Thai name's avatar at its consonant", () => {
+    render([review({ guest_name: "เตเต้" })]);
+    expect(container.querySelector("div.rounded-full.bg-pine")!.textContent).toBe("ต");
   });
 });

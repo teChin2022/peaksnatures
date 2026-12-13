@@ -161,9 +161,10 @@ export function HostLocationSection({
 
           {mapEmbedUrl && (
             <div id="location" className="flex scroll-mt-20 flex-col overflow-hidden rounded-[20px] bg-white">
+              {/* The tint holds the map's place until Google's frame paints: blank white read as broken. */}
               <iframe
                 src={mapEmbedUrl}
-                className="h-72 w-full flex-1 md:h-96 lg:h-auto lg:min-h-[320px]"
+                className="h-72 w-full flex-1 bg-mist-2 md:h-96 lg:h-auto lg:min-h-[320px]"
                 loading="lazy"
                 allowFullScreen
                 referrerPolicy="no-referrer-when-downgrade"

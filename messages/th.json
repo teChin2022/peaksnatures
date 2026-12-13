@@ -1931,6 +1931,8 @@
     "addPhoto": "เพิ่มรูป",
     "loadMore": "โหลดรีวิวเพิ่มเติม",
     "loadingMore": "กำลังโหลด...",
+    "loadError": "โหลดรีวิวไม่สำเร็จ",
+    "retry": "ลองอีกครั้ง",
     "showingCount": "แสดง {count} จาก {total}",
     "viewAll": "ดูรีวิวทั้งหมด",
     "viewAllTitle": "รีวิวทั้งหมด",

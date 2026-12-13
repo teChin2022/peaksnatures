@@ -1931,6 +1931,8 @@
     "addPhoto": "Add photo",
     "loadMore": "Load More Reviews",
     "loadingMore": "Loading...",
+    "loadError": "Couldn't load the reviews",
+    "retry": "Try again",
     "showingCount": "Showing {count} of {total}",
     "viewAll": "View All Reviews",
     "viewAllTitle": "All Reviews",

@@ -89,7 +89,17 @@ describe("CountUp", () => {
     HTMLElement.prototype.getBoundingClientRect = rect(window.innerHeight + 200);
     act(() => root.render(createElement(CountUp, { value: 4.9 })));
     HTMLElement.prototype.getBoundingClientRect = proto;
-    expect(container.textContent).toBe("0.0");
+    expect(container.querySelector("[aria-hidden]")!.textContent).toBe("0.0");
+  });
+
+  // Critique 2026-12-13: a screen reader reading ahead of the scroll heard the zero a figure below the fold waits at.
+  it("gives screen readers the real figure while the visible one waits at zero", () => {
+    const proto = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = rect(window.innerHeight + 200);
+    act(() => root.render(createElement(CountUp, { value: 4.9 })));
+    HTMLElement.prototype.getBoundingClientRect = proto;
+    expect(container.querySelector(".sr-only")!.textContent).toBe("4.9");
+    expect(container.querySelector("[aria-hidden]")).not.toBeNull();
   });
 
   it("keeps the real figure under reduced motion", () => {
@@ -98,6 +108,6 @@ describe("CountUp", () => {
     HTMLElement.prototype.getBoundingClientRect = rect(window.innerHeight + 200);
     act(() => root.render(createElement(CountUp, { value: 126 })));
     HTMLElement.prototype.getBoundingClientRect = proto;
-    expect(container.textContent).toBe("126");
+    expect(container.querySelector("[aria-hidden]")!.textContent).toBe("126");
   });
 });

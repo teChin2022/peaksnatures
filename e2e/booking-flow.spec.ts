@@ -318,6 +318,31 @@ test.describe("a house chosen on the landing", () => {
   });
 });
 
+// Critique 2026-12-13: a house showed one photo, tapping it did nothing, and its others mixed unlabelled into the gallery.
+test.describe("a house's own photos on the landing", () => {
+  test("open from the house's card in the gallery's viewer, and close back to the card", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}`);
+    const opener = page.locator("#rooms article button", { hasText: T.gallery.showAll });
+    test.skip((await opener.count()) === 0, "The E2E homestay needs a house with more than one photo.");
+
+    const pill = (await opener.first().innerText()).trim();
+    const count = Number(pill.match(/\((\d+)\)/)![1]);
+    await opener.first().scrollIntoViewIfNeeded();
+    await opener.first().click();
+
+    const viewer = page.getByRole("dialog");
+    await expect(viewer).toBeVisible();
+    await expect(viewer).toContainText(`1 / ${count}`);
+    await page.keyboard.press("ArrowRight");
+    await expect(viewer).toContainText(`2 / ${count}`);
+    await page.keyboard.press("Escape");
+    await expect(viewer).toHaveCount(0);
+    await expect(opener.first()).toBeInViewport();
+  });
+});
+
 test.describe("Thai typography", () => {
   test("letter-spaces no Thai text, only Latin marked lang=en", async ({ page, context }) => {
     const slug = requireSlug();

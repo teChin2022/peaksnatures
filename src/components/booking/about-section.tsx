@@ -18,6 +18,8 @@ import { autoIconKey, type ListKind } from "@/lib/list-icons";
 
 /** Rows before "show all": amenities and rules sit side by side from md, so each stays at six. */
 const VISIBLE_ITEMS = 6;
+/** Phones stack the two lists right before the houses: six of each pushed the houses four screens down (critique 2026-12-13). */
+const PHONE_VISIBLE_ITEMS = 4;
 
 /**
  * `icons` are resolved from the original Thai labels on the server. In English
@@ -29,7 +31,7 @@ function ListRows({ labels, icons, kind, limit }: { labels: string[]; icons?: st
   return (
     <>
       {labels.slice(0, limit).map((label, i) => (
-        <div key={label} className="flex items-center gap-3 text-[15px] text-ink">
+        <div key={label} className={`flex items-center gap-3 text-[15px] text-ink ${limit && i >= PHONE_VISIBLE_ITEMS ? "max-md:hidden" : ""}`}>
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white">
             <ListIcon
               name={(aligned && icons[i]) || autoIconKey(label, kind)}
@@ -44,12 +46,12 @@ function ListRows({ labels, icons, kind, limit }: { labels: string[]; icons?: st
   );
 }
 
-/** "Show all" past what the list shows, from the 7th row. */
+/** "Show all" past what the list shows: from the 5th row on phones, the 7th from md. */
 function ShowAllButton({ count, onClick }: { count: number; onClick: () => void }) {
   const t = useTranslations("about");
-  if (count <= VISIBLE_ITEMS) return null;
+  if (count <= PHONE_VISIBLE_ITEMS) return null;
   return (
-    <div className="mt-3">
+    <div className={`mt-3 ${count <= VISIBLE_ITEMS ? "md:hidden" : ""}`}>
       <button
         type="button"
         className="inline-flex min-h-11 items-center rounded-sm text-[15px] font-medium text-pine underline underline-offset-4 hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
@@ -120,7 +122,8 @@ export function AboutSection({
                 {prohibitions.length > 0 && (
                   <div>
                     <h3 className="mb-4 font-serif text-2xl text-ink">{t("rules")}</h3>
-                    <div className="grid grid-cols-2 gap-x-5 gap-y-3">
+                    {/* One column on phones: Thai rules are sentences, and two columns wrapped them to three lines. */}
+                    <div className="grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2">
                       <ListRows labels={prohibitions} icons={prohibitionIcons} kind="rule" limit={VISIBLE_ITEMS} />
                     </div>
                     <ShowAllButton count={prohibitions.length} onClick={() => setRulesModal(true)} />

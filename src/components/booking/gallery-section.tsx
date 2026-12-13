@@ -39,21 +39,6 @@ interface GallerySectionProps {
 export function GallerySection({ images, name }: GallerySectionProps) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const t = useTranslations("gallery");
-  const tr = useTranslations("rooms");
-  const tc = useTranslations("common");
-
-  const closeLightbox = useCallback(() => setLightboxIndex(null), []);
-  const prevImage = useCallback(
-    () => setLightboxIndex((i) => (i !== null ? (i > 0 ? i - 1 : images.length - 1) : null)),
-    [images.length]
-  );
-  const nextImage = useCallback(
-    () => setLightboxIndex((i) => (i !== null ? (i < images.length - 1 ? i + 1 : 0) : null)),
-    [images.length]
-  );
-
-  const [lightboxEl, setLightboxEl] = useState<HTMLDivElement | null>(null);
-  useSwipe(lightboxEl, { onSwipeLeft: nextImage, onSwipeRight: prevImage });
 
   if (!images.length) return null;
 
@@ -114,110 +99,150 @@ export function GallerySection({ images, name }: GallerySectionProps) {
         </div>
       </section>
 
-      {/* A Radix dialog: focus, Escape, scroll lock and stacking come with it. */}
-      <Dialog open={lightboxIndex !== null} onOpenChange={(open) => !open && closeLightbox()}>
-        <DialogContent
-          ref={setLightboxEl}
-          showCloseButton={false}
-          overlayClassName="bg-black/60 backdrop-blur-2xl"
-          className="inset-0 top-0 left-0 flex h-full w-full max-w-none translate-x-0 translate-y-0 items-center justify-center rounded-none border-0 bg-transparent p-4 shadow-none sm:max-w-none"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) closeLightbox();
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowLeft") prevImage();
-            if (e.key === "ArrowRight") nextImage();
-          }}
-        >
-          <DialogTitle className="sr-only">{t("title")}</DialogTitle>
-          <DialogDescription className="sr-only">{name}</DialogDescription>
-          {lightboxIndex !== null && (
-            <>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={tc("close")}
-                className="absolute right-4 top-4 z-10 size-11 rounded-full text-white hover:bg-white/20"
-                onClick={closeLightbox}
-              >
-                <X className="h-6 w-6" />
-              </Button>
+      <PhotoViewer
+        images={images}
+        index={lightboxIndex}
+        onIndexChange={setLightboxIndex}
+        title={t("title")}
+        description={name}
+        photoAlt={photoAlt}
+      />
+    </>
+  );
+}
 
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={tr("prevPhoto")}
-                className="absolute left-2 z-10 size-12 rounded-full bg-white/20 text-white hover:bg-white/30 sm:left-4"
-                onClick={prevImage}
-              >
-                <ChevronLeft className="h-8 w-8" />
-              </Button>
+interface PhotoViewerProps {
+  images: string[];
+  /** The photo shown, or null while closed. */
+  index: number | null;
+  onIndexChange: (index: number | null) => void;
+  title: string;
+  description: string;
+  photoAlt: (index: number) => string;
+}
 
-              <div className="relative flex max-h-[80svh] max-w-[90vw] overflow-hidden rounded-2xl">
-                <Image
-                  key={images[lightboxIndex]}
-                  src={images[lightboxIndex]}
-                  alt={photoAlt(lightboxIndex)}
-                  width={1920}
-                  height={1080}
-                  sizes="90vw"
-                  priority
-                  className="max-h-[80svh] max-w-full h-auto w-auto"
-                />
-                {images.length > 1 && (
-                  <div className="absolute inset-x-0 bottom-0 flex gap-2 overflow-x-auto p-3 [scrollbar-width:none]">
-                    {images.map((img, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        aria-label={photoAlt(i)}
-                        aria-current={i === lightboxIndex}
-                        onClick={() => setLightboxIndex(i)}
-                        ref={(el) => {
-                          if (i === lightboxIndex)
-                            el?.scrollIntoView?.({ inline: "center", block: "nearest", behavior: thumbScroll() });
-                        }}
-                        // The ring, opacity and size ease between thumbnails as the photo changes; reduced motion swaps them instantly.
-                        className={`relative h-12 w-16 shrink-0 overflow-hidden rounded-md outline-none ring-2 transition-[opacity,transform,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] focus-visible:ring-white motion-reduce:transition-none sm:h-14 sm:w-20 ${
-                          i === lightboxIndex ? "scale-100 ring-white" : "scale-90 opacity-70 ring-transparent hover:opacity-100"
-                        }`}
-                      >
-                        <Image src={img} alt="" fill sizes="80px" className="object-cover" />
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+/** The full-screen photo viewer: the gallery's, and a house's own photos on the landing. */
+export function PhotoViewer({ images, index, onIndexChange, title, description, photoAlt }: PhotoViewerProps) {
+  const tr = useTranslations("rooms");
+  const tc = useTranslations("common");
 
-              {/* Preload adjacent images */}
+  const close = useCallback(() => onIndexChange(null), [onIndexChange]);
+  const prev = useCallback(
+    () => index !== null && onIndexChange(index > 0 ? index - 1 : images.length - 1),
+    [index, images.length, onIndexChange]
+  );
+  const next = useCallback(
+    () => index !== null && onIndexChange(index < images.length - 1 ? index + 1 : 0),
+    [index, images.length, onIndexChange]
+  );
+
+  const [viewerEl, setViewerEl] = useState<HTMLDivElement | null>(null);
+  useSwipe(viewerEl, { onSwipeLeft: next, onSwipeRight: prev });
+
+  // A Radix dialog: focus, Escape, scroll lock and stacking come with it.
+  return (
+    <Dialog open={index !== null} onOpenChange={(open) => !open && close()}>
+      <DialogContent
+        ref={setViewerEl}
+        showCloseButton={false}
+        overlayClassName="bg-black/60 backdrop-blur-2xl"
+        className="inset-0 top-0 left-0 flex h-full w-full max-w-none translate-x-0 translate-y-0 items-center justify-center rounded-none border-0 bg-transparent p-4 shadow-none sm:max-w-none"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) close();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowLeft") prev();
+          if (e.key === "ArrowRight") next();
+        }}
+      >
+        <DialogTitle className="sr-only">{title}</DialogTitle>
+        <DialogDescription className="sr-only">{description}</DialogDescription>
+        {index !== null && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={tc("close")}
+              className="absolute right-4 top-4 z-10 size-11 rounded-full text-white hover:bg-white/20"
+              onClick={close}
+            >
+              <X className="h-6 w-6" />
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={tr("prevPhoto")}
+              className="absolute left-2 z-10 size-12 rounded-full bg-white/20 text-white hover:bg-white/30 sm:left-4"
+              onClick={prev}
+            >
+              <ChevronLeft className="h-8 w-8" />
+            </Button>
+
+            <div className="relative flex max-h-[80svh] max-w-[90vw] overflow-hidden rounded-2xl">
+              <Image
+                key={images[index]}
+                src={images[index]}
+                alt={photoAlt(index)}
+                width={1920}
+                height={1080}
+                sizes="90vw"
+                priority
+                className="max-h-[80svh] max-w-full h-auto w-auto"
+              />
               {images.length > 1 && (
-                <div className="hidden">
-                  {lightboxIndex > 0 && (
-                    <Image src={images[lightboxIndex - 1]} alt="" width={32} height={32} />
-                  )}
-                  {lightboxIndex < images.length - 1 && (
-                    <Image src={images[lightboxIndex + 1]} alt="" width={32} height={32} />
-                  )}
+                <div className="absolute inset-x-0 bottom-0 flex gap-2 overflow-x-auto p-3 [scrollbar-width:none]">
+                  {images.map((img, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      aria-label={photoAlt(i)}
+                      aria-current={i === index}
+                      onClick={() => onIndexChange(i)}
+                      ref={(el) => {
+                        if (i === index)
+                          el?.scrollIntoView?.({ inline: "center", block: "nearest", behavior: thumbScroll() });
+                      }}
+                      // The ring, opacity and size ease between thumbnails as the photo changes; reduced motion swaps them instantly.
+                      className={`relative h-12 w-16 shrink-0 overflow-hidden rounded-md outline-none ring-2 transition-[opacity,transform,box-shadow] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] focus-visible:ring-white motion-reduce:transition-none sm:h-14 sm:w-20 ${
+                        i === index ? "scale-100 ring-white" : "scale-90 opacity-70 ring-transparent hover:opacity-100"
+                      }`}
+                    >
+                      <Image src={img} alt="" fill sizes="80px" className="object-cover" />
+                    </button>
+                  ))}
                 </div>
               )}
+            </div>
 
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={tr("nextPhoto")}
-                className="absolute right-2 z-10 size-12 rounded-full bg-white/20 text-white hover:bg-white/30 sm:right-4"
-                onClick={nextImage}
-              >
-                <ChevronRight className="h-8 w-8" />
-              </Button>
-
-              <div className="absolute bottom-4 text-sm font-medium text-white/80">
-                {lightboxIndex + 1} / {images.length}
+            {/* Preload adjacent images */}
+            {images.length > 1 && (
+              <div className="hidden">
+                {index > 0 && (
+                  <Image src={images[index - 1]} alt="" width={32} height={32} />
+                )}
+                {index < images.length - 1 && (
+                  <Image src={images[index + 1]} alt="" width={32} height={32} />
+                )}
               </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
-    </>
+            )}
+
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={tr("nextPhoto")}
+              className="absolute right-2 z-10 size-12 rounded-full bg-white/20 text-white hover:bg-white/30 sm:right-4"
+              onClick={next}
+            >
+              <ChevronRight className="h-8 w-8" />
+            </Button>
+
+            <div className="absolute bottom-4 text-sm font-medium text-white/80">
+              {index + 1} / {images.length}
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

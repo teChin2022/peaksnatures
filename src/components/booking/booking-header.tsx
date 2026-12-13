@@ -151,7 +151,7 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
           <LanguageSwitcherIcon scrolled={scrolled} />
           <button
             type="button"
-            // On the landing this menu holds the section links, not booking tools.
+            // The booking tools (toolItems) on both pages; the landing's section links live in its xl row.
             aria-label={bookHref ? tc("menu") : t("aria")}
             onClick={() => setMenuOpen(true)}
             className={`${inlineNav ? "xl:hidden" : "lg:hidden"} inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors cursor-pointer ${focusRing} ${

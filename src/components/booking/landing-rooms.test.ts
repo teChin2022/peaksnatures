@@ -75,6 +75,24 @@ describe("LandingRooms", () => {
   });
 
   // Critique 2026-12-13: every card went to plain /book, where the guest had to find the house again.
+  // Critique 2026-12-13: a house showed one photo and tapping it did nothing; its others hid, unlabelled, in the gallery.
+  it("opens a house's own photos from its card, in the gallery's viewer", () => {
+    render([
+      { ...ROOM, images: ["/h1.jpg", "/h2.jpg", "/h3.jpg"] },
+      { ...ROOM, id: "room-2", name: "บ้านบนดอย", images: ["/d1.jpg"] },
+    ]);
+    const openers = [...container.querySelectorAll("article button")];
+    expect(openers).toHaveLength(1);
+    expect(openers[0].textContent).toBe("บ้านริมธารshowAll (3)");
+
+    act(() => (openers[0] as HTMLButtonElement).click());
+
+    const dialog = document.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("บ้านริมธาร");
+    expect(dialog.textContent).toContain("1 / 3");
+    expect(dialog.querySelectorAll('button[aria-label="photoAlt"]')).toHaveLength(3);
+  });
+
   it("takes each house's link to that house on /book", () => {
     render([ROOM, { ...ROOM, id: "room-2", name: "บ้านบนดอย" }]);
     expect([...bookLinks()].map((a) => a.getAttribute("href"))).toEqual([`/baan/book#house-${ROOM.id}`, "/baan/book#house-room-2"]);
