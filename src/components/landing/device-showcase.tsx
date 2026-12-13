@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { Pause, Play } from "lucide-react";
+import { BatteryFull, Pause, Play, Signal, Wifi } from "lucide-react";
 
 // One homestay page captured by e2e/showcase-capture.spec.ts (peaksnature.com/view-sudkhet, 2026-12-13): the
 // full-page height kept and the top of each section the screens stop at (hero, gallery, houses, reviews), in
@@ -37,7 +37,7 @@ export function DeviceShowcase() {
 
   return (
     <div ref={ref}>
-      <div className="relative pb-[9%]">
+      <div className="relative pb-[12%]">
         <div className="ml-[4%] w-[78%]">
           <div className="rounded-t-[14px] bg-ink p-[1.6%] pb-[2.4%]">
             <div className="aspect-[16/10] overflow-hidden rounded-[3px] bg-mist">
@@ -54,17 +54,41 @@ export function DeviceShowcase() {
           <div className="-mx-[4%] h-2.5 rounded-b-[10px] bg-line sm:h-3" />
         </div>
 
-        <div className="absolute right-0 bottom-0 w-[27%] rounded-[22px] bg-ink p-[2.2%] ring-4 ring-white max-sm:rounded-[14px]">
-          <div className="aspect-[375/812] overflow-hidden rounded-[16px] bg-mist max-sm:rounded-[9px]">
-            <Image
-              src={SCREENS.phone.src}
-              width={SCREENS.phone.width}
-              height={SCREENS.phone.height}
-              alt={t("showcasePhoneAlt")}
-              className="device-scroll block w-full"
-              style={{ ...stopVars(SCREENS.phone), ...playState }}
-            />
+        {/* iPhone-style: every size is in cqw (the phone's own width), so it looks the same at 375 and 1280. */}
+        <div className="@container absolute right-0 bottom-0 w-[27%]">
+          <div className="rounded-[18cqw] bg-ink-3 p-[1cqw] shadow-lg">
+            <div className="rounded-[17cqw] bg-ink p-[3cqw]">
+              <div className="relative overflow-hidden rounded-[14cqw] bg-mist">
+                {/* Safari tints the status bar with the page's theme colour; Pine is its Mist Ridge twin. */}
+                <div aria-hidden="true" className="relative flex h-[12cqw] items-center justify-between bg-pine px-[8cqw] text-white">
+                  <span className="text-[4cqw] leading-none font-semibold tabular-nums">9:41</span>
+                  <span className="absolute top-[2.2cqw] left-1/2 h-[7.6cqw] w-[27cqw] -translate-x-1/2 rounded-full bg-black" />
+                  <span className="flex items-center gap-[1cqw]">
+                    <Signal className="size-[4cqw]" strokeWidth={3} />
+                    <Wifi className="size-[4cqw]" strokeWidth={3} />
+                    <BatteryFull className="size-[5cqw]" strokeWidth={2.5} />
+                  </span>
+                </div>
+                <div className="aspect-[375/812] overflow-hidden">
+                  <Image
+                    src={SCREENS.phone.src}
+                    width={SCREENS.phone.width}
+                    height={SCREENS.phone.height}
+                    alt={t("showcasePhoneAlt")}
+                    className="device-scroll block w-full"
+                    style={{ ...stopVars(SCREENS.phone), ...playState }}
+                  />
+                </div>
+                {/* Home indicator: difference blend keeps it visible over the dark hero and the light sections. */}
+                <span aria-hidden="true" className="absolute bottom-[2cqw] left-1/2 h-[1.4cqw] w-[34cqw] -translate-x-1/2 rounded-full bg-white mix-blend-difference" />
+              </div>
+            </div>
           </div>
+          {/* Side buttons: action + volume on the left, power on the right. */}
+          <span aria-hidden="true" className="absolute top-[17%] right-full h-[5%] w-[max(2px,1.1cqw)] rounded-l-[1px] bg-ink-3" />
+          <span aria-hidden="true" className="absolute top-[25%] right-full h-[9%] w-[max(2px,1.1cqw)] rounded-l-[1px] bg-ink-3" />
+          <span aria-hidden="true" className="absolute top-[36%] right-full h-[9%] w-[max(2px,1.1cqw)] rounded-l-[1px] bg-ink-3" />
+          <span aria-hidden="true" className="absolute top-[28%] left-full h-[14%] w-[max(2px,1.1cqw)] rounded-r-[1px] bg-ink-3" />
         </div>
       </div>
 
