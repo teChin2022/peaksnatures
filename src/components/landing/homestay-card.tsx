@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { MapPin, ShieldCheck, Star } from "lucide-react";
+import { MapPin, ShieldCheck, Star, Users } from "lucide-react";
 
 interface HomestayCardProps {
   slug: string;
@@ -31,6 +31,7 @@ export function HomestayCard({
   gallery,
   minPrice,
   priceFrom = false,
+  maxGuests,
   tagline,
   reviewCount,
   averageRating,
@@ -38,13 +39,15 @@ export function HomestayCard({
   wide = false,
 }: HomestayCardProps) {
   const t = useTranslations("home.card");
+  // The same line the homestay page shows under its description.
+  const ta = useTranslations("about");
   // Fall back to the first gallery image when no hero image is set
   const mainImage = heroImageUrl || gallery[0] || null;
 
   return (
     <Link
       href={`/${slug}`}
-      className="block rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-4 focus-visible:ring-offset-earth-50"
+      className="block rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-4 focus-visible:ring-offset-mist"
     >
       {/* Flat at rest (DESIGN.md); the small lift and zoom run only when the visitor allows motion. */}
       <div className="group cursor-pointer motion-safe:transition-transform motion-safe:duration-200 motion-safe:hover:-translate-y-1">
@@ -58,8 +61,8 @@ export function HomestayCard({
               className="w-full h-full object-cover motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.03]"
             />
           ) : (
-            <div className="w-full h-full bg-earth-100 flex items-center justify-center">
-              <span className="text-earth-600 text-sm">{t("noImage")}</span>
+            <div className="w-full h-full bg-mist-2 flex items-center justify-center">
+              <span className="text-ink-2 text-sm">{t("noImage")}</span>
             </div>
           )}
         </div>
@@ -67,40 +70,45 @@ export function HomestayCard({
         <div className="flex justify-between items-start gap-3">
           <div className="min-w-0">
             {/* DESIGN.md Title role: the place name in serif. */}
-            <h3 className="font-serif text-2xl leading-[1.333] text-earth-900">{name}</h3>
-            <p className="text-sm text-earth-600 flex items-center gap-1">
+            <h3 className="font-serif text-2xl leading-[1.333] text-ink">{name}</h3>
+            <p className="text-sm text-ink-2 flex items-center gap-1">
               <MapPin size={12} /> {location}
             </p>
+            {maxGuests > 0 && (
+              <p className="text-sm text-ink-2 flex items-center gap-1">
+                <Users size={12} aria-hidden="true" /> {ta("upToGuests", { count: maxGuests })}
+              </p>
+            )}
             {tagline && (
-              <p className="text-sm text-earth-600 mt-1 line-clamp-1">
+              <p className="text-sm text-ink-2 mt-1 line-clamp-1">
                 {tagline}
               </p>
             )}
             {isHostVerified && (
-              <p className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-brand">
+              <p className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-pine">
                 <ShieldCheck size={14} aria-hidden="true" />
                 {t("verifiedHost")}
               </p>
             )}
             {/* Tonight's price of the cheapest open house; "from" only when the houses differ. Null means no house is open. */}
             {minPrice !== null ? (
-              <p className="mt-3 text-sm text-earth-600">
+              <p className="mt-3 text-sm text-ink-2">
                 {t(priceFrom ? "from" : "price")} ฿
                 {/* DESIGN.md Price role: serif, lining tabular figures (old-style ones read ฿100 as ฿1OO). */}
-                <span className="font-serif text-2xl text-earth-900" style={{ fontFeatureSettings: '"lnum", "tnum"' }}>
+                <span className="font-serif text-2xl text-ink" style={{ fontFeatureSettings: '"lnum", "tnum"' }}>
                   {minPrice.toLocaleString("th-TH")}
                 </span>{" "}
                 {t("perNight")}
               </p>
             ) : (
-              <p className="mt-2 text-sm text-earth-600">{t("closed")}</p>
+              <p className="mt-2 text-sm text-ink-2">{t("closed")}</p>
             )}
           </div>
           {reviewCount > 0 && (
             <div className="flex shrink-0 items-center gap-1 pt-1 text-sm font-medium">
-              <Star size={14} className="fill-earth-800 text-earth-800" aria-hidden="true" />
-              <span className="text-earth-800" aria-hidden="true">{averageRating}</span>
-              <span className="text-earth-600 text-xs" aria-hidden="true">({reviewCount})</span>
+              <Star size={14} className="fill-star text-star" aria-hidden="true" />
+              <span className="text-ink" aria-hidden="true">{averageRating}</span>
+              <span className="text-ink-2 text-xs" aria-hidden="true">({reviewCount})</span>
               <span className="sr-only">{t("ratingAria", { rating: averageRating, count: reviewCount })}</span>
             </div>
           )}

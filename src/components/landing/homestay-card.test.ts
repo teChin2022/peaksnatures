@@ -54,6 +54,15 @@ describe("HomestayCard", () => {
     expect(html).not.toContain("duration-700");
   });
 
+  // A group has to know a homestay fits before it opens one (critique 2026-12-13).
+  it("says how many guests the homestay takes", () => {
+    expect(card({ maxGuests: 6 })).toContain("รองรับสูงสุด 6 ท่าน");
+  });
+
+  it("leaves the guest count out when no house is open", () => {
+    expect(card({ maxGuests: 0 })).not.toContain("รองรับสูงสุด");
+  });
+
   it("says booking is closed when no house has a price", () => {
     const html = card({ minPrice: null });
     expect(html).not.toContain("฿");

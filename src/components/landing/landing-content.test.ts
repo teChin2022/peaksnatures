@@ -44,12 +44,21 @@ describe("LandingContent server render", () => {
     expect(at("why-peaksnature")).toBeLessThan(html.indexOf('href="/register"'));
   });
 
-  // DESIGN.md: no tracked, uppercased or slanted Thai, and no earth-400/500 text on light surfaces.
+  // DESIGN.md: no tracked, uppercased or slanted Thai; Mist Ridge text never lighter than Ink 3 (Line is for rules).
   // Every string in these sections is Thai, so the classes alone are enough to check.
-  it("keeps Thai upright and untracked, and text at earth-600 or darker", () => {
+  it("keeps Thai upright and untracked, and text at Ink 3 or darker", () => {
     const html = serverHtml();
     expect(html).not.toMatch(/\bitalic\b|\buppercase\b|tracking-\[|tracking-(tight|widest)/);
-    expect(html).not.toMatch(/(?<![\w-])text-earth-[345]00/);
+    expect(html).not.toMatch(/(?<![\w-])text-line/);
+  });
+
+  // Owner, 2026-12-13: / joins /[slug] and /book on Mist Ridge, so no earth/brand class is left to drift back.
+  it("uses the Mist Ridge palette, not earth or brand", () => {
+    // With stats, so the band (hidden when empty) is checked too.
+    const stats = [{ value: "172", label: "bookings" as const }, { value: "4.1", label: "rating" as const, count: "10", star: true }];
+    const html = renderToString(withIntl(createElement(LandingContent, { homestays: [homestay], stats })));
+    expect(html).toContain("172");
+    expect(html).not.toMatch(/(?<![\w-])(?:[\w-]+:)*(?:bg|text|border|ring|ring-offset|fill|divide|outline|selection)-(?:earth|brand)\b/);
   });
 
   // Owner-approved copy (2026-11-13): only claims true for every host; no curation, luxury or deposit claims.

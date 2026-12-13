@@ -13,12 +13,12 @@ export function FeatureList({ items }: { items: Feature[] }) {
       {items.map((item, idx) => (
         <li
           key={item.title}
-          className={`flex items-start gap-5 py-6 ${idx < items.length - 1 ? "border-b border-earth-200" : ""}`}
+          className={`flex items-start gap-5 py-6 ${idx < items.length - 1 ? "border-b border-line" : ""}`}
         >
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50">{item.icon}</div>
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-pine-mist">{item.icon}</div>
           <div>
-            <h3 className="mb-1 text-base font-semibold text-earth-900">{item.title}</h3>
-            <p className="text-sm leading-relaxed text-earth-600">{item.description}</p>
+            <h3 className="mb-1 text-base font-semibold text-ink">{item.title}</h3>
+            <p className="text-sm leading-relaxed text-ink-2 text-balance">{item.description}</p>
           </div>
         </li>
       ))}

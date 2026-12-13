@@ -76,7 +76,7 @@ describe("LandingFooter", () => {
     expect(html).not.toContain("คำถามที่พบบ่อย");
     expect(html).not.toContain("<h4");
     // The wordmark is not a heading; the two link columns are the footer's sections.
-    expect(html).toContain('<p class="text-3xl font-serif mb-2 text-earth-50">Peaksnature</p>');
+    expect(html).toContain('<p class="text-3xl font-serif mb-2 text-white">Peaksnature</p>');
     expect(html.match(/<h2 /g)).toHaveLength(2);
   });
 });

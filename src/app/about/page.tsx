@@ -181,7 +181,7 @@ export default async function AboutPage() {
               cards give feedback without shifting layout under the cursor. */}
           <div className="grid gap-4 pt-2 sm:grid-cols-2">
             <Link
-              href="/#homestays"
+              href="/#unique-homestays"
               className="rounded-xl border border-gray-200 p-6 text-center outline-none transition-colors duration-200 hover:border-brand hover:bg-brand-50/40 focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
             >
               <Users className="mx-auto h-8 w-8 text-brand" />

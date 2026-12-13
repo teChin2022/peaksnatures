@@ -27,13 +27,14 @@ export function LandingHero({ query, onQueryChange, onSearch }: LandingHeroProps
   };
 
   return (
-    <section className="relative h-[70svh] min-h-[540px] md:h-[85vh] w-full overflow-hidden">
+    <section className="relative h-[70svh] min-h-[540px] md:h-[70vh] w-full overflow-hidden">
       <div className="absolute inset-0">
         {/* images.unoptimized (settled) means no generated srcSet, so phones get their own file: the
             portrait centre object-cover shows there, 800×1200 and 111 KB instead of 2000px and 620 KB.
             Eager + high priority instead of `priority`, whose preload would fetch the big file on phones too.
             shortcut: both files are cut from this one photo; re-cut the portrait when the owner's replaces it. */}
-        <picture>
+        {/* Positioned, so the fill image's parent check passes (Next warns on a static parent). */}
+        <picture className="absolute inset-0">
           <source media="(max-width: 767px)" srcSet="/hero-mountain-portrait.jpg" />
           <Image
             src="/hero-mountain.jpg"
@@ -60,7 +61,7 @@ export function LandingHero({ query, onQueryChange, onSearch }: LandingHeroProps
         </h1>
 
         <p
-          className={`${RISE} motion-safe:delay-150 text-lg md:text-xl text-white text-shadow-lg text-shadow-black/40 mb-8 md:mb-12 max-w-2xl`}
+          className={`${RISE} motion-safe:delay-150 text-lg md:text-xl text-white text-shadow-lg text-shadow-black/40 mb-8 md:mb-12 max-w-2xl text-balance`}
         >
           {t("subtitle")}
         </p>
@@ -73,16 +74,16 @@ export function LandingHero({ query, onQueryChange, onSearch }: LandingHeroProps
             handleSearch();
           }}
           // Concentric on phones: the pill button sits 12px in (two p-1.5), so 26px + 12px ≈ this 40px.
-          className={`${RISE} motion-safe:delay-300 w-full max-w-md md:max-w-2xl bg-white rounded-[2.5rem] md:rounded-full p-1.5 md:p-2 shadow-md flex flex-col md:flex-row items-stretch md:items-center relative has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-brand transition-none`}
+          className={`${RISE} motion-safe:delay-300 w-full max-w-md md:max-w-2xl bg-white rounded-[2.5rem] md:rounded-full p-1.5 md:p-2 shadow-md flex flex-col md:flex-row items-stretch md:items-center relative has-[input:focus-visible]:ring-2 has-[input:focus-visible]:ring-pine transition-none`}
         >
-          <div className="flex-1 px-7 py-4 md:py-3 text-left hover:bg-earth-50/50 transition-colors rounded-t-[2.125rem] md:rounded-l-full md:rounded-t-none group">
+          <div className="flex-1 px-7 py-4 md:py-3 text-left hover:bg-mist/50 transition-colors rounded-t-[2.125rem] md:rounded-l-full md:rounded-t-none group">
             <div className="flex items-center gap-3">
               <MapPin
                 size={16}
-                className="text-earth-600 group-hover:text-earth-800 transition-colors"
+                className="text-ink-3 group-hover:text-ink transition-colors"
               />
               <div className="flex-1">
-                <label htmlFor="landing-search" className="block text-xs font-semibold text-earth-600 mb-0.5">
+                <label htmlFor="landing-search" className="block text-xs font-semibold text-ink-3 mb-0.5">
                   {t("searchLabel")}
                 </label>
                 <input
@@ -93,7 +94,7 @@ export function LandingHero({ query, onQueryChange, onSearch }: LandingHeroProps
                   value={query}
                   onChange={(e) => onQueryChange(e.target.value)}
                   placeholder={t("searchPlaceholder")}
-                  className="w-full text-base font-semibold text-earth-900 outline-none placeholder:font-normal placeholder:text-earth-600 bg-transparent"
+                  className="w-full text-base font-semibold text-ink outline-none placeholder:font-normal placeholder:text-ink-3 bg-transparent"
                 />
               </div>
             </div>
@@ -103,7 +104,7 @@ export function LandingHero({ query, onQueryChange, onSearch }: LandingHeroProps
             <button
               type="submit"
               aria-label={t("search")}
-              className="w-full md:w-auto bg-brand text-white px-8 py-4 md:p-5 rounded-full hover:bg-brand-hover transition-colors outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 flex items-center justify-center gap-3 group"
+              className="w-full md:w-auto bg-pine text-white px-8 py-4 md:p-5 rounded-full hover:bg-pine-hover transition-colors outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 flex items-center justify-center gap-3 group"
             >
               <Search
                 size={20}

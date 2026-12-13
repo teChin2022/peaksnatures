@@ -47,21 +47,21 @@ export function LandingNavbar() {
   }, [isMenuOpen]);
 
   const iconButton = `p-3 rounded-full transition-colors cursor-pointer outline-none focus-visible:ring-2 ${
-    scrolled ? "text-earth-900 hover:bg-earth-100 focus-visible:ring-brand" : "text-white hover:bg-white/10 focus-visible:ring-white"
+    scrolled ? "text-ink hover:bg-mist focus-visible:ring-pine" : "text-white hover:bg-white/10 focus-visible:ring-white"
   }`;
 
   return (
     <nav
       // Solid once scrolled, like the /[slug] header (DESIGN.md: no glass, no shadow on bars).
       className={`fixed top-0 left-0 right-0 z-50 border-b transition-colors duration-300 ${
-        scrolled ? "border-earth-200 bg-white py-3" : "border-transparent bg-transparent py-6"
+        scrolled ? "border-line bg-white py-3" : "border-transparent bg-transparent py-6"
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
         <Link
           href="/"
           className={`rounded-sm text-2xl font-serif font-bold tracking-tight outline-none focus-visible:ring-2 ${
-            scrolled ? "text-earth-900 focus-visible:ring-brand" : "text-white focus-visible:ring-white"
+            scrolled ? "text-ink focus-visible:ring-pine" : "text-white focus-visible:ring-white"
           }`}
         >
           Peaksnature
@@ -88,7 +88,7 @@ export function LandingNavbar() {
               aria-controls="landing-host-menu"
               onClick={() => setIsMenuOpen(!isMenuOpen)}
               className={`inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition-colors cursor-pointer outline-none focus-visible:ring-2 ${
-                scrolled ? "text-earth-900 hover:bg-earth-100 focus-visible:ring-brand" : "text-white hover:bg-white/10 focus-visible:ring-white"
+                scrolled ? "text-ink hover:bg-mist focus-visible:ring-pine" : "text-white hover:bg-white/10 focus-visible:ring-white"
               }`}
             >
               {th("hosts.audience")}
@@ -103,17 +103,17 @@ export function LandingNavbar() {
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={{ opacity: 0, y: 10, scale: 0.95 }}
                   transition={{ duration: 0.2 }}
-                  className="absolute right-0 mt-2 w-56 bg-white rounded-md shadow-md border border-earth-200 overflow-hidden py-1"
+                  className="absolute right-0 mt-2 w-56 bg-white rounded-md shadow-md border border-line overflow-hidden py-1"
                 >
                   <Link
                     href="/register"
-                    className="block px-4 py-3 text-sm font-medium text-earth-900 hover:bg-earth-50 outline-none focus-visible:bg-earth-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand transition-colors"
+                    className="block px-4 py-3 text-sm font-medium text-ink hover:bg-mist outline-none focus-visible:bg-mist focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-pine transition-colors"
                   >
                     {t("hostRegister")}
                   </Link>
                   <Link
                     href="/login"
-                    className="block px-4 py-3 text-sm font-medium text-earth-900 hover:bg-earth-50 outline-none focus-visible:bg-earth-100 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand transition-colors"
+                    className="block px-4 py-3 text-sm font-medium text-ink hover:bg-mist outline-none focus-visible:bg-mist focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-pine transition-colors"
                   >
                     {t("hostLogin")}
                   </Link>
