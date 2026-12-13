@@ -62,29 +62,30 @@ export function UniqueHomestays({
   // Two homestays in a 3-column grid left a hole at lg: give them the row, with wider photos.
   const pair = displayed.length === 2;
 
+  // lg:pt-16, not 28: with the 70vh hero the first cards' tops show on a 1280×800 screen (critique 2026-12-13).
   return (
-    <section id="unique-homestays" className="scroll-mt-20 py-14 md:py-20 lg:py-28 bg-earth-50">
+    <section id="unique-homestays" className="scroll-mt-20 py-14 md:py-20 lg:pt-16 lg:pb-28 bg-mist">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="mb-8 md:mb-12">
           <div className="max-w-xl">
             <h2
               ref={headingRef}
               tabIndex={-1}
-              className="text-3xl md:text-4xl lg:text-5xl font-serif text-earth-900 leading-tight outline-none"
+              className="text-3xl md:text-4xl lg:text-5xl font-serif text-ink leading-tight outline-none"
             >
               {t("title")}
             </h2>
           </div>
           {/* Always mounted, so screen readers announce the count when a search runs. */}
           <div className={q && !noMatch ? "mt-4 flex flex-wrap items-center gap-x-3 gap-y-1" : "flex"}>
-            <p aria-live="polite" className={noMatch ? "sr-only" : "text-sm text-earth-600"}>
+            <p aria-live="polite" className={noMatch ? "sr-only" : "text-sm text-ink-2"}>
               {q ? t("results", { count: filtered.length, query: q }) : ""}
             </p>
             {q && !noMatch && (
               <button
                 type="button"
                 onClick={clear}
-                className="rounded-sm text-sm font-semibold text-brand underline underline-offset-4 outline-none hover:text-brand-hover focus-visible:ring-2 focus-visible:ring-brand"
+                className="rounded-sm text-sm font-semibold text-pine underline underline-offset-4 outline-none hover:text-pine-hover focus-visible:ring-2 focus-visible:ring-pine"
               >
                 {t("clearSearch")}
               </button>
@@ -122,32 +123,32 @@ export function UniqueHomestays({
                 <button
                   type="button"
                   onClick={() => setVisibleCount((c) => c + PAGE_SIZE)}
-                  className="group inline-flex items-center gap-2 rounded-full border border-earth-300 bg-white px-10 py-4 text-sm font-bold text-earth-900 transition-colors hover:border-earth-400 hover:bg-earth-100 outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+                  className="group inline-flex items-center gap-2 rounded-full border border-line-strong bg-transparent px-10 py-4 text-sm font-bold text-ink transition-colors hover:border-ink-2 hover:bg-mist-2 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
                 >
                   {t("loadMore")}
-                  <span className="font-normal text-earth-600">{t("loadMoreCount", { count: remaining })}</span>
+                  <span className="font-normal text-ink-2">{t("loadMoreCount", { count: remaining })}</span>
                   <ChevronDown size={16} aria-hidden="true" className="motion-safe:transition-transform motion-safe:group-hover:translate-y-0.5" />
                 </button>
               </div>
             )}
           </>
         ) : (
-          // DESIGN.md EmptyState pattern (icon, title, one line, one action) on a Linen panel.
-          <div className="flex flex-col items-center rounded-2xl bg-earth-100 px-6 py-14 text-center">
+          // DESIGN.md EmptyState pattern (icon, title, one line, one action) on a Mist 2 panel.
+          <div className="flex flex-col items-center rounded-2xl bg-mist-2 px-6 py-14 text-center">
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-white">
-              {q ? <SearchX className="h-5 w-5 text-earth-600" aria-hidden="true" /> : <Tent className="h-5 w-5 text-earth-600" aria-hidden="true" />}
+              {q ? <SearchX className="h-5 w-5 text-ink-2" aria-hidden="true" /> : <Tent className="h-5 w-5 text-ink-2" aria-hidden="true" />}
             </div>
-            <p className="font-serif text-xl text-earth-900 break-words [overflow-wrap:anywhere]">
+            <p className="font-serif text-xl text-ink break-words [overflow-wrap:anywhere]">
               {q ? t("noMatchTitle", { query: q }) : t("emptyTitle")}
             </p>
-            <p className="mt-2 max-w-sm text-sm text-earth-600">
+            <p className="mt-2 max-w-sm text-sm text-ink-2">
               {q ? t("noMatchHint") : t("emptyHint")}
             </p>
             {q && (
               <button
                 type="button"
                 onClick={clear}
-                className="mt-6 inline-flex min-h-11 items-center rounded-full bg-brand px-6 text-sm font-semibold text-white outline-none transition-colors hover:bg-brand-hover focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-earth-100"
+                className="mt-6 inline-flex min-h-11 items-center rounded-full bg-pine px-6 text-sm font-semibold text-white outline-none transition-colors hover:bg-pine-hover focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 focus-visible:ring-offset-mist-2"
               >
                 {t("showAll")}
               </button>

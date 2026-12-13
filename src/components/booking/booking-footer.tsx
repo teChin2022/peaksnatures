@@ -2,6 +2,7 @@ import Image from "next/image";
 import { MapPin, Phone } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { lineUrl } from "@/lib/utils";
+import { formatThaiPhone } from "@/lib/format-phone";
 
 interface SocialLinks {
   facebook_url?: string | null;
@@ -54,7 +55,7 @@ export function LineIcon({ className }: { className?: string }) {
 // Focus ring in the light variant: the footer is the dark Charcoal band.
 const FOCUS_RING = "outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-pine-deep";
 const SOCIAL_ICON_CLASS =
-  `inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-[#D7DED9] transition-colors duration-200 hover:bg-pine hover:text-white ${FOCUS_RING}`;
+  `inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-pine-mist transition-colors duration-200 hover:bg-pine hover:text-white ${FOCUS_RING}`;
 
 export function BookingFooter({
   homestayName,
@@ -152,7 +153,7 @@ export function BookingFooter({
           <div className="flex flex-col items-center gap-2.5 sm:items-start">
             <p className={`text-xs font-semibold text-[#B9C4BD] ${latin ? "uppercase tracking-[0.15em]" : ""}`}>{t("contact")}</p>
             <p className="flex items-start gap-2 text-sm text-[#B9C4BD]">
-              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#8FA096]" />
+              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-line-strong" />
               <span>{location}</span>
             </p>
             {hostPhone && (
@@ -160,9 +161,9 @@ export function BookingFooter({
                 href={`tel:${hostPhone}`}
                 className={`flex min-h-11 items-center gap-2 rounded-sm text-sm text-[#B9C4BD] transition-colors hover:text-white ${FOCUS_RING}`}
               >
-                <Phone className="h-4 w-4 shrink-0 text-[#8FA096]" />
+                <Phone className="h-4 w-4 shrink-0 text-line-strong" />
                 {/* 0812345678 → 081-234-5678; any other shape is shown as entered */}
-                {hostPhone.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1-$2-$3")}
+                {formatThaiPhone(hostPhone)}
               </a>
             )}
           </div>

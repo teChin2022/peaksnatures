@@ -34,3 +34,26 @@ describe.each([
     expect(broken).toEqual([]);
   });
 });
+
+// Guests check in and out on /[slug]/check-in-out with phone + email (api/bookings/checkin); the dashboard's
+// check-in QR card was removed in 014f141 (2026-05-09). These public pages claimed (or hinted at) QR check-in until 2026-12-13.
+describe.each([
+  ["th", th],
+  ["en", en],
+])("public pages in messages/%s.json", (_locale, messages) => {
+  it("do not claim a QR check-in", () => {
+    // Values only: the keys keep their old qr* names.
+    const text = [messages.trustSafetyPage, messages.aboutPage, messages.hostGuidelinesPage]
+      .flatMap((page) => Object.values(page))
+      .join(" ");
+    expect(text).not.toMatch(/QR/i);
+  });
+});
+
+// One spelling of "check" in our Thai copy: เช็ค, as in 89 strings app-wide; the house card alone said เช็ก until
+// 2026-12-13 (owner's pick). Host-written text is the host's own and is not in these files.
+describe("messages/th.json", () => {
+  it("spells check เช็ค, never เช็ก", () => {
+    expect(JSON.stringify(th)).not.toContain("เช็ก");
+  });
+});

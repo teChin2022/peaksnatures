@@ -33,6 +33,18 @@ describe("getInitials", () => {
     expect(getInitials("")).toBe("");
     expect(getInitials("   ")).toBe("");
   });
+
+  // Critique 2026-12-13: a reviewer named "เตเต้" got the avatar "เ", a vowel with no consonant.
+  it("starts a Thai word at its consonant, past a leading vowel", () => {
+    expect(getInitials("เตเต้")).toBe("ต");
+    expect(getInitials("แพร ใจดี")).toBe("พจ");
+    expect(getInitials("โอ ไผ่")).toBe("อผ");
+    expect(getInitials("สุรศักดิ์")).toBe("ส");
+  });
+
+  it("keeps a word that is only a leading vowel rather than dropping it", () => {
+    expect(getInitials("เ")).toBe("เ");
+  });
 });
 
 describe("isValidEmail", () => {

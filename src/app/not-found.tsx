@@ -28,7 +28,7 @@ export default function NotFound() {
           </Link>
         </Button>
         <Button asChild variant="outline">
-          <Link href="/#homestays">
+          <Link href="/#unique-homestays">
             <Compass className="mr-2 h-4 w-4" />
             Browse homestays
           </Link>

@@ -24,6 +24,13 @@ const homestay = {
 const serverHtml = (locale: "th" | "en" = "th") =>
   renderToString(withIntl(createElement(LandingContent, { homestays: [homestay], stats: [] }), locale));
 
+// Visible text: <nw> spans sit inside Thai phrases, so phrase checks read the text, not the markup.
+const text = (html: string) => html.replace(/<[^>]+>/g, "");
+// The guest "why" section runs from its id to the host band ("สำหรับเจ้าของที่พัก"); the host section follows.
+const hostBand = "สำหรับเจ้าของที่พัก";
+const guestSection = (html: string) => text(html.slice(html.indexOf('id="why-peaksnature"'), html.indexOf(hostBand)));
+const hostSection = (html: string) => text(html.slice(html.indexOf(hostBand)));
+
 describe("LandingContent server render", () => {
   it("renders the hero, search and homestay cards visible", () => {
     const html = serverHtml();
@@ -44,20 +51,96 @@ describe("LandingContent server render", () => {
     expect(at("why-peaksnature")).toBeLessThan(html.indexOf('href="/register"'));
   });
 
-  // DESIGN.md: no tracked, uppercased or slanted Thai, and no earth-400/500 text on light surfaces.
+  // DESIGN.md: no tracked, uppercased or slanted Thai; Mist Ridge text never lighter than Ink 3 (Line is for rules).
   // Every string in these sections is Thai, so the classes alone are enough to check.
-  it("keeps Thai upright and untracked, and text at earth-600 or darker", () => {
+  it("keeps Thai upright and untracked, and text at Ink 3 or darker", () => {
     const html = serverHtml();
     expect(html).not.toMatch(/\bitalic\b|\buppercase\b|tracking-\[|tracking-(tight|widest)/);
-    expect(html).not.toMatch(/(?<![\w-])text-earth-[345]00/);
+    expect(html).not.toMatch(/(?<![\w-])text-line/);
+  });
+
+  // Owner, 2026-12-13: / joins /[slug] and /book on Mist Ridge, so no earth/brand class is left to drift back.
+  it("uses the Mist Ridge palette, not earth or brand", () => {
+    // With stats, so the band (hidden when empty) is checked too.
+    const stats = [{ value: "172", label: "bookings" as const }, { value: "4.1", label: "rating" as const, count: "10", star: true }];
+    const html = renderToString(withIntl(createElement(LandingContent, { homestays: [homestay], stats })));
+    expect(html).toContain("172");
+    expect(html).not.toMatch(/(?<![\w-])(?:[\w-]+:)*(?:bg|text|border|ring|ring-offset|fill|divide|outline|selection)-(?:earth|brand)\b/);
   });
 
   // Owner-approved copy (2026-11-13): only claims true for every host; no curation, luxury or deposit claims.
+  // Deposits are a host setting, so only the guest section is barred from them (the host rows name it, 2026-12-13).
   it("pitches booking direct, without unverifiable claims", () => {
     const html = serverHtml();
     expect(html).toContain("โอนตรงเข้าบัญชีเจ้าของที่พัก");
     expect(html).toContain("รีวิวจากผู้เข้าพักจริง");
-    expect(html).not.toMatch(/หรูหรา|คัดสรร|คัดเลือก|ยั่งยืน|ถูกสร้างขึ้น|มัดจำ|ไม่มีค่าลงประกาศ/);
+    expect(html).not.toMatch(/หรูหรา|คัดสรร|คัดเลือก|ยั่งยืน|ถูกสร้างขึ้น|ไม่มีค่าลงประกาศ/);
+    expect(guestSection(html)).not.toContain("มัดจำ");
+  });
+
+  // Owner-approved (2026-12-13), each checked in code: no account (api/bookings), change requests before
+  // check-in with no host switch (api/bookings/change-dates), check-in by phone + email. No QR check-in exists.
+  it("tells guests they need no account and what they can do after booking", () => {
+    const html = serverHtml();
+    expect(guestSection(html)).toContain("ไม่ต้องสมัครสมาชิก");
+    expect(guestSection(html)).toContain("จองหลายหลังในครั้งเดียวได้");
+    expect(guestSection(html)).toContain("ขอเปลี่ยนวันหรือบ้านพักได้ก่อนเช็คอิน");
+    expect(html).not.toContain("QR");
+  });
+
+  // Owner's picks (2026-12-13): all four host groups, no prices or rates (they live in platform_billing_config),
+  // and other channels named generically: nothing syncs with Agoda or Booking.com.
+  it("lists what hosts get, without prices or other sites' names", () => {
+    const html = serverHtml();
+    const hosts = hostSection(html);
+    for (const title of [
+      "หน้าจองของคุณเอง",
+      "ลดความเสี่ยงจากสลิปปลอม",
+      "งานแต่ละวันในที่เดียว",
+      "กันวันไม่ให้จองซ้อน",
+      "ตั้งราคาและเงื่อนไขได้เอง",
+      "เห็นตัวเลขของที่พัก",
+    ]) {
+      expect(hosts).toContain(title);
+    }
+    expect(hosts).not.toMatch(/฿|\d\s*%/);
+    expect(html).not.toMatch(/Agoda|Booking\.com/i);
+  });
+
+  // Owner-approved copy (2026-12-13): the first view says what Peaksnature is.
+  it("puts the direct-booking promise in the hero", () => {
+    const hero = serverHtml().split('role="search"')[0];
+    expect(hero.replace(/<[^>]+>/g, "")).toContain("จองและชำระเงินกับเจ้าของโฮมสเตย์โดยตรง ไม่ผ่านคนกลาง");
+    // Chrome's Thai dictionary breaks โฮม|สเตย์ at 375px; the word stays whole.
+    expect(hero).toContain('<span class="whitespace-nowrap">โฮมสเตย์</span>');
+  });
+
+  // Owner-approved (2026-12-13). True in both booking modes: "send the slip" (upload or Messenger),
+  // "once confirmed" (system or host), and checkout always shows the cancellation terms.
+  it("says how booking works and that cancellation terms show before paying", () => {
+    const html = serverHtml();
+    expect(html).toContain("ขั้นตอนการจอง");
+    expect(text(html)).toContain("เงื่อนไขการยกเลิกของแต่ละที่พักแสดงให้เห็นก่อนชำระเงิน");
+    expect(html).not.toContain("อัตโนมัติ");
+  });
+
+  // Owner-approved (2026-12-13): approval first, then 1 free month (api/admin/hosts/[id]/approve sets it);
+  // no host screens every booking, so no "คัดกรองก่อนตอบรับ".
+  it("tells hosts about approval and the free month", () => {
+    const html = serverHtml();
+    expect(html).toContain("ทีมงานตรวจสอบและอนุมัติก่อนเปิดหน้าจอง ใช้ฟรี 1 เดือนหลังอนุมัติ");
+    expect(html).toContain("ลดความเสี่ยงจากสลิปปลอม");
+    expect(html).not.toContain("คัดกรองก่อนตอบรับ");
+  });
+
+  // Chrome's Thai dictionary split these at 375–1280px (ราย|ได้, บริการ|เสริม, Walk-|in); <nw> keeps them whole.
+  it("keeps Thai compounds and the page URL on one line", () => {
+    const html = serverHtml();
+    for (const whole of ["รายได้", "บริการเสริม", "Walk-in", "peaksnature.com/ชื่อของคุณ", "ชำระเงิน"]) {
+      expect(html).toContain(`<span class="whitespace-nowrap">${whole}</span>`);
+    }
+    expect(html).not.toContain("&lt;nw&gt;");
+    expect(serverHtml("en")).toContain('<span class="whitespace-nowrap">peaksnature.com/your-name</span>');
   });
 
   it("renders English on the English locale", () => {

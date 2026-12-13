@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { resolveSlugRedirect } from "@/lib/slug-redirect";
 import { richTextToPlainText } from "@/lib/sanitize";
 import { bookingPath } from "@/lib/booking-path";
+import { allowsNormal, guestBookingModeOf } from "@/lib/quick-booking";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { cardPrice, homestayPrice } from "@/lib/room-rates";
 import { lodgingPrices } from "@/lib/lodging-prices";
@@ -74,6 +75,8 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
   const today = billingTodayStr();
   const barPrice = homestayPrice(activeRooms, seasonalPrices, today);
   const bookHref = bookingPath(homestay.slug);
+  // Same rule as /book's tutorial: only a host without slip bookings loses the "confirmed automatically" line.
+  const quickOnly = !allowsNormal(guestBookingModeOf(homestay.host));
   const photos = galleryPhotos(homestay.gallery || [], activeRooms.map((r) => r.images ?? []));
   // Every house, bookable ones first as on the booking page; only the fields the cards show.
   const landingRooms: LandingRoom[] = [...activeRooms, ...rooms.filter((r) => !r.is_active)].map((r) => {
@@ -223,7 +226,15 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           prohibitionIcons={prohibitionIcons}
         />
 
-        <LandingRooms rooms={landingRooms} bookHref={bookHref} bookingDisabled={!canBook} />
+        <LandingRooms
+          rooms={landingRooms}
+          bookHref={bookHref}
+          bookingDisabled={!canBook}
+          quickOnly={quickOnly}
+          checkInTime={homestay.check_in_time}
+          checkOutTime={homestay.check_out_time}
+          cancellationDays={homestay.host.cancellation_days ?? 0}
+        />
 
         {/* Results only: writing a review starts from the booking page's menu. */}
         {reviewCount > 0 && (
@@ -261,7 +272,7 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
         </div>
         <FaqSection items={homestay.faq} />
 
-        <LandingCta bookHref={bookHref} bookingDisabled={!canBook} imageUrl={homestay.hero_image_url} />
+        <LandingCta bookHref={bookHref} bookingDisabled={!canBook} imageUrl={homestay.hero_image_url} quickOnly={quickOnly} />
         </RevealScope>
       </main>
       </RespectReducedMotion>

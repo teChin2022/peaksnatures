@@ -286,6 +286,12 @@ From earlier sessions with the owner:
   card and map in one section; check-in and policies side by side from lg;
   closing band over the host's hero photo; phone bar shows the "from" price
   beside the Book button. Header menu and language switcher unchanged.
+- **Platform home `/` on Mist Ridge (2026-12-13, owner):** a class-only
+  recolour like `/book` phase 2a, after the 2026-12-13 critique. The
+  `LandingFooter` (also on `/legal`) is Pine Deep. From 768px the hero is
+  70vh (was 85vh) and the list's top padding is trimmed, so the first cards
+  show on a 1280×800 screen; phones keep 70svh. Menu and language switcher
+  unchanged.
 - **Header menus on the guest pages (2026-11-15):** the phone/tablet menu
   and the desktop dropdown hold the same booking tools on `/[slug]` and
   `/book`: check-in / check-out, change house / dates, write a review

@@ -22,7 +22,7 @@ colors:
   destructive: "oklch(0.577 0.245 27.325)"
   amber-50: "oklch(0.987 0.022 95.277)"
   amber-700: "oklch(0.555 0.163 48.998)"
-  # Mist Ridge (guest pages only: /[slug] and /[slug]/book). Dashboard and admin keep brand/earth.
+  # Mist Ridge (guest pages only: /, /[slug] and /[slug]/book). Dashboard and admin keep brand/earth.
   mist: "#F3F4F1"
   mist-2: "#E9ECE7"
   pine-mist: "#E3EAE5"
@@ -211,7 +211,8 @@ surface.
 ### Mist Ridge (guest pages)
 
 Owner's pick, 2026-11-13, from the `/[slug]` and `/book` prototypes
-(`.impeccable/mocks/proto/`). Applies to the guest pages only; `brand` and
+(`.impeccable/mocks/proto/`); the platform home `/` joined on 2026-12-13
+(owner). Applies to the guest pages only; `brand` and
 `earth-*` stay for the host dashboard and admin.
 
 - **Mist** `#F3F4F1` page background; **Paper** white for cards; **Pine Mist**

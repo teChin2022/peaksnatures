@@ -91,10 +91,14 @@ export function CountUp({ value }: { value: number }) {
     };
   }, [value, decimals]);
 
-  // Tabular figures: the width holds still while the digits change.
+  // Tabular figures: the width holds still while the digits change. Screen readers get the real figure: reading
+  // ahead of the scroll, they heard the zero a figure below the fold waits at.
   return (
-    <span ref={ref} className="[font-variant-numeric:lining-nums_tabular-nums]">
-      {text(value)}
+    <span className="[font-variant-numeric:lining-nums_tabular-nums]">
+      <span ref={ref} aria-hidden>
+        {text(value)}
+      </span>
+      <span className="sr-only">{text(value)}</span>
     </span>
   );
 }

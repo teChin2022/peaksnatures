@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, CreditCard, Star, QrCode, Lock } from "lucide-react";
+import { ArrowLeft, CreditCard, Star, DoorOpen, Lock } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 import { Button } from "@/components/ui/button";
 import { LanguageSwitcher } from "@/components/language-switcher";
@@ -101,10 +101,10 @@ export default async function TrustSafetyPage() {
               </div>
             </div>
 
-            {/* QR Code */}
+            {/* Check-in / check-out on the homestay's page (no QR since 014f141) */}
             <div className="flex gap-4">
               <div className="shrink-0 rounded-lg bg-brand-50 p-2.5 h-fit">
-                <QrCode className="h-5 w-5 text-brand" />
+                <DoorOpen className="h-5 w-5 text-brand" />
               </div>
               <div>
                 <h2 className="text-lg font-semibold text-gray-900">{t("qrTitle")}</h2>

@@ -1,12 +1,13 @@
 "use client";
 
-import { Fragment } from "react";
+import { Fragment, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Users } from "lucide-react";
+import { ArrowRight, Banknote, CalendarX, Clock, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
 import { ExpandableText } from "@/components/booking/expandable-text";
+import { PhotoViewer } from "@/components/booking/gallery-section";
 
 /** The fields a landing house card shows; the page sends nothing more to the browser. */
 export interface LandingRoom {
@@ -28,34 +29,83 @@ interface LandingRoomsProps {
   bookHref: string;
   /** The host can't take bookings: the houses show without a link. */
   bookingDisabled?: boolean;
+  /** The host takes quick bookings only and confirms by hand, so the payment note can't promise automatic confirmation. */
+  quickOnly?: boolean;
+  /** homestays.check_in_time / check_out_time ("14:00"), shown as /book's "before you stay" shows them. */
+  checkInTime?: string | null;
+  checkOutTime?: string | null;
+  /** hosts.cancellation_days: free cancellation up to this many days before check-in; 0 means no such promise. */
+  cancellationDays?: number;
 }
 
 /** Every house with its normal price. Booking itself happens on /book. */
-export function LandingRooms({ rooms, bookHref, bookingDisabled = false }: LandingRoomsProps) {
+export function LandingRooms({
+  rooms,
+  bookHref,
+  bookingDisabled = false,
+  quickOnly = false,
+  checkInTime = null,
+  checkOutTime = null,
+  cancellationDays = 0,
+}: LandingRoomsProps) {
   const t = useTranslations("rooms");
+  const tb = useTranslations("booking");
   const tc = useTranslations("common");
   const ta = useTranslations("about");
   const tav = useTranslations("availability");
   const th = useTranslations("hero");
+  const tg = useTranslations("gallery");
+  // The house whose photos are open, and which one shows.
+  const [viewer, setViewer] = useState<{ room: LandingRoom; index: number } | null>(null);
 
   if (rooms.length === 0) return null;
+
+  const times = [checkInTime && tb("checkInTime", { time: checkInTime }), checkOutTime && tb("checkOutTime", { time: checkOutTime })].filter(
+    (time): time is string => Boolean(time),
+  );
 
   return (
     <section id="rooms" className="scroll-mt-20 pb-14 md:pb-20 lg:pb-28">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <SectionMark />
         <SectionHeading>{t("title")}</SectionHeading>
-        {/* How paying works, before a guest picks a house; no deposit claim: deposits change by month. */}
+        {/* What a guest weighs before picking a house: how paying works (no deposit claim: deposits change by month),
+            then the stay times and the free-cancellation window as /book's "before you stay" words them, each only
+            when the host set it. */}
         {!bookingDisabled && (
-          <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-ink-2">
-            {/* Breaks only at the copy's spaces, so a Thai phrase never splits across lines. */}
-            {t("paymentNote").split(" ").map((phrase, i) => (
-              <Fragment key={i}>
-                {i > 0 && " "}
-                <span className="inline-block">{phrase}</span>
-              </Fragment>
-            ))}
-          </p>
+          <ul className="mt-4 max-w-xl space-y-2 text-[15px] leading-relaxed text-ink-2">
+            <li className="flex gap-3">
+              <Banknote className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
+              <span>
+                {/* Breaks only at the copy's spaces, so a Thai phrase never splits across lines. */}
+                {t(quickOnly ? "paymentNoteQuick" : "paymentNote").split(" ").map((phrase, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && " "}
+                    <span className="inline-block">{phrase}</span>
+                  </Fragment>
+                ))}
+              </span>
+            </li>
+            {times.length > 0 && (
+              <li className="flex gap-3">
+                <Clock className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
+                <span>
+                  {times.map((time, i) => (
+                    <Fragment key={time}>
+                      {i > 0 && " · "}
+                      <span className="whitespace-nowrap">{time}</span>
+                    </Fragment>
+                  ))}
+                </span>
+              </li>
+            )}
+            {cancellationDays > 0 && (
+              <li className="flex gap-3">
+                <CalendarX className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
+                <span>{tb("cancellationPolicyNote", { days: cancellationDays })}</span>
+              </li>
+            )}
+          </ul>
         )}
 
         <div className="mt-9 grid gap-6">
@@ -81,11 +131,22 @@ export function LandingRooms({ rooms, bookHref, bookingDisabled = false }: Landi
                     className={`object-cover ${room.is_active ? "" : "opacity-60 grayscale"}`}
                   />
                 )}
+                {room.images.length > 1 && (
+                  // The house's own photos, from its card: in the gallery they mix with every other photo, unlabelled
+                  // (critique 2026-12-13). The pill is the gallery's own "show all".
+                  <button
+                    type="button"
+                    onClick={() => setViewer({ room, index: 0 })}
+                    className="absolute inset-0 outline-none focus-visible:shadow-[inset_0_0_0_3px_var(--color-pine),inset_0_0_0_6px_white]"
+                  >
+                    <span className="sr-only">{room.name}</span>
+                    <span className="absolute right-3 bottom-3 inline-flex min-h-11 items-center rounded-full bg-white/95 px-4 text-sm font-medium text-ink">
+                      {tg("showAll")} ({room.images.length})
+                    </span>
+                  </button>
+                )}
               </div>
               <div className="flex min-w-0 flex-col gap-2.5 px-5 pt-5 pb-6 md:px-10 md:py-9">
-                <span aria-hidden lang="en" className="font-serif text-[13px] tracking-[0.2em] text-ink-3 lining-nums">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <h3 className="font-serif text-[28px] leading-[1.3] text-ink md:text-[34px]">{room.name}</h3>
                   {!room.is_active && (
@@ -114,8 +175,9 @@ export function LandingRooms({ rooms, bookHref, bookingDisabled = false }: Landi
                   </div>
                   {room.is_active && !bookingDisabled && (
                     // Secondary pill: the page's one filled action is the Book button.
+                    // Lands on this house's card on /book (#house-<id>), which leads the list once dates are picked.
                     <Link
-                      href={bookHref}
+                      href={`${bookHref}#house-${room.id}`}
                       className="group/cta inline-flex min-h-12 items-center gap-2 rounded-full border border-line-strong px-6 text-[15px] font-medium text-ink outline-none transition-colors hover:bg-mist focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
                     >
                       {th("checkAvailability")}
@@ -128,6 +190,14 @@ export function LandingRooms({ rooms, bookHref, bookingDisabled = false }: Landi
           ))}
         </div>
       </div>
+      <PhotoViewer
+        images={viewer?.room.images ?? []}
+        index={viewer ? viewer.index : null}
+        onIndexChange={(index) => setViewer((v) => (v && index !== null ? { ...v, index } : null))}
+        title={viewer?.room.name ?? ""}
+        description={viewer ? `${tg("showAll")} (${viewer.room.images.length})` : ""}
+        photoAlt={(index) => tg("photoAlt", { name: viewer?.room.name ?? "", number: index + 1 })}
+      />
     </section>
   );
 }

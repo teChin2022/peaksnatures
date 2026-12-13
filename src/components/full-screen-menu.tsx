@@ -90,7 +90,7 @@ export function FullScreenMenu({ open, onOpenChange, title, items, secondaryItem
         <SheetDescription className="sr-only">{title}</SheetDescription>
         <SheetClose
           aria-label={t("close")}
-          className="absolute right-4 top-5 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full text-earth-900 transition-colors hover:bg-earth-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+          className="absolute right-4 top-5 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full text-earth-900 transition-colors hover:bg-earth-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
           <X size={22} />
         </SheetClose>

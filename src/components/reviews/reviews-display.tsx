@@ -16,6 +16,7 @@ import { SectionHeading } from "@/components/booking/section-mark";
 import { CountUp } from "@/components/booking/reveal";
 import { ProvinceLabel } from "@/components/reviews/province-label";
 import { fmtDateStr } from "@/lib/format-date";
+import { getInitials } from "@/lib/utils";
 // import { RATING_CATEGORIES } from "@/lib/review-constants";
 import type { Review } from "@/types/database";
 
@@ -25,6 +26,8 @@ type ReviewWithProvince = Review & {
 
 const GRID_LIMIT = 6;
 const MODAL_PAGE_SIZE = 20;
+/** Under this many reviews the score is evidence of little, so it steps down and the cards fill the row. */
+const FEW_REVIEWS = 3;
 
 const CATEGORY_I18N: Record<string, { label: string; sub: string }> = {
   environment: { label: "categoryEnvironment", sub: "categoryEnvironmentSub" },
@@ -45,10 +48,6 @@ const WOULD_RETURN_CONFIG: Record<string, { icon: typeof ThumbsUp; color: string
   maybe: { icon: Minus, color: "text-ink-2", label: "wouldReturnMaybe" },
   no: { icon: ThumbsDown, color: "text-ink-2", label: "wouldReturnNo" },
 };
-
-function getInitials(name: string) {
-  return name.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
-}
 
 function RatingBar({ value, label }: { value: number; label: string }) {
   const pct = value > 0 ? (value / 5) * 100 : 0;
@@ -80,13 +79,17 @@ interface ReviewsDisplayProps {
 function PhotoLightbox({
   photos,
   index,
+  name,
   onClose,
 }: {
   photos: string[];
   index: number;
+  /** The reviewer, for the photo's alt text. */
+  name: string;
   onClose: () => void;
 }) {
   const t = useTranslations("reviews");
+  const tg = useTranslations("gallery");
   const tr = useTranslations("rooms");
   const tc = useTranslations("common");
   const [current, setCurrent] = useState(index);
@@ -139,7 +142,7 @@ function PhotoLightbox({
           <img
             key={photos[current]}
             src={photos[current]}
-            alt={`Guest review photo ${current + 1} of ${photos.length}`}
+            alt={tg("photoAlt", { name, number: current + 1 })}
             className="max-h-[80svh] max-w-full h-auto w-auto rounded-2xl object-contain"
           />
         </div>
@@ -265,8 +268,9 @@ function ReviewCard({
   locale: string;
   t: ReturnType<typeof useTranslations>;
   onReadMore: (review: ReviewWithProvince) => void;
-  onPhotoClick: (photos: string[], index: number) => void;
+  onPhotoClick: (photos: string[], index: number, name: string) => void;
 }) {
+  const tg = useTranslations("gallery");
   // Measured, not counted: how much of a comment three lines hold depends on the script and the card's width.
   const commentRef = useRef<HTMLParagraphElement>(null);
   const [commentCut, setCommentCut] = useState(false);
@@ -277,14 +281,20 @@ function ReviewCard({
     observer.observe(el);
     return () => observer.disconnect();
   }, [review.comment]);
+  // The rating bars live in the full review (critique 2026-12-13: on the card they buried the guest's words),
+  // so "read more" also shows when the card hides some.
+  const hasRatings =
+    [review.rating_environment, review.rating_cleanliness, review.rating_service, review.rating_value].some((v) => v != null) ||
+    !!(review.would_return && WOULD_RETURN_CONFIG[review.would_return]);
 
   return (
-    <div className="flex flex-col rounded-[20px] bg-white p-[22px] h-full">
+    // Not stretched to the row: a one-line review beside a long one became a tall empty box.
+    <div className="flex flex-col rounded-[20px] bg-white p-[22px]">
       <ReviewHeader review={review} locale={locale} />
 
       {/* The guest's words first; the scores support them. */}
       {review.comment && (
-        <p ref={commentRef} className="mt-3 text-sm leading-relaxed text-ink-2 line-clamp-3">
+        <p ref={commentRef} className="mt-3 text-base leading-relaxed text-ink line-clamp-3">
           {review.comment}
         </p>
       )}
@@ -293,19 +303,17 @@ function ReviewCard({
       {review.photos && review.photos.length > 0 && (
         <div className="mt-3 flex gap-1.5 overflow-x-auto">
           {review.photos.map((url, i) => (
-            <button key={i} type="button" onClick={() => onPhotoClick(review.photos!, i)} className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-line transition-transform hover:scale-105 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2">
-              <img src={url} alt={`Photo ${i + 1} from ${review.guest_name}'s review`} className="h-full w-full object-cover" />
+            <button key={i} type="button" onClick={() => onPhotoClick(review.photos!, i, review.guest_name)} className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-line transition-transform hover:scale-105 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2">
+              <img src={url} alt={tg("photoAlt", { name: review.guest_name, number: i + 1 })} className="h-full w-full object-cover" />
             </button>
           ))}
         </div>
       )}
 
       <ReviewExtras review={review} t={t} />
-      <ReviewRatings review={review} t={t} />
 
-      {/* Read more */}
-      {commentCut && (
-        <div className="mt-auto pt-1">
+      {(commentCut || hasRatings) && (
+        <div className="pt-1">
           <button type="button" onClick={() => onReadMore(review)} className="inline-flex min-h-11 items-center rounded-sm text-xs font-medium text-pine hover:text-pine-hover transition-colors outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2">
             {t("readMore")} &rarr;
           </button>
@@ -315,22 +323,23 @@ function ReviewCard({
   );
 }
 
-function ModalReviewCard({ review, locale, t, onPhotoClick }: { review: ReviewWithProvince; locale: string; t: ReturnType<typeof useTranslations>; onPhotoClick: (photos: string[], index: number) => void }) {
+function ModalReviewCard({ review, locale, t, onPhotoClick }: { review: ReviewWithProvince; locale: string; t: ReturnType<typeof useTranslations>; onPhotoClick: (photos: string[], index: number, name: string) => void }) {
+  const tg = useTranslations("gallery");
   return (
     <div className="rounded-[20px] bg-white p-[22px]">
       <ReviewHeader review={review} locale={locale} />
 
       {/* Comment — full text */}
       {review.comment && (
-        <p className="mt-3 text-sm leading-relaxed text-ink-2 whitespace-pre-wrap">{review.comment}</p>
+        <p className="mt-3 text-base leading-relaxed text-ink whitespace-pre-wrap">{review.comment}</p>
       )}
 
       {/* Photos — larger */}
       {review.photos && review.photos.length > 0 && (
         <div className="mt-3 flex gap-2 overflow-x-auto">
           {review.photos.map((url, i) => (
-            <button key={i} type="button" onClick={() => onPhotoClick(review.photos!, i)} className="h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-line transition-transform hover:scale-105 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2">
-              <img src={url} alt={`Photo ${i + 1} from ${review.guest_name}'s review`} className="h-full w-full object-cover" />
+            <button key={i} type="button" onClick={() => onPhotoClick(review.photos!, i, review.guest_name)} className="h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-line transition-transform hover:scale-105 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2">
+              <img src={url} alt={tg("photoAlt", { name: review.guest_name, number: i + 1 })} className="h-full w-full object-cover" />
             </button>
           ))}
         </div>
@@ -356,34 +365,40 @@ export function ReviewsDisplay({
   const [modalOpen, setModalOpen] = useState(false);
   const [modalReviews, setModalReviews] = useState<ReviewWithProvince[]>([]);
   const [modalLoading, setModalLoading] = useState(false);
+  const [modalError, setModalError] = useState(false);
   const [modalTotal, setModalTotal] = useState(totalCount);
   const modalOffsetRef = useRef(0);
-  const [lightbox, setLightbox] = useState<{ photos: string[]; index: number } | null>(null);
+  const [lightbox, setLightbox] = useState<{ photos: string[]; index: number; name: string } | null>(null);
 
-  const openLightbox = useCallback((photos: string[], index: number) => {
-    setLightbox({ photos, index });
+  const openLightbox = useCallback((photos: string[], index: number, name: string) => {
+    setLightbox({ photos, index, name });
   }, []);
 
   const gridReviews = initialReviews.slice(0, GRID_LIMIT);
   const hasMore = totalCount > GRID_LIMIT;
+  const few = totalCount < FEW_REVIEWS;
   const hasMoreInModal = modalReviews.length < modalTotal;
 
   const fetchMoreModal = useCallback(async (reset: boolean) => {
     setModalLoading(true);
+    setModalError(false);
     const from = reset ? 0 : modalOffsetRef.current;
     try {
       // The server route reads each guest's province; the browser client can't (RLS on bookings).
       const res = await fetch(
         `/api/reviews?homestay_id=${encodeURIComponent(homestayId)}&page=${Math.floor(from / MODAL_PAGE_SIZE) + 1}&limit=${MODAL_PAGE_SIZE}`,
       );
-      const body: { reviews?: ReviewWithProvince[]; totalCount?: number } = res.ok ? await res.json() : {};
+      if (!res.ok) throw new Error(`reviews ${res.status}`);
+      const body: { reviews?: ReviewWithProvince[]; totalCount?: number } = await res.json();
       const rows = body.reviews ?? [];
       if (reset) setModalReviews(rows);
       else setModalReviews((prev) => [...prev, ...rows]);
       modalOffsetRef.current = from + rows.length;
       if (typeof body.totalCount === "number") setModalTotal(body.totalCount);
     } catch {
-      // Offline or the route failed: keep what the modal already shows; "load more" stays usable.
+      // Offline or the route failed: keep what the modal already shows and say so, with a retry
+      // (it once showed "0 of 10" and a load-more button, and nothing else).
+      setModalError(true);
     } finally {
       setModalLoading(false);
     }
@@ -403,7 +418,7 @@ export function ReviewsDisplay({
           <SectionHeading>{t("title")}</SectionHeading>
           {totalCount > 0 ? (
             <div className="mt-6 flex items-end gap-4">
-              <span className="font-serif text-7xl leading-[0.9] text-ink lining-nums md:text-[84px]">
+              <span className={`font-serif leading-[0.9] text-ink lining-nums ${few ? "text-5xl" : "text-7xl md:text-[84px]"}`}>
                 <CountUp value={averageRating} />
               </span>
               <div>
@@ -438,11 +453,18 @@ export function ReviewsDisplay({
           </div>
         )} */}
 
-        {/* Phones: one card wide with the next one peeking, swiped sideways. The grid from sm up. */}
+        {/* Phones: one card wide with the next one peeking, swiped sideways. The grid from sm up. With one or two
+            reviews there is nothing to swipe to: they stack, then sit side by side; a single card keeps a reading width. */}
         {totalCount > 0 && (
-          <div className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3.5 overflow-x-auto px-4 pt-1 pb-2.5 scrollbar-hide sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3">
+          <div
+            className={
+              few
+                ? `grid gap-3.5 ${gridReviews.length > 1 ? "sm:grid-cols-2" : "max-w-2xl"}`
+                : "-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3.5 overflow-x-auto px-4 pt-1 pb-2.5 scrollbar-hide sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3"
+            }
+          >
             {gridReviews.map((review) => (
-              <div key={review.id} className="w-[85%] shrink-0 snap-start sm:w-auto">
+              <div key={review.id} className={few ? undefined : "w-[85%] shrink-0 snap-start sm:w-auto"}>
                 <ReviewCard review={review} locale={locale} t={t} onReadMore={setSelectedReview} onPhotoClick={openLightbox} />
               </div>
             ))}
@@ -492,10 +514,19 @@ export function ReviewsDisplay({
                   ))}
                 </div>
                 <div className="flex flex-col items-center gap-2 pt-4">
-                  <p className="text-xs text-ink-2">
-                    {t("showingCount", { count: modalReviews.length, total: modalTotal })}
-                  </p>
-                  {hasMoreInModal && (
+                  {modalError ? (
+                    <>
+                      <p role="alert" className="text-sm text-ink">{t("loadError")}</p>
+                      <Button variant="outline" size="sm" onClick={() => fetchMoreModal(modalOffsetRef.current === 0)}>
+                        {t("retry")}
+                      </Button>
+                    </>
+                  ) : (
+                    <p className="text-xs text-ink-2">
+                      {t("showingCount", { count: modalReviews.length, total: modalTotal })}
+                    </p>
+                  )}
+                  {!modalError && hasMoreInModal && (
                     <Button variant="outline" size="sm" disabled={modalLoading} onClick={() => fetchMoreModal(false)}>
                       {modalLoading ? (
                         <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t("loadingMore")}</>
@@ -527,6 +558,7 @@ export function ReviewsDisplay({
         <PhotoLightbox
           photos={lightbox.photos}
           index={lightbox.index}
+          name={lightbox.name}
           onClose={() => setLightbox(null)}
         />
       )}

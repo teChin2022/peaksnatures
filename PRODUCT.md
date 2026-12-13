@@ -41,7 +41,8 @@ offer the host:
 - PromptPay slip verification (EasySlip) that confirms a booking without the
   host stepping in.
 - Deposits, with the balance settled on arrival.
-- QR check-in and check-out, and reviews from real guests.
+- Check-in and check-out on the homestay's own page (no QR: the guest finds
+  the booking by phone + email), and reviews only from completed stays.
 
 Peaksnature is the platform, not the accommodation provider.
 
@@ -51,8 +52,9 @@ Peaksnature is the platform, not the accommodation provider.
   `pending` and the houses are held for a limited time; the guest uploads a
   PromptPay slip; `/api/verify-slip` checks it; the booking is confirmed, the
   host notified and the guest emailed.
-- After booking, guests can change dates (host approves), check in and out by
-  QR, and leave a review.
+- After booking, guests can change dates (host approves), check in and out on
+  `/[slug]/check-in-out` (linked from the confirmation email), and leave a
+  review. Hosts can also check guests in from the dashboard.
 - Hosts pay for the platform on one of three plans: Free, Commission (a
   per-booking cut from a prepaid wallet) or Fixed Rate (monthly, paid upfront
   by PromptPay slip). Every billing date is a calendar day in Asia/Bangkok.

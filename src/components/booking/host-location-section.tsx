@@ -10,6 +10,7 @@ import { hostContactLink } from "@/lib/quick-booking";
 import { fmtDateStr } from "@/lib/format-date";
 import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
 import { CountUp } from "@/components/booking/reveal";
+import { formatThaiPhone } from "@/lib/format-phone";
 
 interface HostLocationSectionProps {
   hostName: string;
@@ -117,7 +118,7 @@ export function HostLocationSection({
                     className="inline-flex min-h-12 items-center gap-2 whitespace-nowrap rounded-full bg-pine px-6 text-[15px] font-medium text-white transition-colors hover:bg-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
                   >
                     <Phone className="h-4 w-4" />
-                    {hostPhone}
+                    {formatThaiPhone(hostPhone)}
                   </a>
                 )}
                 {/* Chat beside the phone: Messenger when the page address allows it, else the Facebook page itself.
@@ -152,7 +153,7 @@ export function HostLocationSection({
             </div>
             {recentBookingDate && (
               <p className="mt-4 inline-flex items-center gap-2 text-sm text-ink-2">
-                <span aria-hidden className="inline-flex h-2 w-2 rounded-full bg-[#2E7D5B]" />
+                <span aria-hidden className="inline-flex h-2 w-2 rounded-full bg-pine" />
                 {t("lastBooking")} {fmtDateStr(recentBookingDate, "d MMM yyyy", locale)}
               </p>
             )}
@@ -160,9 +161,10 @@ export function HostLocationSection({
 
           {mapEmbedUrl && (
             <div id="location" className="flex scroll-mt-20 flex-col overflow-hidden rounded-[20px] bg-white">
+              {/* The tint holds the map's place until Google's frame paints: blank white read as broken. */}
               <iframe
                 src={mapEmbedUrl}
-                className="h-72 w-full flex-1 md:h-96 lg:h-auto lg:min-h-[320px]"
+                className="h-72 w-full flex-1 bg-mist-2 md:h-96 lg:h-auto lg:min-h-[320px]"
                 loading="lazy"
                 allowFullScreen
                 referrerPolicy="no-referrer-when-downgrade"

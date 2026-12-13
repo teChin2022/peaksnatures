@@ -4,10 +4,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LandingBookBar, LandingCta } from "@/components/booking/landing-cta";
 
 const intl = vi.hoisted(() => ({ locale: "th" }));
-vi.mock("next-intl/server", () => ({
-  getTranslations: async () => (key: string) => key,
-  getLocale: async () => intl.locale,
-}));
+vi.mock("next-intl/server", async () => {
+  const { createTranslator } = await import("next-intl");
+  const { default: th } = await import("../../../messages/th.json");
+  // Keys stand in for copy, except rich text: that renders the real Thai, whose <nw> marks decide where a headline may break.
+  const thai = createTranslator({ locale: "th", messages: th }) as unknown as {
+    rich: (key: string, values: Record<string, (chunks: ReactNode) => ReactNode>) => ReactNode;
+  };
+  return {
+    getTranslations: async (namespace: string) =>
+      Object.assign((key: string) => key, {
+        rich: (key: string, values: Record<string, (chunks: ReactNode) => ReactNode>) => thai.rich(`${namespace}.${key}`, values),
+      }),
+    getLocale: async () => intl.locale,
+  };
+});
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children?: ReactNode }) => createElement("a", { href, ...rest }, children),
 }));
@@ -18,8 +29,8 @@ beforeEach(() => {
 
 const bar = async (props: { price?: { price: number; from: boolean } | null; bookingDisabled?: boolean } = {}) =>
   renderToStaticMarkup(await LandingBookBar({ bookHref: "/baan/book", price: { price: 1500, from: true }, ...props }));
-const band = async (bookingDisabled?: boolean, imageUrl: string | null = null) =>
-  renderToStaticMarkup(await LandingCta({ bookHref: "/baan/book", bookingDisabled, imageUrl }));
+const band = async (bookingDisabled?: boolean, imageUrl: string | null = null, quickOnly?: boolean) =>
+  renderToStaticMarkup(await LandingCta({ bookHref: "/baan/book", bookingDisabled, imageUrl, quickOnly }));
 
 describe("LandingBookBar", () => {
   it("links to the booking page with tonight's price", async () => {
@@ -66,13 +77,27 @@ describe("LandingCta", () => {
   it("offers the booking page", async () => {
     const html = await band();
     expect(html).toContain('href="/baan/book"');
-    expect(html).toContain("title");
+    expect(html).toContain("แล้วหรือยัง?");
+  });
+
+  // The closing headline broke พัก|ผ่อน on phones and left ไป alone at the end of a line at 1280 (critique 2026-12-13).
+  // The Thai title marks the words that must stay whole; the band keeps each mark on one line.
+  it("keeps ความวุ่นวาย and ไปพักผ่อน whole in the Thai headline", async () => {
+    const html = await band();
+    expect(html).toContain('<span class="whitespace-nowrap">ความวุ่นวาย</span>');
+    expect(html).toContain('<span class="whitespace-nowrap">ไปพักผ่อน</span>');
   });
 
   it("names the action as the header and sticky bar do, and says how booking works", async () => {
     const html = await band();
     expect(html).toContain("bookHouse");
     expect(html).toContain("intro");
+  });
+
+  // bookingTutorial.intro says "ยืนยันอัตโนมัติ", false for a quick-only host; introQuick is /book's own line for them.
+  it("says the host confirms, not the system, when the host takes quick bookings only", async () => {
+    expect(await band()).not.toContain("introQuick");
+    expect(await band(false, null, true)).toContain("introQuick");
   });
 
   it("shows the booking page's notice in place of the button while bookings are off", async () => {

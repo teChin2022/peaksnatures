@@ -5,11 +5,14 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+// Thai leading vowels (เ แ โ ใ ไ) are written before the consonant they belong to: "เตเต้" starts with ต.
+const THAI_LEADING_VOWEL = /^[\u0E40-\u0E44]/;
+
 export function getInitials(name: string): string {
   return name
     .split(/\s+/)
     .filter(Boolean)
-    .map((word) => word[0].toUpperCase())
+    .map((word) => (word.replace(THAI_LEADING_VOWEL, "") || word)[0].toUpperCase())
     .slice(0, 2)
     .join("");
 }

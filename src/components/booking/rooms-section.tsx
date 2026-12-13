@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useRef, useEffect, useCallback } from "react";
+import { useMemo, useState, useRef, useEffect, useCallback, useSyncExternalStore } from "react";
 import { useSwipe } from "@/hooks/use-swipe";
 import Image from "next/image";
 import { startOfToday, addMonths, parseISO, isBefore, format, eachDayOfInterval, subDays } from "date-fns";
@@ -300,6 +300,7 @@ function RoomDescriptionWithReadMore({ content, onReadMore }: { content: string;
  * no cart.
  */
 export function SingleRoomHero({
+  arrived = false,
   room,
   seasonalPrices,
   onLightbox,
@@ -324,6 +325,8 @@ export function SingleRoomHero({
   cartEnabled: boolean;
   bookingLocked: boolean;
   isPopular?: boolean;
+  /** The house the guest picked on the landing (/book#house-<id>): a brief outline says "here". */
+  arrived?: boolean;
   unavailableForDates?: boolean;
   datesChosen?: boolean;
   /** Units still bookable for the chosen dates; only meaningful once dates are chosen. */
@@ -396,10 +399,14 @@ export function SingleRoomHero({
   return (
     // No entrance: a task surface starts its content visible (DESIGN.md); the cards used to wait at opacity 0.
     <div
+      // The landing's house cards link here (/book#house-<id>); the browser and Next scroll to it.
+      id={`house-${room.id}`}
       data-room-id={room.id}
-      // Chosen: a Pine outline, so the guest sees at a glance which houses are chosen.
-      // scroll-mt clears the fixed site header when "see other houses" scrolls a card into view.
-      className={`grid scroll-mt-24 overflow-hidden rounded-[20px] bg-white md:grid-cols-[52%_1fr] ${inCart > 0 ? "ring-[1.5px] ring-inset ring-pine" : ""}`}
+      data-arrived={arrived ? "" : undefined}
+      // Chosen: a Pine outline, so the guest sees at a glance which houses are chosen. Arrived: an outer outline
+      // that fades (globals.css), so it reads as "here", not as chosen.
+      // scroll-mt clears the fixed site header when "see other houses" or the landing's link scrolls a card into view.
+      className={`grid scroll-mt-24 overflow-hidden rounded-[20px] bg-white md:grid-cols-[52%_1fr] ${inCart > 0 ? "ring-[1.5px] ring-inset ring-pine" : ""} ${arrived ? "house-arrived" : ""}`}
     >
       {/* Photos */}
       <div className="relative min-w-0">
@@ -590,6 +597,22 @@ function StaticDay(props: DayProps) {
   );
 }
 
+const subscribeToHash = (onChange: () => void) => {
+  window.addEventListener("hashchange", onChange);
+  return () => window.removeEventListener("hashchange", onChange);
+};
+
+/**
+ * The house the guest picked on the landing: its cards link to /book#house-<id>. Read from the URL fragment,
+ * which never reaches the server; anything that is not an open house of this homestay is ignored. A store,
+ * not an effect: after a client navigation the fragment is in the URL only once the page has committed.
+ */
+function useArrivalHouseId(rooms: Room[]): string | null {
+  const hash = useSyncExternalStore(subscribeToHash, () => window.location.hash, () => "");
+  const id = hash.startsWith("#house-") ? decodeURIComponent(hash.slice("#house-".length)) : null;
+  return id && rooms.some((r) => r.id === id && r.is_active) ? id : null;
+}
+
 function RoomCards({ rooms, seasonsByRoom, specialsByRoom, bookedRanges, blockedDates, popularRoomIds }: { rooms: Room[]; seasonsByRoom: Record<string, RoomSeasonalPrice[]>; specialsByRoom: Record<string, RoomSpecialPrice[]>; bookedRanges: BookedRange[]; blockedDates: BlockedDate[]; popularRoomIds: ReadonlySet<string> }) {
   const t = useTranslations("rooms");
   const [lightbox, setLightbox] = useState<{ images: string[]; name: string } | null>(null);
@@ -602,6 +625,15 @@ function RoomCards({ rooms, seasonsByRoom, specialsByRoom, bookedRanges, blocked
   // After the date picker's Done the list starts with one house (see `dates-picked` below).
   // Keyed to the stay it was made for, so other dates, or none, show every house again.
   const [focus, setFocus] = useState<{ stay: string; ids: string[] } | null>(null);
+
+  const arrivedId = useArrivalHouseId(rooms);
+  // Bring that card into view once. A hard load already sits there; after the landing's client navigation Next's own
+  // fragment scroll ran before /book settled and left phones at the bottom of the page.
+  useEffect(() => {
+    if (!arrivedId) return;
+    const frame = requestAnimationFrame(() => document.getElementById(`house-${arrivedId}`)?.scrollIntoView({ block: "start" }));
+    return () => cancelAnimationFrame(frame);
+  }, [arrivedId]);
 
   // A callback: the guest AI's `choose-house` listener below depends on it.
   const handleAddToCart = useCallback(
@@ -692,12 +724,12 @@ function RoomCards({ rooms, seasonsByRoom, specialsByRoom, bookedRanges, blocked
       : 0;
 
   // Done on a date picker (BookingCalendarPanel sends `dates-picked`): show one house first —
-  // the one picked on the availability calendar, else the houses already chosen, else the
-  // first free one in the page's order (the popular house leads).
+  // the one picked on the availability calendar, else the one the guest came for from the landing,
+  // plus the houses already chosen, else the first free one in the page's order (the popular house leads).
   useEffect(() => {
     if (!cart) return;
     const onPicked = (e: Event) => {
-      const roomId = (e as CustomEvent<{ roomId?: string | null }>).detail?.roomId ?? null;
+      const roomId = (e as CustomEvent<{ roomId?: string | null }>).detail?.roomId ?? arrivedId;
       const free = rooms.filter((r) => r.is_active && cart.isRoomAvailableForRange(r));
       if (!stay || free.length === 0) return setFocus(null);
       const ids = free.filter((r) => r.id === roomId || cart.countForRoom(r.id) > 0).map((r) => r.id);
@@ -705,7 +737,7 @@ function RoomCards({ rooms, seasonsByRoom, specialsByRoom, bookedRanges, blocked
     };
     document.addEventListener("dates-picked", onPicked);
     return () => document.removeEventListener("dates-picked", onPicked);
-  }, [cart, rooms, stay]);
+  }, [cart, rooms, stay, arrivedId]);
 
   // New dates can leave a chosen house unavailable (or fewer of its units free). Its card is
   // then hidden, so it must not stay counted: drop what no longer fits and say which house.
@@ -781,6 +813,7 @@ function RoomCards({ rooms, seasonsByRoom, specialsByRoom, bookedRanges, blocked
             cartEnabled={!!cart}
             bookingLocked={bookingLocked}
             isPopular={popularRoomIds.has(room.id)}
+            arrived={room.id === arrivedId}
             unavailableForDates={false}
             datesChosen={datesChosen}
             remaining={cart?.remainingForRoom(room)}

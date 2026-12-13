@@ -134,11 +134,11 @@ export default async function Home() {
 
   return (
     <RespectReducedMotion>
-      <div className="min-h-screen bg-earth-50 font-sans text-earth-900 selection:bg-brand-100">
+      <div className="min-h-screen bg-mist font-sans text-ink selection:bg-pine-mist">
         {/* First tab stop: past the header to the content (WCAG 2.4.1). */}
         <a
           href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-full focus:bg-white focus:px-5 focus:py-3 focus:text-sm focus:font-semibold focus:text-earth-900 focus:outline-none focus:ring-2 focus:ring-brand"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[70] focus:rounded-full focus:bg-white focus:px-5 focus:py-3 focus:text-sm focus:font-semibold focus:text-ink focus:outline-none focus:ring-2 focus:ring-pine"
         >
           {tc("skipToContent")}
         </a>
