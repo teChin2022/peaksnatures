@@ -1,16 +1,17 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { CalendarCheck, Star, Wallet } from "lucide-react";
+import { CalendarCheck, ListChecks, Star, Wallet } from "lucide-react";
 import { FeatureList } from "./feature-list";
 
-/** Why book here: only mechanisms true for every host (owner-approved copy, 2026-11-13). */
+/** Why book here: only mechanisms true for every host (owner-approved copy, 2026-11-13; steps row 2026-12-13). */
 export function WhyPeaksnature() {
   const t = useTranslations("home.why");
   const features = [
     { icon: <Wallet className="text-pine" size={22} aria-hidden="true" />, title: t("payTitle"), description: t("payDesc") },
     { icon: <CalendarCheck className="text-pine" size={22} aria-hidden="true" />, title: t("priceTitle"), description: t("priceDesc") },
     { icon: <Star className="text-pine" size={22} aria-hidden="true" />, title: t("reviewsTitle"), description: t("reviewsDesc") },
+    { icon: <ListChecks className="text-pine" size={22} aria-hidden="true" />, title: t("stepsTitle"), description: t("stepsDesc") },
   ];
 
   return (

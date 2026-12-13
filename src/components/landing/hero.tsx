@@ -63,7 +63,8 @@ export function LandingHero({ query, onQueryChange, onSearch }: LandingHeroProps
         <p
           className={`${RISE} motion-safe:delay-150 text-lg md:text-xl text-white text-shadow-lg text-shadow-black/40 mb-8 md:mb-12 max-w-2xl text-balance`}
         >
-          {t("subtitle")}
+          {/* <nw>: keeps a Thai word whole where Chrome's dictionary would break it (โฮม|สเตย์ at 375px). */}
+          {t.rich("subtitle", { nw: (chunks) => <span className="whitespace-nowrap">{chunks}</span> })}
         </p>
 
         {/* Search bar */}

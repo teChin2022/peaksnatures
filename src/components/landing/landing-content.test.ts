@@ -69,6 +69,32 @@ describe("LandingContent server render", () => {
     expect(html).not.toMatch(/หรูหรา|คัดสรร|คัดเลือก|ยั่งยืน|ถูกสร้างขึ้น|มัดจำ|ไม่มีค่าลงประกาศ/);
   });
 
+  // Owner-approved copy (2026-12-13): the first view says what Peaksnature is.
+  it("puts the direct-booking promise in the hero", () => {
+    const hero = serverHtml().split('role="search"')[0];
+    expect(hero.replace(/<[^>]+>/g, "")).toContain("จองและชำระเงินกับเจ้าของโฮมสเตย์โดยตรง ไม่ผ่านคนกลาง");
+    // Chrome's Thai dictionary breaks โฮม|สเตย์ at 375px; the word stays whole.
+    expect(hero).toContain('<span class="whitespace-nowrap">โฮมสเตย์</span>');
+  });
+
+  // Owner-approved (2026-12-13). True in both booking modes: "send the slip" (upload or Messenger),
+  // "once confirmed" (system or host), and checkout always shows the cancellation terms.
+  it("says how booking works and that cancellation terms show before paying", () => {
+    const html = serverHtml();
+    expect(html).toContain("ขั้นตอนการจอง");
+    expect(html).toContain("เงื่อนไขการยกเลิกของแต่ละที่พักแสดงให้เห็นก่อนชำระเงิน");
+    expect(html).not.toContain("อัตโนมัติ");
+  });
+
+  // Owner-approved (2026-12-13): approval first, then 1 free month (api/admin/hosts/[id]/approve sets it);
+  // no host screens every booking, so no "คัดกรองก่อนตอบรับ".
+  it("tells hosts about approval and the free month", () => {
+    const html = serverHtml();
+    expect(html).toContain("ทีมงานตรวจสอบและอนุมัติก่อนเปิดหน้าจอง ใช้ฟรี 1 เดือนหลังอนุมัติ");
+    expect(html).toContain("ลดความเสี่ยงจากสลิปปลอม");
+    expect(html).not.toContain("คัดกรองก่อนตอบรับ");
+  });
+
   it("renders English on the English locale", () => {
     const html = serverHtml("en");
     expect(html).toContain("Where are you going?");

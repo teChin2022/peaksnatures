@@ -139,7 +139,7 @@
     "hero": {
       "title1": "Rest among the mountains",
       "title2": "and nature",
-      "subtitle": "Discover homestays among mist, forest and beautiful mountain views",
+      "subtitle": "Book and pay the homestay owner directly, with no middleman.",
       "imageAlt": "Snowy peaks above a river valley and pine forest",
       "searchLabel": "Place",
       "searchPlaceholder": "Where are you going?",
@@ -181,7 +181,9 @@
       "priceTitle": "Availability and prices from the host",
       "priceDesc": "See which houses are free and the prices the host sets, before you book",
       "reviewsTitle": "Reviews from real guests",
-      "reviewsDesc": "Only guests who have stayed can write a review, and verified hosts carry a badge"
+      "reviewsDesc": "Only guests who have stayed can write a review, and verified hosts carry a badge",
+      "stepsTitle": "How booking works",
+      "stepsDesc": "Pick dates and a house, transfer and send the slip. You get an email once the booking is confirmed. Each homestay's cancellation terms are shown before you pay."
     },
     "hosts": {
       "audience": "For homestay owners",
@@ -193,11 +195,11 @@
       "reachDesc": "Connect your homestay with travellers looking for a stay in the mountains and nature",
       "manageTitle": "Manage bookings in one place",
       "manageDesc": "Houses, prices, stay dates and booking status together, so replying is easier",
-      "riskTitle": "Less risk: check before you accept",
+      "riskTitle": "Less risk from fake slips",
       "riskDesc": "Review the details before a stay, with checks that help against fake slips and mismatched transfers",
       "cardTitle1": "Sign up ",
       "cardTitle2": "free",
-      "cardDesc": "Start free, then choose a commission per booking or a monthly plan",
+      "cardDesc": "Our team reviews each homestay before its page opens. Free for 1 month after approval, then choose a commission per booking or a monthly plan.",
       "cta": "Register as a host"
     },
     "footer": {

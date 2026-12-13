@@ -44,7 +44,7 @@ export function ForHosts() {
                 {t("cardTitle1")}
                 <span className="text-pine">{t("cardTitle2")}</span>
               </h3>
-              <p className="text-ink-2 leading-relaxed mb-8">{t("cardDesc")}</p>
+              <p className="text-ink-2 leading-relaxed mb-8 text-balance">{t("cardDesc")}</p>
               <Link
                 href="/register"
                 className="inline-flex min-h-11 items-center justify-center rounded-full bg-pine px-10 py-4 text-sm font-bold text-white transition-colors hover:bg-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
