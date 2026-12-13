@@ -26,7 +26,8 @@ export function PoliciesSection({ content }: PoliciesSectionProps) {
       <SectionMark />
       <SectionHeading>{t("title")}</SectionHeading>
       <div className="mt-7 rounded-[20px] bg-white px-6 py-6 md:px-10 md:py-8">
-        <ExpandableText html={content as string} clampClassName="line-clamp-6 sm:line-clamp-10" fadeClassName="from-white via-white/80" />
+        {/* 10 lines on phones too: a policy card spends ~6 on its heading and preamble, so 6 cut the first rule mid-sentence (critique 2026-12-13). */}
+        <ExpandableText html={content as string} clampClassName="line-clamp-10" fadeClassName="from-white via-white/80" />
       </div>
     </section>
   );

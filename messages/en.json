@@ -18,7 +18,6 @@
   },
   "hero": {
     "verifiedHost": "Verified Host",
-    "instantConfirm": "Confirmed as soon as you upload your slip",
     "hostConfirms": "Confirmed by your host",
     "checkAvailability": "Check availability",
     "search": "Search"
@@ -274,6 +273,7 @@
   "rooms": {
     "title": "Houses & Pricing",
     "paymentNote": "Pay by PromptPay or bank transfer, upload the slip, and your booking is confirmed automatically.",
+    "paymentNoteQuick": "Pay by PromptPay or bank transfer, then send the slip to the host, who confirms your booking once the payment is checked.",
     "subtitle": "Choose from our available house types",
     "available": "{count} available",
     "bookRoom": "Book",

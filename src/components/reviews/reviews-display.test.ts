@@ -126,6 +126,40 @@ describe("ReviewsDisplay photo viewer", () => {
   });
 });
 
+// Critique 2026-12-13: one review got an 84px "5", a swipe strip with nothing to swipe to, and a third of a
+// desktop row. Under 3 reviews the score steps down and the cards fill the row; from 3 the full treatment returns.
+describe("ReviewsDisplay with few reviews", () => {
+  const score = () => container.querySelector("span.lining-nums")!;
+  const cardSlots = () => [...container.querySelectorAll("div.rounded-\\[20px\\].bg-white")].map((card) => card.parentElement!);
+
+  it("shows one review at a modest size: a smaller score, one card at reading width, no swipe strip", () => {
+    render([review()]);
+    expect(score().className).toContain("text-5xl");
+    expect(score().className).not.toContain("md:text-[84px]");
+    const [slot] = cardSlots();
+    expect(slot.className).not.toContain("w-[85%]");
+    expect(slot.parentElement!.className).toContain("max-w-2xl");
+    expect(slot.parentElement!.className).not.toContain("overflow-x-auto");
+  });
+
+  it("puts two reviews side by side from sm, stacked on phones, with no empty third column", () => {
+    render([review(), review({ id: "review-2", booking_id: "booking-2" })]);
+    const list = cardSlots()[0].parentElement!;
+    expect(list.className).toContain("sm:grid-cols-2");
+    expect(list.className).not.toContain("lg:grid-cols-3");
+    expect(list.className).not.toContain("overflow-x-auto");
+  });
+
+  it("keeps the large score and the phone swipe strip from three reviews", () => {
+    render([review(), review({ id: "review-2", booking_id: "booking-2" }), review({ id: "review-3", booking_id: "booking-3" })]);
+    expect(score().className).toContain("md:text-[84px]");
+    const slots = cardSlots();
+    expect(slots).toHaveLength(3);
+    expect(slots[0].className).toContain("w-[85%]");
+    expect(slots[0].parentElement!.className).toContain("lg:grid-cols-3");
+  });
+});
+
 describe("ReviewsDisplay cards", () => {
   // "Read more" once needed over 150 characters, but three lines hold about 100 Thai characters on a phone
   // card: a 120-character review was cut with no way to read the rest.

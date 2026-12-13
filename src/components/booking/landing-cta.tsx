@@ -12,10 +12,13 @@ export async function LandingCta({
   bookHref,
   bookingDisabled = false,
   imageUrl = null,
+  quickOnly = false,
 }: {
   bookHref: string;
   bookingDisabled?: boolean;
   imageUrl?: string | null;
+  /** The host takes quick bookings only and confirms by hand: /book's tutorial line for them, not "confirmed automatically". */
+  quickOnly?: boolean;
 }) {
   const t = await getTranslations("finalCta");
   const tb = await getTranslations("booking");
@@ -35,11 +38,12 @@ export async function LandingCta({
       )}
       <div className="relative mx-auto max-w-3xl px-6 py-24 lg:py-36">
         <h2 className="font-serif text-4xl leading-tight text-balance md:text-5xl lg:text-6xl">
-          {bookingDisabled ? tb("unavailableTitle") : t("title")}
+          {/* <nw> in the Thai title keeps ความวุ่นวาย and ไปพักผ่อน whole: Chrome's dictionary split พัก|ผ่อน and left ไป alone. */}
+          {bookingDisabled ? tb("unavailableTitle") : t.rich("title", { nw: (chunks) => <span className="whitespace-nowrap">{chunks}</span> })}
         </h2>
         {/* How booking works, as /book's tutorial puts it: the reassurance a guest wants before the click. */}
         <p className="mx-auto mt-4 max-w-[40ch] text-lg leading-relaxed text-balance text-white/95">
-          {bookingDisabled ? tb("unavailableDesc") : tt("intro")}
+          {bookingDisabled ? tb("unavailableDesc") : tt(quickOnly ? "introQuick" : "intro")}
         </p>
         {!bookingDisabled && (
           <Link

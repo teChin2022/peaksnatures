@@ -49,3 +49,11 @@ describe.each([
     expect(text).not.toMatch(/QR/i);
   });
 });
+
+// One spelling of "check" in our Thai copy: เช็ค, as in 89 strings app-wide; the house card alone said เช็ก until
+// 2026-12-13 (owner's pick). Host-written text is the host's own and is not in these files.
+describe("messages/th.json", () => {
+  it("spells check เช็ค, never เช็ก", () => {
+    expect(JSON.stringify(th)).not.toContain("เช็ก");
+  });
+});

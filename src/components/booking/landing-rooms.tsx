@@ -3,7 +3,7 @@
 import { Fragment } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Users } from "lucide-react";
+import { ArrowRight, Banknote, CalendarX, Clock, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
 import { ExpandableText } from "@/components/booking/expandable-text";
@@ -28,11 +28,27 @@ interface LandingRoomsProps {
   bookHref: string;
   /** The host can't take bookings: the houses show without a link. */
   bookingDisabled?: boolean;
+  /** The host takes quick bookings only and confirms by hand, so the payment note can't promise automatic confirmation. */
+  quickOnly?: boolean;
+  /** homestays.check_in_time / check_out_time ("14:00"), shown as /book's "before you stay" shows them. */
+  checkInTime?: string | null;
+  checkOutTime?: string | null;
+  /** hosts.cancellation_days: free cancellation up to this many days before check-in; 0 means no such promise. */
+  cancellationDays?: number;
 }
 
 /** Every house with its normal price. Booking itself happens on /book. */
-export function LandingRooms({ rooms, bookHref, bookingDisabled = false }: LandingRoomsProps) {
+export function LandingRooms({
+  rooms,
+  bookHref,
+  bookingDisabled = false,
+  quickOnly = false,
+  checkInTime = null,
+  checkOutTime = null,
+  cancellationDays = 0,
+}: LandingRoomsProps) {
   const t = useTranslations("rooms");
+  const tb = useTranslations("booking");
   const tc = useTranslations("common");
   const ta = useTranslations("about");
   const tav = useTranslations("availability");
@@ -40,22 +56,52 @@ export function LandingRooms({ rooms, bookHref, bookingDisabled = false }: Landi
 
   if (rooms.length === 0) return null;
 
+  const times = [checkInTime && tb("checkInTime", { time: checkInTime }), checkOutTime && tb("checkOutTime", { time: checkOutTime })].filter(
+    (time): time is string => Boolean(time),
+  );
+
   return (
     <section id="rooms" className="scroll-mt-20 pb-14 md:pb-20 lg:pb-28">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <SectionMark />
         <SectionHeading>{t("title")}</SectionHeading>
-        {/* How paying works, before a guest picks a house; no deposit claim: deposits change by month. */}
+        {/* What a guest weighs before picking a house: how paying works (no deposit claim: deposits change by month),
+            then the stay times and the free-cancellation window as /book's "before you stay" words them, each only
+            when the host set it. */}
         {!bookingDisabled && (
-          <p className="mt-4 max-w-xl text-[15px] leading-relaxed text-ink-2">
-            {/* Breaks only at the copy's spaces, so a Thai phrase never splits across lines. */}
-            {t("paymentNote").split(" ").map((phrase, i) => (
-              <Fragment key={i}>
-                {i > 0 && " "}
-                <span className="inline-block">{phrase}</span>
-              </Fragment>
-            ))}
-          </p>
+          <ul className="mt-4 max-w-xl space-y-2 text-[15px] leading-relaxed text-ink-2">
+            <li className="flex gap-3">
+              <Banknote className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
+              <span>
+                {/* Breaks only at the copy's spaces, so a Thai phrase never splits across lines. */}
+                {t(quickOnly ? "paymentNoteQuick" : "paymentNote").split(" ").map((phrase, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && " "}
+                    <span className="inline-block">{phrase}</span>
+                  </Fragment>
+                ))}
+              </span>
+            </li>
+            {times.length > 0 && (
+              <li className="flex gap-3">
+                <Clock className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
+                <span>
+                  {times.map((time, i) => (
+                    <Fragment key={time}>
+                      {i > 0 && " · "}
+                      <span className="whitespace-nowrap">{time}</span>
+                    </Fragment>
+                  ))}
+                </span>
+              </li>
+            )}
+            {cancellationDays > 0 && (
+              <li className="flex gap-3">
+                <CalendarX className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
+                <span>{tb("cancellationPolicyNote", { days: cancellationDays })}</span>
+              </li>
+            )}
+          </ul>
         )}
 
         <div className="mt-9 grid gap-6">
@@ -83,9 +129,6 @@ export function LandingRooms({ rooms, bookHref, bookingDisabled = false }: Landi
                 )}
               </div>
               <div className="flex min-w-0 flex-col gap-2.5 px-5 pt-5 pb-6 md:px-10 md:py-9">
-                <span aria-hidden lang="en" className="font-serif text-[13px] tracking-[0.2em] text-ink-3 lining-nums">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <h3 className="font-serif text-[28px] leading-[1.3] text-ink md:text-[34px]">{room.name}</h3>
                   {!room.is_active && (

@@ -46,6 +46,14 @@ const render = (props: Partial<ComponentProps<typeof HostLocationSection>>) =>
   );
 
 describe("HostLocationSection trust signals", () => {
+  // The footer below wrote 062-206-6259 while this card wrote 0622066259 (critique 2026-12-13).
+  it("shows the phone as the footer does, 062-206-6259, and calls the number as stored", () => {
+    render({ hostPhone: "0622066259" });
+    const call = container.querySelector('a[href^="tel:"]')!;
+    expect(call.textContent).toBe("062-206-6259");
+    expect(call.getAttribute("href")).toBe("tel:0622066259");
+  });
+
   it("offers a Messenger chat beside the phone, opening outside the page, and no LINE button", () => {
     render({ hostPhone: "0812345678", facebookUrl: "https://www.facebook.com/baanmonmok" });
     const chat = container.querySelector<HTMLAnchorElement>('a[href="https://m.me/baanmonmok"]');

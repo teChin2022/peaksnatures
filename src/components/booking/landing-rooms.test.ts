@@ -44,8 +44,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const render = (rooms: LandingRoom[], bookingDisabled?: boolean) =>
-  act(() => root.render(createElement(LandingRooms, { rooms, bookHref: "/baan/book", bookingDisabled })));
+type Terms = { checkInTime?: string | null; checkOutTime?: string | null; cancellationDays?: number };
+const render = (rooms: LandingRoom[], bookingDisabled?: boolean, quickOnly?: boolean, terms: Terms = {}) =>
+  act(() => root.render(createElement(LandingRooms, { rooms, bookHref: "/baan/book", bookingDisabled, quickOnly, ...terms })));
 const bookLinks = () => container.querySelectorAll('a[href="/baan/book"]');
 
 describe("LandingRooms", () => {
@@ -85,6 +86,39 @@ describe("LandingRooms", () => {
     expect(container.textContent).toContain("paymentNote");
     render([ROOM], true);
     expect(container.textContent).not.toContain("paymentNote");
+  });
+
+  // A quick-only host confirms by hand (guest_booking_mode "quick"), so "confirmed automatically" would be
+  // false there; /book's tutorial already switches on the same rule (critique 2026-12-13, owner-approved copy).
+  it("promises automatic confirmation only when the host takes slip bookings", () => {
+    render([ROOM]);
+    expect(container.textContent).not.toContain("paymentNoteQuick");
+    render([ROOM], false, true);
+    expect(container.textContent).toContain("paymentNoteQuick");
+  });
+
+  // Critique 2026-12-13: the times sat only in the host's prose and the cancellation rule was cut off on phones.
+  // Same facts and wording as /book's "before you stay", each only when the host set it (no promise they didn't make).
+  it("lists the stay times and the free-cancellation window under the heading, when the host set them", () => {
+    render([ROOM], false, false, { checkInTime: "14:00", checkOutTime: "11:00", cancellationDays: 7 });
+    const facts = container.querySelector("#rooms ul")!.textContent;
+    for (const key of ["paymentNote", "checkInTime", "checkOutTime", "cancellationPolicyNote"]) expect(facts).toContain(key);
+
+    render([ROOM], false, false, { checkInTime: null, checkOutTime: null, cancellationDays: 0 });
+    const bare = container.querySelector("#rooms ul")!.textContent;
+    expect(bare).toContain("paymentNote");
+    for (const key of ["checkInTime", "checkOutTime", "cancellationPolicyNote"]) expect(bare).not.toContain(key);
+  });
+
+  it("shows none of the booking facts while bookings are off", () => {
+    render([ROOM], true, false, { checkInTime: "14:00", checkOutTime: "11:00", cancellationDays: 7 });
+    for (const key of ["paymentNote", "checkInTime", "cancellationPolicyNote"]) expect(container.textContent).not.toContain(key);
+  });
+
+  // The cards printed "01", "02" in the section mark's numeral style, right under the mark's "03" (critique 2026-12-13).
+  it("numbers no house: the section mark is the section's only number", () => {
+    render([ROOM, { ...ROOM, id: "room-2", name: "Baan Mok" }]);
+    expect(container.querySelector('#rooms [lang="en"]')).toBeNull();
   });
 
   it("keeps the price and the link to /book in one row, with lining figures", () => {

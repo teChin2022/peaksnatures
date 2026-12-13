@@ -25,6 +25,8 @@ type ReviewWithProvince = Review & {
 
 const GRID_LIMIT = 6;
 const MODAL_PAGE_SIZE = 20;
+/** Under this many reviews the score is evidence of little, so it steps down and the cards fill the row. */
+const FEW_REVIEWS = 3;
 
 const CATEGORY_I18N: Record<string, { label: string; sub: string }> = {
   environment: { label: "categoryEnvironment", sub: "categoryEnvironmentSub" },
@@ -366,6 +368,7 @@ export function ReviewsDisplay({
 
   const gridReviews = initialReviews.slice(0, GRID_LIMIT);
   const hasMore = totalCount > GRID_LIMIT;
+  const few = totalCount < FEW_REVIEWS;
   const hasMoreInModal = modalReviews.length < modalTotal;
 
   const fetchMoreModal = useCallback(async (reset: boolean) => {
@@ -403,7 +406,7 @@ export function ReviewsDisplay({
           <SectionHeading>{t("title")}</SectionHeading>
           {totalCount > 0 ? (
             <div className="mt-6 flex items-end gap-4">
-              <span className="font-serif text-7xl leading-[0.9] text-ink lining-nums md:text-[84px]">
+              <span className={`font-serif leading-[0.9] text-ink lining-nums ${few ? "text-5xl" : "text-7xl md:text-[84px]"}`}>
                 <CountUp value={averageRating} />
               </span>
               <div>
@@ -438,11 +441,18 @@ export function ReviewsDisplay({
           </div>
         )} */}
 
-        {/* Phones: one card wide with the next one peeking, swiped sideways. The grid from sm up. */}
+        {/* Phones: one card wide with the next one peeking, swiped sideways. The grid from sm up. With one or two
+            reviews there is nothing to swipe to: they stack, then sit side by side; a single card keeps a reading width. */}
         {totalCount > 0 && (
-          <div className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3.5 overflow-x-auto px-4 pt-1 pb-2.5 scrollbar-hide sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3">
+          <div
+            className={
+              few
+                ? `grid gap-3.5 ${gridReviews.length > 1 ? "sm:grid-cols-2" : "max-w-2xl"}`
+                : "-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3.5 overflow-x-auto px-4 pt-1 pb-2.5 scrollbar-hide sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3"
+            }
+          >
             {gridReviews.map((review) => (
-              <div key={review.id} className="w-[85%] shrink-0 snap-start sm:w-auto">
+              <div key={review.id} className={few ? undefined : "w-[85%] shrink-0 snap-start sm:w-auto"}>
                 <ReviewCard review={review} locale={locale} t={t} onReadMore={setSelectedReview} onPhotoClick={openLightbox} />
               </div>
             ))}

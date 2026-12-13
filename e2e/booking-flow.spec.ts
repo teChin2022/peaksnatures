@@ -255,6 +255,39 @@ test.describe("a host on both", () => {
   });
 });
 
+// Critique 2026-12-13: the landing promised "ยืนยันอัตโนมัติ" to every guest, though a quick-only host confirms by
+// hand. The landing renders this on the server, so the payload rewrite can't fake a mode here: the test reads the
+// E2E host's real mode from /book's payload and checks the landing says the matching line (Vitest covers both).
+test.describe("landing booking facts", () => {
+  test("says who confirms the booking, by the host's booking mode", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    const book = await (await page.request.get(`/${slug}/book`)).text();
+    const mode = book.match(/guest_booking_mode\\*"\s*:\s*\\*"([^"\\]*)/)?.[1];
+    expect(mode, "guest_booking_mode was not found in /book's payload; has the Next.js payload format changed?").toBeTruthy();
+    const quickOnly = mode === "quick";
+
+    await page.goto(`/${slug}`);
+    await expect(page.locator("#rooms")).toContainText(quickOnly ? T.rooms.paymentNoteQuick : T.rooms.paymentNote);
+    await expect(page.getByText(quickOnly ? T.bookingTutorial.introQuick : T.bookingTutorial.intro, { exact: true })).toBeVisible();
+  });
+
+  // The stay times and the cancellation window sat only in the host's prose; the landing now lists them under the houses
+  // heading. Whatever the E2E host set, the landing must list exactly what /book's "before you stay" lists, no more.
+  test("lists the same stay times and cancellation window as /book's before-you-stay", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}/book`);
+    const facts = await page.locator('section[aria-labelledby="before-you-stay"] li p').allTextContents();
+
+    await page.goto(`/${slug}`);
+    // The first list in the section; house descriptions below it are host rich text and may hold lists of their own.
+    const list = page.locator("#rooms ul").first();
+    await expect(list.locator(":scope > li")).toHaveCount(1 + facts.length);
+    for (const fact of facts) await expect(list).toContainText(fact);
+  });
+});
+
 test.describe("Thai typography", () => {
   test("letter-spaces no Thai text, only Latin marked lang=en", async ({ page, context }) => {
     const slug = requireSlug();
@@ -272,9 +305,43 @@ test.describe("Thai typography", () => {
     });
     expect(spacing.thai.length).toBeGreaterThan(0);
     expect(spacing.thai.every((s) => s === "normal")).toBe(true);
-    // The house numerals ("01", "02") keep their tracking.
-    expect(spacing.latin.length).toBeGreaterThan(0);
-    expect(spacing.latin.some((s) => s !== "normal")).toBe(true);
+    // The house numerals were the landing's tracked Latin until 2026-12-13 (dropped: they doubled the section marks).
+    // The Latin side is now checked on the done page's booking code, in "the checkout overlay".
+    expect(spacing.latin.every((s) => s !== "normal")).toBe(true);
+  });
+
+  // Critique 2026-12-13: Chrome's Thai dictionary split the closing headline พัก|ผ่อน on phones and left ไป alone at 1280,
+  // and left lone words (เพิ่ม|เติม, กลาง|คืน) on the last lines of host text. The title marks its whole words with <nw>.
+  test("keeps the closing headline's marked words whole, and wraps host text pretty", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}`);
+    const whole = [...T.finalCta.title.matchAll(/<nw>(.*?)<\/nw>/g)].map((m) => m[1]);
+    expect(whole.length).toBeGreaterThan(0);
+
+    const headline = page.locator("h2", { hasText: T.finalCta.title.replace(/<\/?nw>/g, "") });
+    await headline.scrollIntoViewIfNeeded();
+    const lines = await headline.evaluate((el) => {
+      const chars: { top: number; ch: string }[] = [];
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.textContent ?? "";
+        for (let i = 0; i < text.length; i++) {
+          const range = document.createRange();
+          range.setStart(node, i);
+          range.setEnd(node, i + 1);
+          const rect = range.getClientRects()[0];
+          if (rect && rect.width > 0) chars.push({ top: Math.round(rect.top), ch: text[i] });
+        }
+      }
+      // Thai vowel and tone marks sit a few pixels off their base letter's top, so a line is a band, not one top.
+      const tops = [...new Set(chars.map((c) => c.top))].sort((a, b) => a - b).filter((top, i, all) => i === 0 || top - all[i - 1] > 6);
+      return tops.map((top) => chars.filter((c) => Math.abs(c.top - top) <= 6).map((c) => c.ch).join(""));
+    });
+    for (const word of whole) expect(lines.some((line) => line.includes(word)), `"${word}" split across ${JSON.stringify(lines)}`).toBe(true);
+
+    const hostText = page.locator('[class*="list-disc"]').first();
+    await expect(hostText).toHaveCSS("text-wrap-style", "pretty");
   });
 
   // Geist was loaded for months without ever reaching the body: the font has to be applied, not just declared.
@@ -840,6 +907,10 @@ test.describe("the checkout overlay", () => {
     await page.getByRole("button", { name: T.booking.submitBooking }).click();
 
     await expect(overlay(page).getByText(T.booking.confirmedTitle)).toBeVisible();
+    // Latin marked lang=en keeps the tracking that globals.css strips from Thai (:lang(th)).
+    const code = overlay(page).locator('p[lang="en"]', { hasText: new RegExp(CODE, "i") });
+    await expect(code).toBeVisible();
+    await expect(code).not.toHaveCSS("letter-spacing", "normal");
     await overlay(page).getByRole("button", { name: T.booking.backToHomestay }).click();
     await expect(page.locator('[data-checkout="closed"]')).toBeAttached();
   });
