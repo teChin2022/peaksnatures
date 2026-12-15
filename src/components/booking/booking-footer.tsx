@@ -175,7 +175,8 @@ export function BookingFooter({
         {/* Bottom bar: copyright + legal */}
         <div className="flex flex-col items-center gap-2 sm:flex-row sm:justify-between">
           <p className="text-xs text-[#B9C4BD]">
-            {`\u00A9 ${new Date().getFullYear()} ${tc("copyright")}`}
+            {/* Names the homestay: "© 2026 สงวนลิขสิทธิ์" named no one (critique 2026-12-15; white-label, owner's pick). */}
+            {t("copyright", { year: String(new Date().getFullYear()), name: homestayName })}
           </p>
           <div className="flex items-center gap-3">
             <a

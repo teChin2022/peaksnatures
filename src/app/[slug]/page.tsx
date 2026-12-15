@@ -228,6 +228,7 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           checkInTime={homestay.check_in_time}
           checkOutTime={homestay.check_out_time}
           cancellationDays={homestay.host.cancellation_days ?? 0}
+          hasPolicies={Boolean(richTextToPlainText(homestay.policies))}
         />
 
         {/* Results only: writing a review starts from the booking page's menu. */}
@@ -269,7 +270,7 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
         </div>
         <FaqSection items={homestay.faq} />
 
-        <LandingCta bookHref={bookHref} bookingDisabled={!canBook} imageUrl={homestay.hero_image_url} quickOnly={quickOnly} />
+        <LandingCta bookHref={bookHref} bookingDisabled={!canBook} imageUrl={homestay.hero_image_url} quickOnly={quickOnly} name={homestay.name} />
         </RevealScope>
       </main>
       </RespectReducedMotion>

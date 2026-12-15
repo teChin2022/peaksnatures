@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AboutSection, ListSection } from "@/components/booking/about-section";
 
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
+const intl = vi.hoisted(() => ({ locale: "th" }));
+vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key, useLocale: () => intl.locale }));
 
 // Tells React this is a test renderer, so act() flushes effects without warning.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -19,6 +20,7 @@ let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  intl.locale = "th";
   vi.stubGlobal("ResizeObserver", FakeResizeObserver);
   container = document.createElement("div");
   document.body.append(container);
@@ -80,6 +82,24 @@ describe("ListSection", () => {
     expect(container.querySelector("section#rules h2")?.textContent).toBe("rules");
     render([], "rule");
     expect(container.innerHTML).toBe("");
+  });
+});
+
+// The presets' English gloss ("ไวไฟ (WiFi)") wrapped the Thai page's two-column grid to two lines (critique 2026-12-15).
+describe("ListSection labels", () => {
+  const labels = ["ไวไฟ (WiFi)", "ที่จอดรถ (2 คัน)"];
+  const shown = () => [...container.querySelectorAll("#amenities span:not([class])")].map((s) => s.textContent);
+
+  it("drops the English gloss on the Thai page and keeps the icon it picked", () => {
+    render(labels);
+    expect(shown()).toEqual(["ไวไฟ", "ที่จอดรถ (2 คัน)"]);
+    expect(container.querySelector("#amenities svg")).not.toBeNull();
+  });
+
+  it("keeps the label whole on the English page", () => {
+    intl.locale = "en";
+    render(labels);
+    expect(shown()).toEqual(labels);
   });
 });
 

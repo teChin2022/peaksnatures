@@ -302,18 +302,27 @@ test.describe("landing booking facts", () => {
   });
 
   // The stay times and the cancellation window sat only in the host's prose; the landing now lists them under the houses
-  // heading. Whatever the E2E host set, the landing must list exactly what /book's "before you stay" lists, no more.
+  // heading. Whatever the E2E host set, the landing lists what /book's "before you stay" lists. One addition (critique
+  // 2026-12-15): with no free-cancellation window /book lists none, and the landing says guests can't cancel on the
+  // website, as checkout does. When the host wrote policies, that row links to them.
   test("lists the same stay times and cancellation window as /book's before-you-stay", async ({ page, context }) => {
     const slug = requireSlug();
     session = await startSession(page, context);
     await page.goto(`/${slug}/book`);
     const facts = await page.locator('section[aria-labelledby="before-you-stay"] li p').allTextContents();
+    const windowNote = new RegExp(T.booking.cancellationPolicyNote.replace("{days}", "\\d+"));
+    const hasWindow = facts.some((fact) => windowNote.test(fact));
 
     await page.goto(`/${slug}`);
     // The first list in the section; house descriptions below it are host rich text and may hold lists of their own.
     const list = page.locator("#rooms ul").first();
-    await expect(list.locator(":scope > li")).toHaveCount(1 + facts.length);
+    await expect(list.locator(":scope > li")).toHaveCount(1 + facts.length + (hasWindow ? 0 : 1));
     for (const fact of facts) await expect(list).toContainText(fact);
+    if (!hasWindow) await expect(list).toContainText(T.rooms.cancellationNone);
+
+    const policiesLink = list.locator('a[href="#policies"]');
+    if ((await page.locator("#policies").count()) > 0) await expect(policiesLink).toHaveText(T.rooms.readPolicies);
+    else await expect(policiesLink).toHaveCount(0);
   });
 });
 
@@ -403,7 +412,8 @@ test.describe("Thai typography", () => {
     const whole = [...T.finalCta.title.matchAll(/<nw>(.*?)<\/nw>/g)].map((m) => m[1]);
     expect(whole.length).toBeGreaterThan(0);
 
-    const headline = page.locator("h2", { hasText: T.finalCta.title.replace(/<\/?nw>/g, "") });
+    // Since 2026-12-15 the title names the place ("<place>{name}</place>"), so the first whole phrase finds it.
+    const headline = page.locator("h2", { hasText: whole[0] });
     await headline.scrollIntoViewIfNeeded();
     const lines = await headline.evaluate((el) => {
       const chars: { top: number; ch: string }[] = [];

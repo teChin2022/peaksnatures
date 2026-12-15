@@ -36,6 +36,8 @@ interface LandingRoomsProps {
   checkOutTime?: string | null;
   /** hosts.cancellation_days: free cancellation up to this many days before check-in; 0 means no such promise. */
   cancellationDays?: number;
+  /** The host wrote policies (the #policies section renders): the cancellation row links to them. */
+  hasPolicies?: boolean;
 }
 
 /** Every house with its normal price. Booking itself happens on /book. */
@@ -47,6 +49,7 @@ export function LandingRooms({
   checkInTime = null,
   checkOutTime = null,
   cancellationDays = 0,
+  hasPolicies = false,
 }: LandingRoomsProps) {
   const t = useTranslations("rooms");
   const tb = useTranslations("booking");
@@ -99,12 +102,25 @@ export function LandingRooms({
                 </span>
               </li>
             )}
-            {cancellationDays > 0 && (
-              <li className="flex gap-3">
-                <CalendarX className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
-                <span>{tb("cancellationPolicyNote", { days: cancellationDays })}</span>
-              </li>
-            )}
+            {/* Always said (critique 2026-12-15): at 0 days the cancel API refuses guests, and the host's refund terms
+                sat clamped in Policies. Checkout states the same fact. */}
+            <li className="flex gap-3">
+              <CalendarX className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
+              <span>
+                {cancellationDays > 0 ? tb("cancellationPolicyNote", { days: cancellationDays }) : t("cancellationNone")}
+                {hasPolicies && (
+                  <>
+                    {" "}
+                    <a
+                      href="#policies"
+                      className="whitespace-nowrap rounded-sm font-medium text-pine underline underline-offset-4 hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+                    >
+                      {t("readPolicies")}
+                    </a>
+                  </>
+                )}
+              </span>
+            </li>
           </ul>
         )}
 

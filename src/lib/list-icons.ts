@@ -117,6 +117,15 @@ const RULE_RULES: [RegExp, string][] = [
 
 export const ICON_RULES: Record<ListKind, [RegExp, string][]> = { amenity: AMENITY_RULES, rule: RULE_RULES };
 
+/**
+ * A label as the Thai page shows it: Thai words followed by an English gloss in
+ * brackets ("ไวไฟ (WiFi)", the presets' form) lose the gloss. Anything else is
+ * returned as is. Display only: the stored label still picks the icon.
+ */
+export function withoutLatinGloss(label: string): string {
+  return label.match(/^(.*[฀-๿].*?)\s*\([A-Za-z][^()฀-๿]*\)$/)?.[1] ?? label;
+}
+
 /** The icon an amenity or rule gets from its own words, or the list's fallback. */
 export function autoIconKey(label: string, kind: ListKind): string {
   const text = label.toLowerCase();

@@ -211,9 +211,8 @@
     }
   },
   "gallery": {
-    "title": "Atmosphere",
+    "title": "Photos",
     "showAll": "Show all photos",
-    "subtitle": "Real photos from the property",
     "photoAlt": "{name}, photo {number}"
   },
   "availability": {
@@ -261,7 +260,7 @@
     "title": "Frequently Asked Questions"
   },
   "finalCta": {
-    "title": "Ready for your next escape?",
+    "title": "Ready to stay at <place>{name}</place>?",
     "subtitle": "Pick your dates, choose a house, and we'll take care of the rest.",
     "button": "Book your stay"
   },
@@ -272,7 +271,9 @@
   },
   "rooms": {
     "title": "Houses & Pricing",
-    "paymentNote": "Pay by PromptPay or bank transfer, upload the slip, and your booking is confirmed automatically.",
+    "paymentNote": "Pay by PromptPay or Thai bank transfer and upload the slip. It's checked automatically and your booking is confirmed.",
+    "cancellationNone": "Bookings can't be cancelled on the website. To cancel, contact the host directly.",
+    "readPolicies": "Read the policies",
     "paymentNoteQuick": "Pay by PromptPay or bank transfer, then send the slip to the host, who confirms your booking once the payment is checked.",
     "subtitle": "Choose from our available house types",
     "available": "{count} available",
@@ -1902,7 +1903,8 @@
   },
   "bookingFooter": {
     "contact": "Contact",
-    "poweredBy": "Powered by"
+    "poweredBy": "Powered by",
+    "copyright": "© {year} {name}. All rights reserved."
   },
   "cookie": {
     "title": "Cookie Notice",
@@ -1937,7 +1939,7 @@
     "showingCount": "Showing {count} of {total}",
     "viewAll": "View All Reviews",
     "viewAllTitle": "All Reviews",
-    "readMore": "Read More",
+    "readMore": "Read more",
     "seeAllReviews": "See all {count} reviews",
     "topicLabel": "Review Title",
     "topicPlaceholder": "Summarize your stay in a few words...",

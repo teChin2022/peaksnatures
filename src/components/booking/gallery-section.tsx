@@ -54,7 +54,6 @@ export function GallerySection({ images, name }: GallerySectionProps) {
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <SectionMark />
           <SectionHeading>{t("title")}</SectionHeading>
-          <p className="mt-3 max-w-[52ch] text-base leading-relaxed text-ink-2">{t("subtitle")}</p>
 
           <div className="relative mt-8">
             <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4 md:grid-rows-[15rem_15rem] lg:grid-rows-[17.5rem_17.5rem]">

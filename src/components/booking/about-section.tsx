@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { Users } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
@@ -14,7 +14,7 @@ import {
 import { ExpandableText } from "@/components/booking/expandable-text";
 import { ListIcon } from "@/components/booking/list-icon";
 import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
-import { autoIconKey, type ListKind } from "@/lib/list-icons";
+import { autoIconKey, withoutLatinGloss, type ListKind } from "@/lib/list-icons";
 
 /** Rows before "show all" from md: two rows of three amenities, three rows of two rules (two of three from lg). */
 const VISIBLE_ITEMS = 6;
@@ -28,6 +28,8 @@ const PHONE_VISIBLE_ITEMS = 4;
  */
 function ListRows({ labels, icons, kind, limit }: { labels: string[]; icons?: string[]; kind: ListKind; limit?: number }) {
   const aligned = icons?.length === labels.length;
+  // The Thai page drops a preset's English gloss ("ไวไฟ (WiFi)"): it wrapped the two-column grid. English keeps it.
+  const thai = useLocale() === "th";
   return (
     <>
       {labels.slice(0, limit).map((label, i) => (
@@ -39,7 +41,7 @@ function ListRows({ labels, icons, kind, limit }: { labels: string[]; icons?: st
               className={`h-6 w-6 md:h-7 md:w-7 ${kind === "rule" ? "text-ink-2" : "text-pine"}`}
             />
           </span>
-          <span>{label}</span>
+          <span>{thai ? withoutLatinGloss(label) : label}</span>
         </div>
       ))}
     </>
