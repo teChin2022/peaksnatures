@@ -644,4 +644,4 @@ mask padded so Thai marks are not clipped.
 - **Don't** add hover lift to cards that are not links.
 - **Don't** use `transition-all`; name the properties.
 - **Don't** invent testimonials, people, numbers or claims (the placeholder
-  `landing/reviews.tsx` was deleted on 2026-11-13; don't bring it back).
+  reviews section on `/` was deleted on 2026-11-13; don't bring it back).

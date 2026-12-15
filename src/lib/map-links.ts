@@ -10,3 +10,12 @@ export function directionsUrl(mapEmbedUrl: string | null, location: string): str
   const destination = pin ? `${pin[2]},${pin[1]}` : location.trim();
   return destination ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destination)}` : null;
 }
+
+/**
+ * True only for Google Maps' own embed links (Share → Embed a map), the one
+ * kind Google lets a frame show and the CSP allows (frame-src
+ * https://www.google.com/maps/embed). A share or place link left a blank box.
+ */
+export function isMapEmbedUrl(url: string | null | undefined): boolean {
+  return /^https:\/\/www\.google\.com\/maps\/embed(\?|$)/.test(url?.trim() ?? "");
+}

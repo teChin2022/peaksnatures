@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { resolveSlugRedirect } from "@/lib/slug-redirect";
 import { richTextToPlainText } from "@/lib/sanitize";
 import { bookingPath } from "@/lib/booking-path";
+import { isMapEmbedUrl } from "@/lib/map-links";
 import { allowsNormal, guestBookingModeOf } from "@/lib/quick-booking";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { cardPrice, homestayPrice } from "@/lib/room-rates";
@@ -66,7 +67,7 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
     notFound();
   }
 
-  const { homestay, rooms, seasonalPrices, reviews, averageRating, categoryAverages, reviewCount, totalBookings, lastBookingDate, amenityIcons, prohibitionIcons, bookingDisabled } = data;
+  const { homestay, rooms, seasonalPrices, reviews, averageRating, categoryAverages, reviewCount, totalBookings, lastBookingDate, amenityIcons, prohibitionIcons, bookingDisabled, province } = data;
 
   const activeRooms = rooms.filter((r) => r.is_active);
   // No open house means nothing to book: the landing shows the booking-off notice instead of Book links. /book is unchanged.
@@ -195,6 +196,7 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
         bookHref={bookHref}
         bookingDisabled={!canBook}
         navItems={navItems}
+        price={barPrice}
       />
       {/* Fixed to the bottom on phones; this early in the page so screen readers meet it before the footer. */}
       <LandingBookBar bookHref={bookHref} price={barPrice} bookingDisabled={!canBook} />
@@ -208,6 +210,7 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
         <LandingHero
           name={homestay.name}
           tagline={homestay.tagline}
+          province={province}
           heroImageUrl={homestay.hero_image_url}
           discoverHref={photos.length > 0 ? "#gallery" : "#about"}
           bookingDisabled={!canBook}
@@ -220,7 +223,7 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           description={homestay.description}
           maxGuests={homestayCapacity(activeRooms)}
           location={homestay.location}
-          hasMap={Boolean(homestay.map_embed_url)}
+          hasMap={isMapEmbedUrl(homestay.map_embed_url)}
         />
         <ListSection kind="amenity" labels={homestay.amenities} icons={amenityIcons} />
 
@@ -265,6 +268,9 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           mapEmbedUrl={homestay.map_embed_url}
         />
 
+        {/* The FAQ before the fine print, so the reading doesn't end on the no-refund line (owner, re-critique 2026-12-16). */}
+        <FaqSection items={homestay.faq} />
+
         {/* House rules lead the fine print (owner, 2026-12-13). */}
         <ListSection kind="rule" labels={homestay.prohibitions} icons={prohibitionIcons} />
 
@@ -274,7 +280,6 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           <CheckInInfoSection content={homestay.check_in_info} />
           <PoliciesSection content={homestay.policies} />
         </div>
-        <FaqSection items={homestay.faq} />
 
         <LandingCta bookHref={bookHref} bookingDisabled={!canBook} imageUrl={homestay.hero_image_url} quickOnly={quickOnly} name={homestay.name} />
         </RevealScope>

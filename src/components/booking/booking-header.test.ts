@@ -30,7 +30,13 @@ afterEach(() => {
 });
 
 const render = (
-  props: { bookHref?: string; bookingDisabled?: boolean; navItems?: { href: string; label: string }[]; resumeEnabled?: boolean } = {},
+  props: {
+    bookHref?: string;
+    bookingDisabled?: boolean;
+    navItems?: { href: string; label: string }[];
+    resumeEnabled?: boolean;
+    price?: { price: number; from: boolean } | null;
+  } = {},
 ) =>
   act(() =>
     root.render(
@@ -40,6 +46,42 @@ const render = (
 // The phone menu's trigger (common.menu on the landing); the sheet renders in a portal.
 const openMenu = () => act(() => (container.querySelector('button[aria-label="menu"]') as HTMLButtonElement).click());
 const menu = () => document.querySelector('[role="dialog"]');
+
+// Re-critique 2026-12-16 (F9): from md the phone bar is gone and no price showed above the houses. Owner: the from-price
+// beside the scrolled Book button, 768-1279 only (at xl the section links fill the row).
+describe("BookingHeader price", () => {
+  const price = () => [...container.querySelectorAll("p")].find((p) => p.textContent?.includes("฿"));
+
+  it("shows tonight's price beside Book once scrolled, from md until xl", () => {
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(2000);
+    render({ bookHref: "/baan/book", price: { price: 1200, from: true } });
+    expect(price()!.textContent).toContain("card.from");
+    expect(price()!.textContent).toContain("฿1,200");
+    expect(price()!.textContent).toContain("perNight");
+    expect(price()!.className).toMatch(/\bhidden md:block xl:hidden\b/);
+    expect(price()!.className).toMatch(/\bvisible\b/);
+  });
+
+  it("labels a price every house shares 'price', not 'from'", () => {
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(2000);
+    render({ bookHref: "/baan/book", price: { price: 900, from: false } });
+    expect(price()!.textContent).toContain("card.price");
+  });
+
+  it("keeps it out of sight and out of reach over the hero", () => {
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(0);
+    render({ bookHref: "/baan/book", price: { price: 1200, from: true } });
+    expect(price()!.className).toMatch(/\binvisible\b/);
+  });
+
+  it("shows no price when the host can't take bookings, or on /book (no price given)", () => {
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(2000);
+    render({ bookHref: "/baan/book", bookingDisabled: true, price: { price: 1200, from: true } });
+    expect(price()).toBeUndefined();
+    render({ bookHref: "/baan/book" });
+    expect(price()).toBeUndefined();
+  });
+});
 
 describe("BookingHeader", () => {
   it("starts in its scrolled style when the page opens part-way down", () => {

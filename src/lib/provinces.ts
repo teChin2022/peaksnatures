@@ -97,3 +97,13 @@ export function sortProvincesForLocale(locale: string): Province[] {
     ? [...THAI_PROVINCES].sort((a, b) => a.labelTh.localeCompare(b.labelTh, "th"))
     : THAI_PROVINCES;
 }
+
+/**
+ * The province a Thai address names with "จ." or "จังหวัด" (the last one), as its value key; null without one.
+ * Only marked names count: unmarked, a province name is often an everyday word (เลย, แพร่ in เผยแพร่) or a district
+ * (อ.ตากฟ้า), and the hero would name the wrong place.
+ */
+export function provinceFromAddress(address: string): string | null {
+  const marked = [...address.matchAll(/(?:จ\.|จังหวัด)\s*([฀-๿]+)/g)].at(-1)?.[1];
+  return THAI_PROVINCES.find((p) => p.labelTh === marked)?.value ?? null;
+}

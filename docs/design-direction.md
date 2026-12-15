@@ -214,7 +214,9 @@ density change.
 From earlier sessions with the owner:
 - **`/[slug]` landing (2026-11-05):**
   - Section order: Hero, Gallery, About, Amenities, Houses, Reviews, Host
-    and Location, House rules, Check-in, Policies, FAQ, closing band.
+    and Location, FAQ, House rules, Check-in, Policies, closing band. The
+    FAQ moved before the fine print so the reading doesn't end on the
+    no-refund line (owner, re-critique 2026-12-16; it came last before).
     Amenities and house rules became sections of their own, with bigger
     icons (owner, 2026-12-13; they sat side by side inside About).
   - Two heading tiers (owner, 2026-12-15, after the critique): Gallery,
@@ -323,6 +325,8 @@ From earlier sessions with the owner:
 - **Pine on `/[slug]` (2026-12-15, after the critique):** filled Pine is the
   booking action only. The host's phone is an outline pill like the chat;
   review cards show an ink score with a Star star and initials on Mist 2;
+  so does the host's photo fallback, and the last-booking dot is Ink 2
+  (re-critique 2026-12-16);
   impression chips are plain text. Unmatched house rules get the ban icon
   (owner: every unmatched rule; a host can pick another).
 - **Type on `/[slug]` (2026-12-15, after the critique):** the About
@@ -341,8 +345,27 @@ From earlier sessions with the owner:
   A house without photos shows a fog house icon in its frame from md.
 - **Fine print in one column (2026-12-15, final polish):** check-in, then
   policies, stacked in the FAQ's centred 820px reading column at every width.
+  House rules joined the column on 2026-12-16 (re-critique F20: they sat
+  166px left of it), two to a row from sm.
   Side by side from lg (Mist Ridge, 2026-11-13), the clamped check-in sat
   beside the policies shown in full and left an ~860px hole (owner).
+- **Copy round (2026-12-16, re-critique, owner's wording):** the hero adds
+  a pin and the province under the tagline ("จังหวัดเชียงใหม่" / "Chiang
+  Mai, Thailand"), read only from a "จ."/"จังหวัด" in the host's Thai
+  address (`provinceFromAddress`; none, no line). From 768 to 1279px the
+  scrolled header shows the phone bar's price beside Book; not from xl,
+  where the section links fill the row. Facts above the houses: the
+  payment line says the money goes straight to the host's account; "several
+  houses in one booking" with 2+ open houses; at 0 cancellation days, "to
+  cancel or ask for a refund, contact the host" (checkout keeps its own
+  line). English UI copy is sentence case.
+- **Harden round (2026-12-16, re-critique F7/F2/F14/F15):** on `/[slug]`,
+  phone Back closes the open photo viewer or reviews dialog, the top one
+  first, before it leaves the page (`useBackToClose`). The map shows only a
+  Google Maps embed link; any other saved link shows no map card, and the
+  dashboard warns the host. Review stars never round up (4.5–4.9 show 4½).
+  Each score is read with its scale ("4.1 จาก 5"); the sr-only text sits in a
+  positioned wrapper, or the phone swipe row widens the page (owner).
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".

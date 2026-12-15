@@ -49,6 +49,21 @@ const render = (rooms: LandingRoom[], bookingDisabled?: boolean, quickOnly?: boo
   act(() => root.render(createElement(LandingRooms, { rooms, bookHref: "/baan/book", bookingDisabled, quickOnly, ...terms })));
 const bookLinks = () => container.querySelectorAll('a[href^="/baan/book"]');
 
+// Re-critique 2026-12-16 (F5): nothing said several houses fit one booking (/book's group booking, both modes).
+describe("LandingRooms several-houses line", () => {
+  it("says several houses fit one booking when two or more are open", () => {
+    render([ROOM, { ...ROOM, id: "room-2", name: "บ้านริมดอย" }]);
+    expect(container.querySelector("ul")!.textContent).toContain("severalHouses");
+  });
+
+  it("says nothing of it with one house, or when the host can't take bookings", () => {
+    render([ROOM]);
+    expect(container.textContent).not.toContain("severalHouses");
+    render([ROOM, { ...ROOM, id: "room-2" }], true);
+    expect(container.textContent).not.toContain("severalHouses");
+  });
+});
+
 describe("LandingRooms", () => {
   it("shows each house with its description and standard rate", () => {
     render([ROOM]);

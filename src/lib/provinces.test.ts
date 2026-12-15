@@ -1,5 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { THAI_PROVINCES, getProvinceLabel, sortProvincesForLocale } from "@/lib/provinces";
+import { THAI_PROVINCES, getProvinceLabel, provinceFromAddress, sortProvincesForLocale } from "@/lib/provinces";
+
+// Re-critique 2026-12-16 (F10): the hero names the province, read from the host's free-text Thai address.
+describe("provinceFromAddress", () => {
+  it("reads the province marked จ. or จังหวัด", () => {
+    expect(provinceFromAddress("บ้านม่อนเงาะ ต.เมืองก๋าย อ.แม่แตง จ.เชียงใหม่")).toBe("chiang_mai");
+    expect(provinceFromAddress("ต.ศิลาเพชร อ.ปัว จังหวัดน่าน 55120")).toBe("nan");
+    expect(provinceFromAddress("อ.แม่สรวย จ. เชียงราย")).toBe("chiang_rai");
+  });
+
+  it("takes the last marked province, the address's own", () => {
+    expect(provinceFromAddress("ใกล้ จ.ลำปาง ต.แม่ทา อ.แม่ออน จ.เชียงใหม่")).toBe("chiang_mai");
+  });
+
+  // Unmarked names are everyday words or districts: เลย (adverb), แพร่ (in เผยแพร่), ตาก (in อ.ตากฟ้า).
+  it("names no province without a marker, or for a name that isn't one", () => {
+    for (const address of ["ไม่ไกลเลย ใกล้ตัวเมือง", "เผยแพร่ภาพบรรยากาศ", "อ.ตากฟ้า", "จ.ไม่มีจริง", "", "Mae Taeng, Chiang Mai"]) {
+      expect(provinceFromAddress(address), address).toBeNull();
+    }
+  });
+});
 
 describe("getProvinceLabel", () => {
   it("returns the Thai label by default", () => {

@@ -317,7 +317,10 @@ test.describe("landing booking facts", () => {
     await page.goto(`/${slug}`);
     // The first list in the section; house descriptions below it are host rich text and may hold lists of their own.
     const list = page.locator("#rooms ul").first();
-    await expect(list.locator(":scope > li")).toHaveCount(1 + facts.length + (hasWindow ? 0 : 1));
+    // Plus "several houses in one booking" when two or more are open (re-critique 2026-12-16, F5).
+    const several = (await page.locator("#rooms article").count()) > 1;
+    await expect(list.locator(":scope > li")).toHaveCount(1 + facts.length + (hasWindow ? 0 : 1) + (several ? 1 : 0));
+    if (several) await expect(list).toContainText(T.rooms.severalHouses);
     for (const fact of facts) await expect(list).toContainText(fact);
     if (!hasWindow) await expect(list).toContainText(T.rooms.cancellationNone);
 
@@ -328,24 +331,36 @@ test.describe("landing booking facts", () => {
 
   // Final polish 2026-12-15: side by side from lg, the clamped check-in card (about 400px) sat beside the policies shown
   // in full (1,260-1,470px), leaving an 860px hole. Owner: one reading column, the FAQ's 820px, at every width.
-  test("stacks the check-in info and policies in the FAQ's reading column", async ({ page, context }) => {
+  // Re-critique layout 2026-12-16 (F20, F24/F11): the house rules sat 166px left of that column, and the page's reading
+  // ended on the policies' no-refund line. The FAQ now comes first, then rules, check-in and policies.
+  test("reads the FAQ, then house rules, check-in and policies, down one 820px column", async ({ page, context }) => {
     const slug = requireSlug();
     session = await startSession(page, context);
     await page.goto(`/${slug}`);
-    const policies = page.locator("#policies");
-    test.skip((await policies.count()) === 0, "The E2E host wrote no policies.");
-    const boxes = await policies.evaluate((pol) => {
-      const box = (el: Element) => el.getBoundingClientRect();
-      const faq = document.querySelector("#faq > div");
-      return {
-        blocks: [...pol.parentElement!.children].map((el) => ({ left: box(el).left, top: box(el).top, bottom: box(el).bottom, width: box(el).width })),
-        faq: faq ? { left: box(faq).left, width: box(faq).width } : null,
+    const faq = page.locator("#faq");
+    test.skip((await faq.count()) === 0 || (await page.locator("#policies").count()) === 0, "The E2E host needs a FAQ and policies.");
+    // The streamed page is revealed a moment after load: measured before that, every box sat at left 0.
+    await expect(faq).toBeVisible();
+    const pad = page.viewportSize()!.width < 640 ? 16 : 24;
+    const blocks = await page.evaluate((pad) => {
+      const box = (el: Element | null, inset: number) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { id: el.closest("section")!.id || "check-in", left: r.left + inset, top: r.top, bottom: r.bottom, width: r.width - 2 * inset };
       };
-    });
-    for (const [i, block] of boxes.blocks.entries()) {
-      expect(block.width).toBeLessThanOrEqual(820);
-      if (boxes.faq) expect(Math.abs(block.left - (boxes.faq.left + (page.viewportSize()!.width < 640 ? 16 : 24)))).toBeLessThanOrEqual(1);
-      if (i > 0) expect(block.top).toBeGreaterThanOrEqual(boxes.blocks[i - 1].bottom);
+      const policies = document.querySelector("#policies")!;
+      return [
+        box(document.querySelector("#faq > div"), pad), // the column, padded
+        box(document.querySelector("#rules > div"), pad),
+        box(policies.previousElementSibling, 0), // check-in, already inside the padded column
+        box(policies, 0),
+      ].filter((b) => b !== null);
+    }, pad);
+    expect(blocks.map((b) => b.id)).toEqual(["faq", "rules", "check-in", "policies"]);
+    for (const [i, block] of blocks.entries()) {
+      expect(block.width).toBeLessThanOrEqual(820 - 2 * pad);
+      expect(Math.abs(block.left - blocks[0].left)).toBeLessThanOrEqual(1);
+      if (i > 0) expect(block.top).toBeGreaterThanOrEqual(blocks[i - 1].bottom);
     }
   });
 });
@@ -413,6 +428,41 @@ test.describe("finding your way on the landing", () => {
     await expect(page.locator("#rooms h2")).toBeInViewport();
   });
 
+  // Re-critique 2026-12-16 (F10): the province first appeared about 1,850px down. Owner: under the hero's tagline.
+  test("names the province on the first screen, read from the Thai address", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    const address = (await page.locator("#about").textContent()) ?? "";
+    const province = address.match(/(?:จ\.|จังหวัด)\s*([\u0E00-\u0E7F]+)/)?.[1];
+    test.skip(!province, "The E2E homestay's address names no province with จ. or จังหวัด.");
+    const line = page.locator("section h1 ~ p", { hasText: T.landing.heroProvince.replace("{province}", province!) });
+    await expect(line).toBeVisible();
+    await expect(line).toBeInViewport();
+  });
+
+  // Re-critique 2026-12-16 (F9): from md the phone bar is gone; the price sits beside the scrolled Book button until xl.
+  test("shows tonight's price beside the header's Book button on tablets, not over the hero or at 1280", async ({ page, context }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop", "the desktop project sets the tablet width itself");
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await page.goto(`/${slug}`);
+    const price = page.locator("nav p", { hasText: "฿" });
+    test.skip((await page.locator("#rooms article").count()) === 0, "The E2E homestay has no open house to price.");
+    await expect(price).toBeHidden(); // over the hero
+    await page.locator("#about").scrollIntoViewIfNeeded();
+    await expect(price).toBeVisible();
+    await expect(price).toContainText(T.common.perNight);
+    // In the same row as Book, to its left.
+    const book = page.locator("nav").getByRole("link", { name: T.booking.bookHouse });
+    const [p, b] = [(await price.boundingBox())!, (await book.boundingBox())!];
+    expect(p.x + p.width).toBeLessThanOrEqual(b.x);
+    expect(Math.abs(p.y + p.height / 2 - (b.y + b.height / 2))).toBeLessThanOrEqual(4);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(price).toBeHidden();
+  });
+
   test("About says where the place is and links down to the map", async ({ page, context }) => {
     const slug = requireSlug();
     session = await startSession(page, context);
@@ -426,6 +476,25 @@ test.describe("finding your way on the landing", () => {
     const directions = page.locator("#location").getByRole("link", { name: T.about.directions });
     await expect(directions).toHaveAttribute("href", /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=/);
     await expect(directions).toHaveAttribute("target", "_blank");
+  });
+
+  // Re-critique 2026-12-16 (F1): flex-1 (basis 0%) in the auto-height map card shrank the map to 150px below lg.
+  test("keeps the map's height on phones and tablets", async ({ page, context }, testInfo) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    const map = page.locator("#location iframe");
+    test.skip((await map.count()) === 0, "The E2E homestay has no map.");
+    await expect(map).toBeVisible();
+    const height = async () => Math.round((await map.boundingBox())!.height);
+    if (testInfo.project.name === "phone") {
+      expect(await height()).toBe(288);
+    } else {
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await expect.poll(height).toBe(384);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect.poll(height).toBeGreaterThanOrEqual(320);
+    }
   });
 });
 
@@ -536,6 +605,60 @@ test.describe("a house's own photos on the landing", () => {
     await page.keyboard.press("Escape");
     await expect(viewer).toHaveCount(0);
     await expect(opener.first()).toBeInViewport();
+  });
+});
+
+// Re-critique 2026-12-16 (F7): on a phone, Back with a photo viewer or the reviews open left the homestay page.
+test.describe("Back with a viewer or dialog open", () => {
+  test("closes a house's photo viewer and keeps the guest on the page; once closed, Back leaves", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}`);
+    const opener = page.locator("#rooms article button", { hasText: T.gallery.showAll });
+    test.skip((await opener.count()) === 0, "The E2E homestay needs a house with more than one photo.");
+    await opener.first().scrollIntoViewIfNeeded();
+    await opener.first().click();
+    const viewer = page.getByRole("dialog");
+    await expect(viewer).toBeVisible();
+
+    await page.goBack();
+    await expect(viewer).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe(`/${slug}`);
+    await expect(opener.first()).toBeInViewport();
+
+    // Closed with Escape, the viewer takes its history entry with it: the next Back leaves as usual.
+    await opener.first().click();
+    await expect(viewer).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(viewer).toHaveCount(0);
+    await page.goBack();
+    await expect(page).not.toHaveURL(new RegExp(`/${slug}$`));
+  });
+
+  test("closes a review's photo before the review it was opened from, then the review", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}`);
+    const card = page
+      .locator("#reviews div.rounded-\\[20px\\].bg-white")
+      .filter({ has: page.getByRole("button", { name: T.reviews.readMore, exact: true }) })
+      .filter({ has: page.locator("button img") });
+    // "Read more" appears once the page measures the clamped comment (after hydration): wait before deciding to skip.
+    await card.first().waitFor({ timeout: 8000 }).catch(() => {});
+    test.skip((await card.count()) === 0, "The E2E homestay needs a review with photos and a read more.");
+    await card.first().scrollIntoViewIfNeeded();
+    await card.first().getByRole("button", { name: T.reviews.readMore, exact: true }).click();
+    // By element, not role: the photo's dialog hides the review's from the accessibility tree (aria-hidden).
+    const dialogs = page.locator('[role="dialog"]');
+    await expect(dialogs).toHaveCount(1);
+    await dialogs.first().locator("button img").first().click();
+    await expect(dialogs).toHaveCount(2);
+
+    await page.goBack();
+    await expect(dialogs).toHaveCount(1);
+    await page.goBack();
+    await expect(dialogs).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe(`/${slug}`);
   });
 });
 
@@ -669,6 +792,18 @@ test.describe("the booking page header", () => {
 });
 
 test.describe("on a phone", () => {
+  // Harden 2026-12-16: a screen-reader score in the reviews' swipe row (absolute, with no positioned ancestor in the
+  // row) widened the page to 1,787px; Chrome zoomed out to fit and the 100svh hero covered the houses.
+  test("the homestay page fits the screen: nothing widens it sideways", async ({ page, context }, testInfo) => {
+    test.skip(testInfo.project.name !== "phone", "phone layout only");
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}`);
+    await expect(page.locator("footer")).toBeVisible(); // revealed, not still in the streamed hidden copy
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    expect(await page.evaluate(() => window.innerWidth)).toBe(375);
+  });
+
   test("neither the payment step nor the confirmation overflows the screen sideways", async ({ page, context }, testInfo) => {
     test.skip(testInfo.project.name !== "phone", "phone layout only");
     const slug = requireSlug();

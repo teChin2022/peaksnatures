@@ -78,10 +78,13 @@ export function ListSection({ kind, labels, icons }: { kind: ListKind; labels: s
 
   return (
     <section id={id} className="scroll-mt-20 pb-14 md:pb-20 lg:pb-28">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+      {/* Rules open the fine print, in the FAQ's 820px reading column; at the wide container they sat 166px left of it
+          (re-critique 2026-12-16). */}
+      <div className={`mx-auto px-4 sm:px-6 ${kind === "rule" ? "max-w-[820px]" : "max-w-6xl"}`}>
         <SectionHeading minor>{title}</SectionHeading>
-        {/* Rules in one column on phones: Thai rules are sentences, and two columns wrapped them to three lines. */}
-        <div id={`${id}-list`} className={`mt-5 grid gap-x-6 gap-y-4 ${kind === "rule" ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" : "grid-cols-2 md:grid-cols-3"}`}>
+        {/* Rules in one column on phones: Thai rules are sentences, and two columns wrapped them to three lines.
+            Two from sm: a third in the 820px column left about 240px a rule. */}
+        <div id={`${id}-list`} className={`mt-5 grid gap-x-6 gap-y-4 ${kind === "rule" ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-2 md:grid-cols-3"}`}>
           <ListRows labels={labels} icons={icons} kind={kind} limit={expanded ? undefined : VISIBLE_ITEMS} />
         </div>
         <ShowAllButton count={labels.length} expanded={expanded} controls={`${id}-list`} onClick={() => setExpanded((open) => !open)} />

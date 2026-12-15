@@ -2,6 +2,7 @@
 
 import { useState, useCallback, type CSSProperties } from "react";
 import { useSwipe } from "@/hooks/use-swipe";
+import { useBackToClose } from "@/hooks/use-back-to-close";
 import Image from "next/image";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -126,6 +127,8 @@ export function PhotoViewer({ images, index, onIndexChange, title, description, 
   const tc = useTranslations("common");
 
   const close = useCallback(() => onIndexChange(null), [onIndexChange]);
+  // Phone Back closes the viewer, not the page (re-critique 2026-12-16).
+  useBackToClose(index !== null, close);
   const prev = useCallback(
     () => index !== null && onIndexChange(index > 0 ? index - 1 : images.length - 1),
     [index, images.length, onIndexChange]

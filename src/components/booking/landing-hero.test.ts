@@ -4,7 +4,8 @@ import { LandingHero } from "@/components/booking/landing-hero";
 
 const intl = vi.hoisted(() => ({ locale: "th" }));
 vi.mock("next-intl/server", () => ({
-  getTranslations: async () => (key: string) => key,
+  getTranslations: async () => (key: string, values?: Record<string, unknown>) =>
+    values ? `${key}(${Object.values(values).join(",")})` : key,
   getLocale: async () => intl.locale,
 }));
 
@@ -17,7 +18,8 @@ const hero = async ({
   name = "บ้านริมธาร",
   tagline = "ตื่นมากับทะเลหมอก",
   heroImageUrl = null,
-}: { bookingDisabled?: boolean; name?: string; tagline?: string; heroImageUrl?: string | null } = {}) =>
+  province = null,
+}: { bookingDisabled?: boolean; name?: string; tagline?: string; heroImageUrl?: string | null; province?: string | null } = {}) =>
   renderToStaticMarkup(
     await LandingHero({
       name,
@@ -25,6 +27,7 @@ const hero = async ({
       heroImageUrl,
       discoverHref: "#gallery",
       bookingDisabled,
+      province,
     }),
   );
 
@@ -77,5 +80,25 @@ describe("LandingHero", () => {
     expect(await hero()).not.toMatch(/class="[^"]*\bitalic\b[^"]*">discover/);
     intl.locale = "en";
     expect(await hero()).toMatch(/class="[^"]*\bitalic\b[^"]*">discover/);
+  });
+});
+
+// Re-critique 2026-12-16 (F10): the province first appeared about 1,850px down. Owner: a pin and the province under the
+// tagline, in the page's language; no line when the address names none.
+describe("LandingHero place line", () => {
+  it("names the province under the tagline, in the page's language", async () => {
+    expect(text(await hero({ province: "chiang_mai" }))).toContain("heroProvince(เชียงใหม่)");
+    intl.locale = "en";
+    expect(text(await hero({ province: "chiang_mai" }))).toContain("heroProvince(Chiang Mai)");
+  });
+
+  it("says nothing about the place when the address names no province", async () => {
+    expect(await hero()).not.toContain("heroProvince");
+  });
+
+  it("keeps the place line solid white: 15px at white/90 fell under 4.5:1 on a bright photo", async () => {
+    const html = await hero({ province: "chiang_mai" });
+    const line = html.match(/<p[^>]*>(?:(?!<\/p>).)*heroProvince/)![0];
+    expect(line).not.toMatch(/text-white\/\d/);
   });
 });

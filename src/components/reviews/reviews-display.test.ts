@@ -200,6 +200,21 @@ describe("ReviewsDisplay cards", () => {
     expect(container.textContent).not.toContain("28 Mar 2026");
   });
 
+  // Re-critique 2026-12-16 (F15): screen readers heard "4.1" and a card's "5" with no scale (the stars are hidden).
+  it("reads each score with its scale, not the bare number", () => {
+    render([review({ rating: 4 })]);
+    const card = container.querySelector("div.rounded-\\[20px\\].bg-white")!;
+    expect(card.querySelector(".sr-only")?.textContent).toBe("ratingOutOf5");
+    const score = [...card.querySelectorAll("span")].find((s) => s.textContent === "4")!;
+    expect(score.getAttribute("aria-hidden")).toBe("true");
+    // Positioned, so the absolute sr-only text stays in the card, not out past the phone swipe row's edge.
+    expect(score.parentElement!.className).toMatch(/\brelative\b/);
+    const summary = container.querySelector(".lining-nums")!;
+    expect(summary.getAttribute("aria-hidden")).toBe("true");
+    // CountUp's own screen-reader figure sits inside the hidden number, so it isn't read twice.
+    expect([...summary.parentElement!.children].find((c) => c.classList.contains("sr-only"))?.textContent).toBe("averageOutOf5");
+  });
+
   it("offer no read more when the whole comment fits", () => {
     render([review()]);
     layout(68, 68);

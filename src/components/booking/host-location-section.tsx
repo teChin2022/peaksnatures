@@ -11,7 +11,7 @@ import { fmtDateStr } from "@/lib/format-date";
 import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
 import { CountUp } from "@/components/booking/reveal";
 import { formatThaiPhone } from "@/lib/format-phone";
-import { directionsUrl } from "@/lib/map-links";
+import { directionsUrl, isMapEmbedUrl } from "@/lib/map-links";
 
 interface HostLocationSectionProps {
   hostName: string;
@@ -58,7 +58,7 @@ export function HostLocationSection({
   totalBookings,
   lastBookingDate,
   location,
-  mapEmbedUrl,
+  mapEmbedUrl: savedMapUrl,
 }: HostLocationSectionProps) {
   const t = useTranslations("hostCard");
   const ta = useTranslations("about");
@@ -69,6 +69,8 @@ export function HostLocationSection({
   // LINE stands in only without a usable Facebook page (owner, critique 2026-12-15), and only to a LINE address.
   const lineHref = !chat && lineId?.trim() ? lineUrl(lineId) : null;
   const line = lineHref && /^https?:\/\/(line\.me|lin\.ee)\//i.test(lineHref) ? lineHref : null;
+  // Only a Maps embed link can show: a share link was a blank box (re-critique 2026-12-16). page.tsx asks the same for About's map link.
+  const mapEmbedUrl = isMapEmbedUrl(savedMapUrl) ? savedMapUrl : null;
   const directions = mapEmbedUrl ? directionsUrl(mapEmbedUrl, location) : null;
   const now = Date.now();
   const diffMs = now - new Date(hostCreatedAt).getTime();
@@ -90,11 +92,12 @@ export function HostLocationSection({
               Phones center it like a contact card under the section's left-aligned heading; from md the avatar sits beside the name. */}
           <div className="rounded-[20px] bg-white px-6 py-7 text-center md:text-left">
             <div className="flex flex-col items-center gap-4 md:flex-row md:gap-5">
-              <div className="h-[88px] w-[88px] shrink-0 overflow-hidden rounded-full bg-pine">
+              {/* Initials on Mist 2 like the review cards: filled Pine is the booking action only (re-critique 2026-12-16). */}
+              <div className="h-[88px] w-[88px] shrink-0 overflow-hidden rounded-full bg-mist-2">
                 {hostAvatarUrl ? (
                   <Image src={hostAvatarUrl} alt={hostName} width={88} height={88} className="h-full w-full object-cover" />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center font-serif text-3xl text-white">
+                  <div className="flex h-full w-full items-center justify-center font-serif text-3xl text-ink">
                     {getInitials(hostName)}
                   </div>
                 )}
@@ -173,7 +176,7 @@ export function HostLocationSection({
             </div>
             {recentBookingDate && (
               <p className="mt-4 inline-flex items-center gap-2 text-sm text-ink-2">
-                <span aria-hidden className="inline-flex h-2 w-2 rounded-full bg-pine" />
+                <span aria-hidden className="inline-flex h-2 w-2 rounded-full bg-ink-2" />
                 {t("lastBooking")} {fmtDateStr(recentBookingDate, "d MMM yyyy", locale)}
               </p>
             )}
@@ -184,7 +187,8 @@ export function HostLocationSection({
               {/* The tint holds the map's place until Google's frame paints: blank white read as broken. */}
               <iframe
                 src={mapEmbedUrl}
-                className="h-72 w-full flex-1 bg-mist-2 md:h-96 lg:h-auto lg:min-h-[320px]"
+                // flex-1 from lg only: its 0% basis in the auto-height card shrank the map to 150px below lg (re-critique 2026-12-16).
+                className="h-72 w-full bg-mist-2 md:h-96 lg:h-auto lg:min-h-[320px] lg:flex-1"
                 loading="lazy"
                 allowFullScreen
                 referrerPolicy="no-referrer-when-downgrade"
