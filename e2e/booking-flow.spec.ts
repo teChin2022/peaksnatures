@@ -317,7 +317,10 @@ test.describe("landing booking facts", () => {
     await page.goto(`/${slug}`);
     // The first list in the section; house descriptions below it are host rich text and may hold lists of their own.
     const list = page.locator("#rooms ul").first();
-    await expect(list.locator(":scope > li")).toHaveCount(1 + facts.length + (hasWindow ? 0 : 1));
+    // Plus "several houses in one booking" when two or more are open (re-critique 2026-12-16, F5).
+    const several = (await page.locator("#rooms article").count()) > 1;
+    await expect(list.locator(":scope > li")).toHaveCount(1 + facts.length + (hasWindow ? 0 : 1) + (several ? 1 : 0));
+    if (several) await expect(list).toContainText(T.rooms.severalHouses);
     for (const fact of facts) await expect(list).toContainText(fact);
     if (!hasWindow) await expect(list).toContainText(T.rooms.cancellationNone);
 
@@ -423,6 +426,41 @@ test.describe("finding your way on the landing", () => {
     await menu.getByRole("link", { name: T.landing.nav.houses, exact: true }).click();
     await expect(menu).toBeHidden();
     await expect(page.locator("#rooms h2")).toBeInViewport();
+  });
+
+  // Re-critique 2026-12-16 (F10): the province first appeared about 1,850px down. Owner: under the hero's tagline.
+  test("names the province on the first screen, read from the Thai address", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    const address = (await page.locator("#about").textContent()) ?? "";
+    const province = address.match(/(?:จ\.|จังหวัด)\s*([\u0E00-\u0E7F]+)/)?.[1];
+    test.skip(!province, "The E2E homestay's address names no province with จ. or จังหวัด.");
+    const line = page.locator("section h1 ~ p", { hasText: T.landing.heroProvince.replace("{province}", province!) });
+    await expect(line).toBeVisible();
+    await expect(line).toBeInViewport();
+  });
+
+  // Re-critique 2026-12-16 (F9): from md the phone bar is gone; the price sits beside the scrolled Book button until xl.
+  test("shows tonight's price beside the header's Book button on tablets, not over the hero or at 1280", async ({ page, context }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop", "the desktop project sets the tablet width itself");
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.setViewportSize({ width: 1024, height: 800 });
+    await page.goto(`/${slug}`);
+    const price = page.locator("nav p", { hasText: "฿" });
+    test.skip((await page.locator("#rooms article").count()) === 0, "The E2E homestay has no open house to price.");
+    await expect(price).toBeHidden(); // over the hero
+    await page.locator("#about").scrollIntoViewIfNeeded();
+    await expect(price).toBeVisible();
+    await expect(price).toContainText(T.common.perNight);
+    // In the same row as Book, to its left.
+    const book = page.locator("nav").getByRole("link", { name: T.booking.bookHouse });
+    const [p, b] = [(await price.boundingBox())!, (await book.boundingBox())!];
+    expect(p.x + p.width).toBeLessThanOrEqual(b.x);
+    expect(Math.abs(p.y + p.height / 2 - (b.y + b.height / 2))).toBeLessThanOrEqual(4);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(price).toBeHidden();
   });
 
   test("About says where the place is and links down to the map", async ({ page, context }) => {

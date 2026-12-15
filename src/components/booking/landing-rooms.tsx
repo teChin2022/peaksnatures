@@ -89,6 +89,13 @@ export function LandingRooms({
                 ))}
               </span>
             </li>
+            {/* Several houses go in one booking, in both modes (/book's group booking; re-critique 2026-12-16). */}
+            {rooms.length > 1 && (
+              <li className="flex gap-3">
+                <House className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
+                <span>{t("severalHouses")}</span>
+              </li>
+            )}
             {times.length > 0 && (
               <li className="flex gap-3">
                 <Clock className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />

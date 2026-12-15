@@ -349,6 +349,16 @@ From earlier sessions with the owner:
   166px left of it), two to a row from sm.
   Side by side from lg (Mist Ridge, 2026-11-13), the clamped check-in sat
   beside the policies shown in full and left an ~860px hole (owner).
+- **Copy round (2026-12-16, re-critique, owner's wording):** the hero adds
+  a pin and the province under the tagline ("จังหวัดเชียงใหม่" / "Chiang
+  Mai, Thailand"), read only from a "จ."/"จังหวัด" in the host's Thai
+  address (`provinceFromAddress`; none, no line). From 768 to 1279px the
+  scrolled header shows the phone bar's price beside Book; not from xl,
+  where the section links fill the row. Facts above the houses: the
+  payment line says the money goes straight to the host's account; "several
+  houses in one booking" with 2+ open houses; at 0 cancellation days, "to
+  cancel or ask for a refund, contact the host" (checkout keeps its own
+  line). English UI copy is sentence case.
 - **Harden round (2026-12-16, re-critique F7/F2/F14/F15):** on `/[slug]`,
   phone Back closes the open photo viewer or reviews dialog, the top one
   first, before it leaves the page (`useBackToClose`). The map shows only a

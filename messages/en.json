@@ -23,7 +23,7 @@
     "search": "Search"
   },
   "hostCard": {
-    "verifiedHost": "Verified Host",
+    "verifiedHost": "Verified host",
     "unverifiedHost": "Unverified Host",
     "yearsHosting": "{count, plural, =1 {Year Hosting} other {Years Hosting}}",
     "monthsHosting": "{count, plural, =0 {New Host} =1 {Month Hosting} other {Months Hosting}}",
@@ -241,7 +241,7 @@
     "location": "Location",
     "mapTitle": "Map",
     "directions": "Directions",
-    "rules": "House Rules",
+    "rules": "House rules",
     "showAll": "Show all {count}",
     "readMore": "Read more"
   },
@@ -258,7 +258,7 @@
     "readMore": "Read more"
   },
   "faq": {
-    "title": "Frequently Asked Questions"
+    "title": "Frequently asked questions"
   },
   "finalCta": {
     "title": "Ready to stay at <place>{name}</place>?",
@@ -275,15 +275,17 @@
       "faq": "FAQ"
     },
     "discover": "Discover the place",
+    "heroProvince": "{province}, Thailand",
     "meetHost": "Meet your host",
     "viewDetails": "View property details"
   },
   "rooms": {
-    "title": "Houses & Pricing",
-    "paymentNote": "Pay by PromptPay or Thai bank transfer and upload the slip. It's checked automatically and your booking is confirmed.",
-    "cancellationNone": "Bookings can't be cancelled on the website. To cancel, contact the host directly.",
+    "title": "Houses & pricing",
+    "paymentNote": "Pay the host directly by PromptPay or Thai bank transfer and upload the slip. It's checked automatically and your booking is confirmed.",
+    "cancellationNone": "To cancel or ask for a refund, contact the host directly.",
     "readPolicies": "Read the policies",
-    "paymentNoteQuick": "Pay by PromptPay or bank transfer, then send the slip to the host, who confirms your booking once the payment is checked.",
+    "paymentNoteQuick": "Pay the host directly by PromptPay or bank transfer, then send the slip to the host, who confirms your booking once the payment is checked.",
+    "severalHouses": "Book several houses in one booking.",
     "subtitle": "Choose from our available house types",
     "available": "{count} available",
     "bookRoom": "Book",
@@ -326,7 +328,7 @@
     "stepPayment": "Payment",
     "stepConfirmed": "Confirmed",
     "selectDates": "Select Dates",
-    "bookHouse": "Book a House",
+    "bookHouse": "Book a house",
     "selectRoom": "Select House",
     "selectRoomFirst": "Please select a house first to see available dates",
     "selectDatesFirst": "Select your dates first to see available houses",
@@ -551,7 +553,7 @@
     "howItWorks": "Pick your dates and houses, pay by PromptPay or bank transfer, then upload your slip. We check it and confirm your booking automatically.",
     "howItWorksQuick": "Pick your dates and houses, pay by PromptPay or bank transfer, then place your booking and send the slip to the host in chat. The host confirms your booking once the payment has been checked.",
     "consentRequired": "Tick the consent box above to continue",
-    "unavailableTitle": "Temporarily Unavailable",
+    "unavailableTitle": "Temporarily unavailable",
     "unavailableDesc": "This homestay is not accepting new bookings at the moment. Please check back later.",
     "trustResponse": "Priority Response",
     "trustResponseDesc": "Average response time: 45 minutes",
@@ -1923,12 +1925,12 @@
     "decline": "Decline"
   },
   "reviews": {
-    "title": "Reviews & Ratings",
+    "title": "Reviews & ratings",
     "review": "review",
     "reviewPlural": "reviews",
     "noReviews": "No reviews yet",
     "noReviewsYet": "Be the first to share your experience!",
-    "writeReview": "Write a Review",
+    "writeReview": "Write a review",
     "submitReview": "Submit Review",
     "submitting": "Submitting...",
     "ratingLabel": "Overall Rating",
@@ -1944,13 +1946,13 @@
     "ratingOutOf5": "Rated {score} out of 5",
     "starLabel": "{count, plural, one {# star} other {# stars}}",
     "addPhoto": "Add photo",
-    "loadMore": "Load More Reviews",
+    "loadMore": "Load more reviews",
     "loadingMore": "Loading...",
     "loadError": "Couldn't load the reviews",
     "retry": "Try again",
     "showingCount": "Showing {count} of {total}",
     "viewAll": "View All Reviews",
-    "viewAllTitle": "All Reviews",
+    "viewAllTitle": "All reviews",
     "readMore": "Read more",
     "seeAllReviews": "See all {count} reviews",
     "topicLabel": "Review Title",
@@ -2416,8 +2418,8 @@
     "myBooking": "My booking",
     "close": "Close menu",
     "checkInOut": "Check-in / Check-out",
-    "changeBooking": "Change House / Date",
-    "resumeBooking": "Pay for Your Booking",
+    "changeBooking": "Change house / date",
+    "resumeBooking": "Pay for your booking",
     "languageAria": "Change language"
   },
   "guestAiAsk": {

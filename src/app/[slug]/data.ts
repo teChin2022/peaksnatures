@@ -13,6 +13,7 @@ import type { SupportedLocale } from "@/lib/translation/types";
 import type { Homestay, Room, BlockedDate, Host, Review, RoomSeasonalPrice, RoomSpecialPrice, RoomOption, RoomGuestPricing, PromoCode } from "@/types/database";
 import { SITE_NAME, buildAlternates } from "@/lib/seo";
 import { resolveIconKeys } from "@/lib/list-icons";
+import { provinceFromAddress } from "@/lib/provinces";
 import { BOOKING_HOST_FIELDS, isHostApproved } from "@/lib/public-host";
 
 /*
@@ -230,6 +231,8 @@ async function loadHomestayData(slug: string, locale: SupportedLocale) {
     bookingDisabled,
     mostBookedRoomId,
     hasConfirmedBookings,
+    // The hero's province, from the host's Thai address: on the English page the address is machine-translated.
+    province: provinceFromAddress(homestay.location ?? ""),
     // From the Thai labels the host's icon picks are keyed by — before translation rewrites them.
     amenityIcons: resolveIconKeys(homestay.amenities ?? [], homestay.amenity_icons, "amenity"),
     prohibitionIcons: resolveIconKeys(homestay.prohibitions ?? [], homestay.prohibition_icons, "rule"),

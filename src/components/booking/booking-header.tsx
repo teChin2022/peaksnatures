@@ -31,6 +31,8 @@ interface BookingHeaderProps {
   bookingDisabled?: boolean;
   /** Landing section links, inline in the header from xl. The menus hold the booking tools, as on /book. */
   navItems?: { href: string; label: string }[];
+  /** Landing only: tonight's price (homestayPrice), shown beside the scrolled Book button from md until xl. */
+  price?: { price: number; from: boolean } | null;
 }
 
 // Solid once the hero's top is scrolled past. Read from the page itself, so a
@@ -46,7 +48,7 @@ const subscribeScroll = (onChange: () => void) => {
 const pastHeroTop = () => window.scrollY > window.innerHeight * 0.15;
 const atTopOnServer = () => false;
 
-export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeEnabled = false, bookHref, bookingDisabled = false, navItems = [] }: BookingHeaderProps) {
+export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeEnabled = false, bookHref, bookingDisabled = false, navItems = [], price = null }: BookingHeaderProps) {
   const scrolled = useSyncExternalStore(subscribeScroll, pastHeroTop, atTopOnServer);
   // The landing's section links need xl: at lg they wrap to two lines and crowd the Book button.
   const inlineNav = navItems.length > 0;
@@ -61,6 +63,7 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
   const tc = useTranslations("common");
   const tl = useTranslations("landing");
   const tr = useTranslations("reviews");
+  const tp = useTranslations("home");
   // Forest on the solid header, white over the hero photo.
   const focusRing = scrolled
     ? "outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
@@ -140,6 +143,21 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
           </div>
         )}
         <div className="flex items-center gap-2">
+          {/* The phone bar's price, beside Book once scrolled (owner, re-critique 2026-12-16). Not from xl: there the
+              section links leave the row about 5px. Invisible over the hero, so it isn't read or reached there. */}
+          {price && bookHref && !bookingDisabled && (
+            <p
+              className={`hidden md:block xl:hidden mr-2 text-right leading-tight transition-[opacity,visibility] duration-300 ${
+                scrolled ? "visible opacity-100" : "invisible opacity-0"
+              }`}
+            >
+              <span className="block text-[13px] text-ink-2">{tp(price.from ? "card.from" : "card.price")}</span>
+              <span className="whitespace-nowrap">
+                <span className="font-serif text-xl text-ink lining-nums">฿{price.price.toLocaleString()}</span>
+                <span className="ml-1 text-sm text-ink-2">{tc("perNight")}</span>
+              </span>
+            </p>
+          )}
           {bookHref && !bookingDisabled && (
             <Link
               href={bookHref}

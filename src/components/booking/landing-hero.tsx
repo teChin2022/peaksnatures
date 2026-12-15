@@ -1,8 +1,9 @@
 import { Fragment } from "react";
 import Image from "next/image";
-import { Clock } from "lucide-react";
+import { Clock, MapPin } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 import { hasThai } from "@/lib/utils";
+import { getProvinceLabel } from "@/lib/provinces";
 
 interface LandingHeroProps {
   name: string;
@@ -12,6 +13,8 @@ interface LandingHeroProps {
   discoverHref: string;
   /** The host can't take bookings: says so up front. */
   bookingDisabled?: boolean;
+  /** The province's value key, read from the host's Thai address (provinceFromAddress); null when it names none. */
+  province?: string | null;
 }
 
 // The hero's lines rise in one after another; motion-safe: so "Reduce motion" shows them at once.
@@ -25,12 +28,14 @@ export async function LandingHero({
   heroImageUrl,
   discoverHref,
   bookingDisabled = false,
+  province = null,
 }: LandingHeroProps) {
   const t = await getTranslations("landing");
   const tb = await getTranslations("booking");
   // Italic for Latin only: Thai has no italic face, so the browser would slant it artificially. The cue is the page's
   // own copy, so the page's language decides; the tagline is the host's, Thai even on the English page untranslated.
-  const italic = (await getLocale()) === "en" ? "italic" : "";
+  const locale = await getLocale();
+  const italic = locale === "en" ? "italic" : "";
   const taglineItalic = tagline && !hasThai(tagline) ? "italic" : "";
 
   return (
@@ -69,6 +74,16 @@ export async function LandingHero({
         </h1>
         {tagline && (
           <p className={`mx-auto mt-4 max-w-[32ch] text-lg text-balance text-white/95 sm:text-xl md:text-2xl ${taglineItalic} ${RISE} motion-safe:delay-700`}>{tagline}</p>
+        )}
+
+        {/* Where it is, on the first screen (owner, re-critique 2026-12-16: it first appeared ~1,850px down). Solid
+            white: at 15-16px, white/90 fell under 4.5:1 over the brightest photo. */}
+        {province && (
+          // A centred block of its own: inline, it shared a line with the unavailable notice below.
+          <p className={`mx-auto mt-4 flex w-fit items-center gap-1.5 text-[15px] text-white md:text-base ${RISE} motion-safe:delay-800`}>
+            <MapPin aria-hidden className="h-4 w-4 shrink-0" />
+            {t("heroProvince", { province: getProvinceLabel(province, locale) })}
+          </p>
         )}
 
         {/* The only other thing the hero says, and only when it is true (settled: blocked hosts show the notice). */}

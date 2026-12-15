@@ -73,6 +73,22 @@ describe("getHomestayData: who is public", () => {
   });
 });
 
+// Re-critique 2026-12-16 (F10): on the English page the address is machine-translated; the hero's province comes
+// from the host's Thai address, read before translation (as the icon keys are).
+describe("getHomestayData: province", () => {
+  it("reads the province from the Thai address, not the translated one", async () => {
+    mockClient("approved", { homestays: { data: { ...homestay, location: "ต.เมืองก๋าย อ.แม่แตง จ.เชียงใหม่" } } });
+    const { localizeHomestay } = await import("@/lib/translation/translate-homestay");
+    vi.mocked(localizeHomestay).mockImplementationOnce(async (input) => ({
+      ...input,
+      homestay: { ...input.homestay, location: "Mueang Kai, Mae Taeng, Chiang Mai" },
+    }));
+    const data = await getHomestayData("retreat-province", "en");
+    expect(data?.homestay.location).toBe("Mueang Kai, Mae Taeng, Chiang Mai");
+    expect(data?.province).toBe("chiang_mai");
+  });
+});
+
 describe("getHomestayData: caching", () => {
   // Every page reads the locale cookie, so `revalidate` never applies; this cache is the only one.
   it("caches each slug and locale for 30s", async () => {
