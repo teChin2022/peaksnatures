@@ -157,8 +157,10 @@
   /* Host dashboard: a full-strength focus outline for controls with no ring of
      their own (Forest at /50 is about 2.4:1, under the 3:1 a focus indicator
      needs). In the base layer, so a component's focus-visible:outline-none +
-     ring utilities still win and nothing gets two indicators. */
-  [data-surface="dashboard"] :focus-visible {
+     ring utilities still win and nothing gets two indicators. The guest
+     checkout overlay needs the same (its promo, help and consent controls). */
+  [data-surface="dashboard"] :focus-visible,
+  [data-checkout="open"] :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }

@@ -232,6 +232,92 @@ test("booking page, availability house detail", async ({ page, context }, testIn
   }
 });
 
+/** Checkout step 1 (guest details): empty, the province list open, and the inline errors. Nothing is submitted. */
+test("booking page, guest details", async ({ page, context }, testInfo) => {
+  const slug = requireSlug();
+  session = await startSession(page, context);
+  for (const width of widthsFor(testInfo)) {
+    if (width) await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/${slug}/book`);
+    await chooseDates(page);
+    await addHouses(page, 1, { book: true });
+    const shell = page.locator('[data-checkout="open"]');
+    // How long the form stays faded after the checkout opens (motion entrance), as a lower bound.
+    const fadeMs = await page.evaluate(async () => {
+      const start = performance.now();
+      const step = () => document.querySelector("#bk-name")?.closest("section")?.parentElement;
+      while (performance.now() - start < 3000) {
+        const el = step();
+        if (el && getComputedStyle(el).opacity === "1") return Math.round(performance.now() - start);
+        await new Promise((r) => requestAnimationFrame(r));
+      }
+      return -1;
+    });
+    mkdirSync(OUT, { recursive: true });
+    writeFileSync(join(OUT, `details-${page.viewportSize()?.width}.fade.json`), JSON.stringify({ fadeMs }));
+    await page.screenshot({ path: join(OUT, `details-view-${page.viewportSize()?.width}.png`) });
+    await capture(page, testInfo, "details", slug);
+
+    // Field facts the screenshot can't show: computed type and border colours, and how the phone field takes a pasted number.
+    const facts = await page.evaluate(() => {
+      const css = (sel: string) => {
+        const el = document.querySelector(sel);
+        if (!el) return null;
+        const s = getComputedStyle(el);
+        return { fontSize: s.fontSize, fontWeight: s.fontWeight, color: s.color, border: s.borderTopColor, height: s.height };
+      };
+      return {
+        label: css('label[for="bk-name"]'),
+        asterisk: css('label[for="bk-name"] span'),
+        input: css("#bk-name"),
+        select: css("#bk-province"),
+        textarea: css("#bk-note"),
+        stepper: css('[data-checkout="open"] ol li:nth-child(3)'),
+        placeholder: getComputedStyle(document.querySelector("#bk-name")!, "::placeholder").color,
+      };
+    });
+    const phone = page.locator("#bk-phone");
+    const paste: Record<string, string> = {};
+    for (const text of ["081-234-5678", "+66812345678", "081 234 5678"]) {
+      await phone.fill("");
+      await phone.focus();
+      await page.keyboard.insertText(text);
+      paste[`insert ${text}`] = await phone.inputValue();
+      await phone.fill("");
+      await phone.pressSequentially(text);
+      paste[`type ${text}`] = await phone.inputValue();
+    }
+    await phone.fill("");
+    writeFileSync(join(OUT, `details-${page.viewportSize()?.width}.facts.json`), JSON.stringify({ facts, paste }, null, 2));
+
+    // Keyboard focus on the buttons that draw no ring of their own: the promo button (enabled by a code; nothing is sent) and วิธีจอง.
+    const promo = page.locator("#bk-promo");
+    if (await promo.count()) {
+      await promo.fill("TEST");
+      await promo.press("Tab");
+      await page.waitForTimeout(150);
+      await promo.locator("xpath=..").screenshot({ path: join(OUT, `details-focus-promo-${page.viewportSize()?.width}.png`) });
+      await promo.fill("");
+    }
+    await shell.getByRole("button", { name: T.common.back }).first().focus();
+    await page.keyboard.press("Tab");
+    await page.waitForTimeout(150);
+    await shell.locator("div.sticky").first().screenshot({ path: join(OUT, `details-focus-help-${page.viewportSize()?.width}.png`) });
+
+    await page.locator("#bk-province").click();
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(OUT, `details-province-${page.viewportSize()?.width}.png`) });
+    await page.keyboard.press("Escape");
+
+    // Consent, then continue with the fields empty: client-side validation only, no request.
+    await shell.getByRole("checkbox").check();
+    await page.getByRole("button", { name: T.booking.continuePayment }).click();
+    await expect(page.locator("#bk-name-error")).toBeVisible();
+    await page.waitForTimeout(300);
+    await capture(page, testInfo, "details-errors", slug);
+  }
+});
+
 test("booking page, payment step", async ({ page, context }, testInfo) => {
   const slug = requireSlug();
   // Holds and the draft are stubbed by startSession; nothing reaches the database.

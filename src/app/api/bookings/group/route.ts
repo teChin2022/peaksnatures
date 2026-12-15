@@ -27,11 +27,12 @@ import { computeCommissionAmount, computePromoDiscount, evaluatePromoCode } from
 
 const groupSchema = z.object({
   homestay_id: z.string().uuid(),
-  guest_name: z.string().min(1, "Name is required"),
+  // Same caps as the draft route and the booking form's maxLength.
+  guest_name: z.string().min(1, "Name is required").max(200),
   guest_email: z.string().email("Valid email required"),
   guest_phone: z.string().min(1, "Phone is required"),
   guest_province: z.string().optional(),
-  notes: z.string().optional(),
+  notes: z.string().max(2000).optional(),
   locale: z.string().optional(),
   payment_type: z.enum(["full", "deposit"]).optional().default("full"),
   promo_code_id: z.string().uuid().optional(),

@@ -265,12 +265,26 @@ describe("POST /api/bookings/group", () => {
       ["an empty slip hash", { slip_hash: "" }],
       ["no slip hash on a normal booking", { slip_hash: undefined }],
       ["no rooms", { items: [] }],
+      ["a name over 200 characters", { guest_name: "ก".repeat(201) }],
+      ["a note over 2,000 characters", { notes: "x".repeat(2001) }],
     ])("refuses %s", async (_label, over) => {
       const supabase = mockClient("normal");
       const { status, body: result } = await readJson(await post(body(over)));
       expect(status).toBe(400);
       expect(result).toMatchObject({ error: "Invalid booking data" });
       expect(supabase.rpc).not.toHaveBeenCalled();
+      expect(h.claimVerifiedSlip).not.toHaveBeenCalled();
+    });
+
+    // The form caps the fields at the same lengths (booking-section.tsx), as the draft route does.
+    it("takes a name and a note right at the limits the form allows", async () => {
+      const supabase = mockClient("normal");
+      const { status } = await readJson(await post(body({ guest_name: "ก".repeat(200), notes: "x".repeat(2000) })));
+      expect(status).toBe(201);
+      expect(supabase.rpc).toHaveBeenCalledWith(
+        "create_booking_group_atomic",
+        expect.objectContaining({ p_guest_name: "ก".repeat(200), p_notes: "x".repeat(2000) }),
+      );
     });
 
     it("refuses a host who is soft-blocked", async () => {

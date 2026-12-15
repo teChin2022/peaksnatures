@@ -367,6 +367,38 @@ describe("the guest details step", () => {
     expect(buttonByText("confirmProceed")).toBeUndefined();
     expect(holdsRequested()).toHaveLength(0);
   });
+
+  // The form shows phone before email, so the first error the guest is taken to is the phone's.
+  it("takes the guest to the phone when both the phone and the email are wrong", async () => {
+    await renderForm("normal");
+    await toDetails();
+    await fillDetails({ phone: "081", email: "not-an-email" });
+    await click(buttonByText("continuePayment"));
+
+    expect(text()).toContain("errorInvalidPhone");
+    expect(document.activeElement?.id).toBe("bk-phone");
+  });
+
+  // A +66 number arrives here as 66 + the first eight digits: refuse it with the 0 format, don't save it.
+  it("asks for the 0 format when the number does not start with 0", async () => {
+    await renderForm("normal");
+    await toDetails();
+    await fillDetails({ phone: "6681234567" });
+    await click(buttonByText("continuePayment"));
+
+    expect(text()).toContain("errorPhoneStartZero");
+    expect(document.activeElement?.id).toBe("bk-phone");
+    expect(buttonByText("confirmProceed")).toBeUndefined();
+    expect(holdsRequested()).toHaveLength(0);
+  });
+
+  it("caps the name and the note at the lengths the booking routes accept", async () => {
+    await renderForm("normal");
+    await toDetails();
+
+    expect(document.body.querySelector<HTMLInputElement>("#bk-name")!.maxLength).toBe(200);
+    expect(document.body.querySelector<HTMLTextAreaElement>("#bk-note")!.maxLength).toBe(2000);
+  });
 });
 
 // ── The payment step, per host mode ─────────────────────────────────────────

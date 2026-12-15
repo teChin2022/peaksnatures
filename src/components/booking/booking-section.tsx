@@ -124,9 +124,12 @@ const CO_H2 = "font-serif text-2xl leading-snug text-ink md:text-[28px]";
 const CO_H3 = "text-[17px] font-medium text-ink";
 const CO_LEAD = "mt-1.5 text-[15px] leading-relaxed text-ink-2";
 const CO_LABEL = "text-[13px] font-medium text-ink-2";
-const CO_INPUT =
-  "!h-12 rounded-xl !border !border-line-strong !bg-white px-4 text-base text-ink !shadow-none transition-colors hover:!border-ink-2 focus-visible:!ring-2 focus-visible:!ring-pine focus-visible:!ring-offset-2 md:text-[15px]";
-const CO_INPUT_ERR = "!border-red-500 hover:!border-red-500";
+// Inputs, the province trigger and the note share one field style; placeholders take Ink 3, not the app-wide earth muted.
+const CO_FIELD =
+  "rounded-xl !border !border-line-strong !bg-white px-4 text-base text-ink !shadow-none transition-colors placeholder:text-ink-3 data-[placeholder]:text-ink-3 hover:!border-ink-2 focus-visible:!ring-2 focus-visible:!ring-pine focus-visible:!ring-offset-2 md:text-[15px]";
+const CO_INPUT = `!h-12 ${CO_FIELD}`;
+const CO_INPUT_ERR = "!border-destructive hover:!border-destructive";
+const CO_ERROR = "text-[13px] font-medium text-destructive";
 const CO_PRIMARY =
   "flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-pine px-8 text-[15px] font-medium text-white transition-colors hover:bg-pine-hover disabled:cursor-not-allowed disabled:opacity-50";
 const CO_MONEY_LG = "font-serif text-2xl text-ink lining-nums tabular-nums";
@@ -704,7 +707,6 @@ export function BookingSection({
     // Always start at the form: a review left open by an earlier, abandoned try must not come back.
     setShowConfirmModal(false);
     setStep("details");
-    setTimeout(() => nameInputRef.current?.focus(), 100);
   };
 
   // The house dialog's "จองเลย", the phone bar and the desktop dock start checkout with this
@@ -726,14 +728,17 @@ export function BookingSection({
     if (!guestEmail.trim()) e.email = t("fieldRequired");
     else if (!isValidEmail(guestEmail)) e.email = t("errorInvalidEmail");
     if (!guestPhone.trim()) e.phone = t("fieldRequired");
+    // +66 numbers lose the "+" and their last digit to the 10-digit cap: ask for the 0 format rather than store them.
+    else if (!guestPhone.startsWith("0")) e.phone = t("errorPhoneStartZero");
     else if (!isValidPhone(guestPhone)) e.phone = t("errorInvalidPhone");
     return e;
   }, [guestName, guestEmail, guestPhone, t]);
 
   const focusFirstError = useCallback((e: { name?: string; email?: string; phone?: string }) => {
+    // In the order the form shows them: name, phone, email.
     if (e.name) nameInputRef.current?.focus();
-    else if (e.email) emailInputRef.current?.focus();
     else if (e.phone) phoneInputRef.current?.focus();
+    else if (e.email) emailInputRef.current?.focus();
   }, []);
 
   const handleProceedToPayment = async () => {
@@ -1546,7 +1551,7 @@ export function BookingSection({
               <AnimatePresence mode="wait">
                 {/* ═══ Step 1: Dates ═══ */}
                 {step === "dates" && (
-                  <motion.div key="step-dates" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -20 }}>
+                  <motion.div key="step-dates" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, transition: { duration: 0 } }}>
                     <AnimatePresence mode="wait">
                       {!showOptions ? (
                         <motion.div key="dates-form" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} aria-live="polite">
@@ -1624,21 +1629,22 @@ export function BookingSection({
                       <p className={CO_LEAD}>{t("detailsLead")}</p>
                       <div className="mt-6 grid gap-x-4 gap-y-5 md:grid-cols-2">
                         <div className="space-y-1.5 md:col-span-2">
-                          <label htmlFor="bk-name" className={CO_LABEL}>{t("fullName")} <span className="text-red-500">*</span></label>
-                          <Input ref={nameInputRef} autoComplete="name" value={guestName} id="bk-name" aria-required="true" aria-invalid={!!errors.name} aria-describedby={errors.name ? "bk-name-error" : undefined} onChange={(e) => { setGuestName(e.target.value); if (errors.name) setErrors((p) => ({ ...p, name: undefined })); }} placeholder={t("fullNamePlaceholder")} className={`${CO_INPUT} ${errors.name ? CO_INPUT_ERR : ""}`} />
-                          {errors.name && <p id="bk-name-error" role="alert" className="text-[13px] font-medium text-red-700">{errors.name}</p>}
+                          <label htmlFor="bk-name" className={CO_LABEL}>{t("fullName")} <span className="text-destructive">*</span></label>
+                          <Input ref={nameInputRef} autoComplete="name" maxLength={200} value={guestName} id="bk-name" aria-required="true" aria-invalid={!!errors.name} aria-describedby={errors.name ? "bk-name-error" : undefined} onChange={(e) => { setGuestName(e.target.value); if (errors.name) setErrors((p) => ({ ...p, name: undefined })); }} placeholder={t("fullNamePlaceholder")} className={`${CO_INPUT} ${errors.name ? CO_INPUT_ERR : ""}`} />
+                          {errors.name && <p id="bk-name-error" role="alert" className={CO_ERROR}>{errors.name}</p>}
                         </div>
 
                         <div className="space-y-1.5">
-                          <label htmlFor="bk-phone" className={CO_LABEL}>{t("phone")} <span className="text-red-500">*</span></label>
-                          <Input ref={phoneInputRef} type="tel" autoComplete="tel" inputMode="numeric" maxLength={10} value={guestPhone} id="bk-phone" aria-required="true" aria-invalid={!!errors.phone} aria-describedby={errors.phone ? "bk-phone-error" : undefined} onChange={(e) => { setGuestPhone(sanitizePhoneInput(e.target.value)); if (errors.phone) setErrors((p) => ({ ...p, phone: undefined })); }} placeholder={t("phonePlaceholder")} className={`${CO_INPUT} ${errors.phone ? CO_INPUT_ERR : ""}`} />
-                          {errors.phone && <p id="bk-phone-error" role="alert" className="text-[13px] font-medium text-red-700">{errors.phone}</p>}
+                          <label htmlFor="bk-phone" className={CO_LABEL}>{t("phone")} <span className="text-destructive">*</span></label>
+                          {/* No maxLength: it cut a pasted "081-234-5678" before the dashes were stripped; sanitizePhoneInput caps at 10 digits. */}
+                          <Input ref={phoneInputRef} type="tel" autoComplete="tel" inputMode="numeric" value={guestPhone} id="bk-phone" aria-required="true" aria-invalid={!!errors.phone} aria-describedby={errors.phone ? "bk-phone-error" : undefined} onChange={(e) => { setGuestPhone(sanitizePhoneInput(e.target.value)); if (errors.phone) setErrors((p) => ({ ...p, phone: undefined })); }} placeholder={t("phonePlaceholder")} className={`${CO_INPUT} ${errors.phone ? CO_INPUT_ERR : ""}`} />
+                          {errors.phone && <p id="bk-phone-error" role="alert" className={CO_ERROR}>{errors.phone}</p>}
                         </div>
 
                         <div className="space-y-1.5">
-                          <label htmlFor="bk-email" className={CO_LABEL}>{t("email")} <span className="text-red-500">*</span></label>
+                          <label htmlFor="bk-email" className={CO_LABEL}>{t("email")} <span className="text-destructive">*</span></label>
                           <Input ref={emailInputRef} type="email" autoComplete="email" value={guestEmail} id="bk-email" aria-required="true" aria-invalid={!!errors.email} aria-describedby={errors.email ? "bk-email-error" : undefined} onChange={(e) => { setGuestEmail(e.target.value); if (errors.email) setErrors((p) => ({ ...p, email: undefined })); }} placeholder={t("emailPlaceholder")} className={`${CO_INPUT} ${errors.email ? CO_INPUT_ERR : ""}`} />
-                          {errors.email && <p id="bk-email-error" role="alert" className="text-[13px] font-medium text-red-700">{errors.email}</p>}
+                          {errors.email && <p id="bk-email-error" role="alert" className={CO_ERROR}>{errors.email}</p>}
                         </div>
 
                         <div className="space-y-1.5 md:col-span-2">
@@ -1649,7 +1655,7 @@ export function BookingSection({
                             </SelectTrigger>
                             <SelectContent className="max-h-60 z-70">
                               {sortProvincesForLocale(locale).map((p) => (
-                                <SelectItem key={p.value} value={p.value}>
+                                <SelectItem key={p.value} value={p.value} className="focus:bg-mist-2 focus:text-ink pointer-coarse:min-h-11">
                                   {locale === "th" ? p.labelTh : p.labelEn}
                                 </SelectItem>
                               ))}
@@ -1659,7 +1665,7 @@ export function BookingSection({
 
                         <div className="space-y-1.5 md:col-span-2">
                           <label htmlFor="bk-note" className={CO_LABEL}>{t("notes")}</label>
-                          <Textarea id="bk-note" value={guestNote} onChange={(e) => setGuestNote(e.target.value)} placeholder={t("notesPlaceholder")} className="min-h-24 rounded-xl !border !border-line-strong !bg-white px-4 py-3 text-base text-ink !shadow-none transition-colors hover:!border-ink-2 focus-visible:!ring-2 focus-visible:!ring-pine focus-visible:!ring-offset-2 md:text-[15px]" rows={3} />
+                          <Textarea id="bk-note" maxLength={2000} value={guestNote} onChange={(e) => setGuestNote(e.target.value)} placeholder={t("notesPlaceholder")} className={`${CO_FIELD} min-h-24 py-3`} rows={3} />
                         </div>
 
                         {homestay.promo_codes_enabled && (
