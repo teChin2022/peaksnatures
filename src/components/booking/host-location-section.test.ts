@@ -134,6 +134,25 @@ describe("HostLocationSection trust signals", () => {
     expect(container.textContent).not.toContain("unverifiedHost");
   });
 
+  // Re-critique 2026-12-16 (F21, F22): filled Pine is the booking action only (§9), yet the avatar fallback and the
+  // last-booking dot were filled Pine.
+  it("shows a host without a photo as ink initials on Mist 2, as the review cards do", () => {
+    render({ hostAvatarUrl: null });
+    const initials = [...container.querySelectorAll("div")].find((d) => d.textContent === "SJ" && d.children.length === 0)!;
+    const circle = initials.parentElement!;
+    expect(circle.className).toMatch(/\bbg-mist-2\b/);
+    expect(circle.className).not.toMatch(/\bbg-pine\b/);
+    expect(initials.className).toMatch(/\btext-ink\b/);
+  });
+
+  it("marks the last booking with a quiet ink dot, not Pine", () => {
+    render({ lastBookingDate: "2026-11-01T00:00:00Z" });
+    const line = [...container.querySelectorAll("p")].find((p) => p.textContent?.includes("lastBooking"))!;
+    const dot = line.querySelector("span[aria-hidden]")!;
+    expect(dot.className).toMatch(/\bbg-ink-2\b/);
+    expect(dot.className).not.toMatch(/\bbg-pine\b/);
+  });
+
   it("shows a last booking from the past 30 days", () => {
     render({ lastBookingDate: "2026-10-26T03:00:00Z" });
     expect(container.textContent).toContain("lastBooking");

@@ -92,11 +92,12 @@ export function HostLocationSection({
               Phones center it like a contact card under the section's left-aligned heading; from md the avatar sits beside the name. */}
           <div className="rounded-[20px] bg-white px-6 py-7 text-center md:text-left">
             <div className="flex flex-col items-center gap-4 md:flex-row md:gap-5">
-              <div className="h-[88px] w-[88px] shrink-0 overflow-hidden rounded-full bg-pine">
+              {/* Initials on Mist 2 like the review cards: filled Pine is the booking action only (re-critique 2026-12-16). */}
+              <div className="h-[88px] w-[88px] shrink-0 overflow-hidden rounded-full bg-mist-2">
                 {hostAvatarUrl ? (
                   <Image src={hostAvatarUrl} alt={hostName} width={88} height={88} className="h-full w-full object-cover" />
                 ) : (
-                  <div className="flex h-full w-full items-center justify-center font-serif text-3xl text-white">
+                  <div className="flex h-full w-full items-center justify-center font-serif text-3xl text-ink">
                     {getInitials(hostName)}
                   </div>
                 )}
@@ -175,7 +176,7 @@ export function HostLocationSection({
             </div>
             {recentBookingDate && (
               <p className="mt-4 inline-flex items-center gap-2 text-sm text-ink-2">
-                <span aria-hidden className="inline-flex h-2 w-2 rounded-full bg-pine" />
+                <span aria-hidden className="inline-flex h-2 w-2 rounded-full bg-ink-2" />
                 {t("lastBooking")} {fmtDateStr(recentBookingDate, "d MMM yyyy", locale)}
               </p>
             )}

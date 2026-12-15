@@ -325,6 +325,8 @@ From earlier sessions with the owner:
 - **Pine on `/[slug]` (2026-12-15, after the critique):** filled Pine is the
   booking action only. The host's phone is an outline pill like the chat;
   review cards show an ink score with a Star star and initials on Mist 2;
+  so does the host's photo fallback, and the last-booking dot is Ink 2
+  (re-critique 2026-12-16);
   impression chips are plain text. Unmatched house rules get the ban icon
   (owner: every unmatched rule; a host can pick another).
 - **Type on `/[slug]` (2026-12-15, after the critique):** the About
