@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { resolveSlugRedirect } from "@/lib/slug-redirect";
 import { richTextToPlainText } from "@/lib/sanitize";
 import { bookingPath } from "@/lib/booking-path";
+import { isMapEmbedUrl } from "@/lib/map-links";
 import { allowsNormal, guestBookingModeOf } from "@/lib/quick-booking";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { cardPrice, homestayPrice } from "@/lib/room-rates";
@@ -220,7 +221,7 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           description={homestay.description}
           maxGuests={homestayCapacity(activeRooms)}
           location={homestay.location}
-          hasMap={Boolean(homestay.map_embed_url)}
+          hasMap={isMapEmbedUrl(homestay.map_embed_url)}
         />
         <ListSection kind="amenity" labels={homestay.amenities} icons={amenityIcons} />
 

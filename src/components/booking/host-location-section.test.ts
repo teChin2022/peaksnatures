@@ -45,6 +45,23 @@ const render = (props: Partial<ComponentProps<typeof HostLocationSection>>) =>
     ),
   );
 
+// Re-critique 2026-12-16 (F2): a share link (maps.app.goo.gl) became an iframe Google and the CSP refuse: a blank box.
+describe("HostLocationSection map", () => {
+  const embed = "https://www.google.com/maps/embed?pb=!1m18!2d98.88!3d19.12";
+
+  it("embeds a Google Maps embed link, with the address and directions under it", () => {
+    render({ mapEmbedUrl: embed });
+    expect(container.querySelector("iframe")?.getAttribute("src")).toBe(embed);
+    expect(container.querySelector("#location")?.textContent).toContain("Chiang Mai");
+  });
+
+  it("shows no map card for a link that isn't a Maps embed, as for a host without a map", () => {
+    render({ mapEmbedUrl: "https://maps.app.goo.gl/AbCdEf123" });
+    expect(container.querySelector("iframe")).toBeNull();
+    expect(container.querySelector("#location")).toBeNull();
+  });
+});
+
 describe("HostLocationSection trust signals", () => {
   // The footer below wrote 062-206-6259 while this card wrote 0622066259 (critique 2026-12-13).
   it("shows the phone as the footer does, 062-206-6259, and calls the number as stored", () => {

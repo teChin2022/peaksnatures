@@ -35,6 +35,25 @@ afterEach(() => {
   container.remove();
 });
 
+// Re-critique 2026-12-16 (F2): the guest page now shows no map for a link that isn't a Maps embed; the host is told why.
+describe("HomestayPage: the map link", () => {
+  const field = () => container.querySelector<HTMLInputElement>("#homestay-mapEmbedUrl")!;
+  const embed = "https://www.google.com/maps/embed?pb=!1m18!1m12!2d98.88!3d19.12";
+
+  it("warns that a share link won't show a map, and previews no blank frame", async () => {
+    await render({ homestays: { data: { id: "hs-1", slug: "baan", name: "Baan", map_embed_url: "https://maps.app.goo.gl/AbCdEf123" } } });
+    expect(field().value).toBe("https://maps.app.goo.gl/AbCdEf123");
+    expect(container.textContent).toContain("mapEmbedUrlNotEmbed");
+    expect(container.querySelector("iframe")).toBeNull();
+  });
+
+  it("previews an embed link without a warning", async () => {
+    await render({ homestays: { data: { id: "hs-1", slug: "baan", name: "Baan", map_embed_url: embed } } });
+    expect(container.textContent).not.toContain("mapEmbedUrlNotEmbed");
+    expect(container.querySelector("iframe")?.getAttribute("src")).toBe(embed);
+  });
+});
+
 // A failed load used to open an empty "create homestay" form: saving it would make a second homestay.
 describe("HomestayPage: when loading fails", () => {
   it("says the page did not load instead of offering to create a homestay", async () => {

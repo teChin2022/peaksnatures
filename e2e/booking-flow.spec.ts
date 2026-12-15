@@ -334,6 +334,8 @@ test.describe("landing booking facts", () => {
     await page.goto(`/${slug}`);
     const policies = page.locator("#policies");
     test.skip((await policies.count()) === 0, "The E2E host wrote no policies.");
+    // The streamed page is revealed a moment after load: measured before that, every box sat at left 0.
+    await expect(policies).toBeVisible();
     const boxes = await policies.evaluate((pol) => {
       const box = (el: Element) => el.getBoundingClientRect();
       const faq = document.querySelector("#faq > div");
@@ -539,6 +541,60 @@ test.describe("a house's own photos on the landing", () => {
   });
 });
 
+// Re-critique 2026-12-16 (F7): on a phone, Back with a photo viewer or the reviews open left the homestay page.
+test.describe("Back with a viewer or dialog open", () => {
+  test("closes a house's photo viewer and keeps the guest on the page; once closed, Back leaves", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}`);
+    const opener = page.locator("#rooms article button", { hasText: T.gallery.showAll });
+    test.skip((await opener.count()) === 0, "The E2E homestay needs a house with more than one photo.");
+    await opener.first().scrollIntoViewIfNeeded();
+    await opener.first().click();
+    const viewer = page.getByRole("dialog");
+    await expect(viewer).toBeVisible();
+
+    await page.goBack();
+    await expect(viewer).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe(`/${slug}`);
+    await expect(opener.first()).toBeInViewport();
+
+    // Closed with Escape, the viewer takes its history entry with it: the next Back leaves as usual.
+    await opener.first().click();
+    await expect(viewer).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(viewer).toHaveCount(0);
+    await page.goBack();
+    await expect(page).not.toHaveURL(new RegExp(`/${slug}$`));
+  });
+
+  test("closes a review's photo before the review it was opened from, then the review", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}`);
+    const card = page
+      .locator("#reviews div.rounded-\\[20px\\].bg-white")
+      .filter({ has: page.getByRole("button", { name: T.reviews.readMore, exact: true }) })
+      .filter({ has: page.locator("button img") });
+    // "Read more" appears once the page measures the clamped comment (after hydration): wait before deciding to skip.
+    await card.first().waitFor({ timeout: 8000 }).catch(() => {});
+    test.skip((await card.count()) === 0, "The E2E homestay needs a review with photos and a read more.");
+    await card.first().scrollIntoViewIfNeeded();
+    await card.first().getByRole("button", { name: T.reviews.readMore, exact: true }).click();
+    // By element, not role: the photo's dialog hides the review's from the accessibility tree (aria-hidden).
+    const dialogs = page.locator('[role="dialog"]');
+    await expect(dialogs).toHaveCount(1);
+    await dialogs.first().locator("button img").first().click();
+    await expect(dialogs).toHaveCount(2);
+
+    await page.goBack();
+    await expect(dialogs).toHaveCount(1);
+    await page.goBack();
+    await expect(dialogs).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe(`/${slug}`);
+  });
+});
+
 test.describe("Thai typography", () => {
   test("letter-spaces no Thai text, only Latin marked lang=en", async ({ page, context }) => {
     const slug = requireSlug();
@@ -669,6 +725,18 @@ test.describe("the booking page header", () => {
 });
 
 test.describe("on a phone", () => {
+  // Harden 2026-12-16: a screen-reader score in the reviews' swipe row (absolute, with no positioned ancestor in the
+  // row) widened the page to 1,787px; Chrome zoomed out to fit and the 100svh hero covered the houses.
+  test("the homestay page fits the screen: nothing widens it sideways", async ({ page, context }, testInfo) => {
+    test.skip(testInfo.project.name !== "phone", "phone layout only");
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}`);
+    await expect(page.locator("footer")).toBeVisible(); // revealed, not still in the streamed hidden copy
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    expect(await page.evaluate(() => window.innerWidth)).toBe(375);
+  });
+
   test("neither the payment step nor the confirmation overflows the screen sideways", async ({ page, context }, testInfo) => {
     test.skip(testInfo.project.name !== "phone", "phone layout only");
     const slug = requireSlug();

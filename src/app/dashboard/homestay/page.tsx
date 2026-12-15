@@ -47,6 +47,7 @@ import { AMENITY_PRESETS, RULE_PRESETS, autoIconKey, type ListKind } from "@/lib
 import { LIST_ICONS, ListIcon } from "@/components/booking/list-icon";
 import { GuestBookingModeField } from "@/components/dashboard/guest-booking-mode-field";
 import { guestBookingModeOf } from "@/lib/quick-booking";
+import { isMapEmbedUrl } from "@/lib/map-links";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import { ErrorView } from "@/components/error-view";
 import type { GuestBookingMode } from "@/types/database";
@@ -163,6 +164,7 @@ export default function HomestayPage() {
   const [tagline, setTagline] = useState("");
   const [location, setLocation] = useState("");
   const [mapEmbedUrl, setMapEmbedUrl] = useState("");
+  const mapNotEmbed = mapEmbedUrl.trim() !== "" && !isMapEmbedUrl(mapEmbedUrl);
   const [amenities, setAmenities] = useState<string[]>([]);
   const [customAmenity, setCustomAmenity] = useState("");
   const [prohibitions, setProhibitions] = useState<string[]>([]);
@@ -826,13 +828,20 @@ export default function HomestayPage() {
                 value={mapEmbedUrl}
                 onChange={(e) => setMapEmbedUrl(e.target.value)}
                 placeholder={t("mapEmbedUrlPlaceholder")}
+                aria-describedby={mapNotEmbed ? "homestay-mapEmbedUrl-warning" : undefined}
               />
               <p className="text-xs text-earth-600">
                 {t("mapEmbedUrlHint")}
               </p>
+              {/* The homestay page shows only an embed link; a share link would be no map at all (re-critique 2026-12-16). */}
+              {mapNotEmbed && (
+                <p id="homestay-mapEmbedUrl-warning" className="text-xs text-amber-800">
+                  {t("mapEmbedUrlNotEmbed")}
+                </p>
+              )}
             </div>
 
-            {mapEmbedUrl && (
+            {isMapEmbedUrl(mapEmbedUrl) && (
               <div className="overflow-hidden rounded-lg border">
                 <iframe
                   src={mapEmbedUrl}

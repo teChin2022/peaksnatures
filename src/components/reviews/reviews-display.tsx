@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { StarRating } from "@/components/reviews/star-rating";
+import { useBackToClose } from "@/hooks/use-back-to-close";
 import { SectionHeading } from "@/components/booking/section-mark";
 import { CountUp } from "@/components/booking/reveal";
 import { ProvinceLabel } from "@/components/reviews/province-label";
@@ -179,6 +180,7 @@ function PhotoLightbox({
  * pill and initials disc on every card put twelve Pine shapes on a desktop screen (critique 2026-12-15).
  */
 function ReviewHeader({ review, locale }: { review: ReviewWithProvince; locale: string }) {
+  const t = useTranslations("reviews");
   return (
     <div className="flex items-start gap-3">
       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-mist-2 font-serif text-sm text-ink">
@@ -195,9 +197,11 @@ function ReviewHeader({ review, locale }: { review: ReviewWithProvince; locale: 
           </span>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      {/* relative: holds the sr-only score inside the card; in the phone swipe row it widened the page to 1,787px. */}
+      <div className="relative flex shrink-0 items-center gap-1">
         <Star className="h-3.5 w-3.5 fill-star text-star" aria-hidden="true" />
-        <span className="text-sm font-semibold text-ink">{review.rating}</span>
+        <span aria-hidden="true" className="text-sm font-semibold text-ink">{review.rating}</span>
+        <span className="sr-only">{t("ratingOutOf5", { score: review.rating })}</span>
       </div>
     </div>
   );
@@ -381,6 +385,11 @@ export function ReviewsDisplay({
   const modalOffsetRef = useRef(0);
   const [lightbox, setLightbox] = useState<{ photos: string[]; index: number; name: string } | null>(null);
 
+  // Phone Back closes the top layer (a photo over a review first), not the page (re-critique 2026-12-16).
+  useBackToClose(modalOpen, () => setModalOpen(false));
+  useBackToClose(selectedReview !== null, () => setSelectedReview(null));
+  useBackToClose(lightbox !== null, () => setLightbox(null));
+
   const openLightbox = useCallback((photos: string[], index: number, name: string) => {
     setLightbox({ photos, index, name });
   }, []);
@@ -429,9 +438,11 @@ export function ReviewsDisplay({
           <SectionHeading>{t("title")}</SectionHeading>
           {totalCount > 0 ? (
             <div className="mt-6 flex items-end gap-4">
-              <span className={`font-serif leading-[0.9] text-ink lining-nums ${few ? "text-5xl" : "text-7xl md:text-[84px]"}`}>
+              {/* Screen readers hear the score with its scale, not the counting digits (re-critique 2026-12-16). */}
+              <span aria-hidden="true" className={`font-serif leading-[0.9] text-ink lining-nums ${few ? "text-5xl" : "text-7xl md:text-[84px]"}`}>
                 <CountUp value={averageRating} />
               </span>
+              <span className="sr-only">{t("averageOutOf5", { score: averageRating })}</span>
               <div>
                 {/* The stars appear one by one as the score counts up (RevealScope). */}
                 <div data-reveal-kind="pop">

@@ -11,7 +11,7 @@ import { fmtDateStr } from "@/lib/format-date";
 import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
 import { CountUp } from "@/components/booking/reveal";
 import { formatThaiPhone } from "@/lib/format-phone";
-import { directionsUrl } from "@/lib/map-links";
+import { directionsUrl, isMapEmbedUrl } from "@/lib/map-links";
 
 interface HostLocationSectionProps {
   hostName: string;
@@ -58,7 +58,7 @@ export function HostLocationSection({
   totalBookings,
   lastBookingDate,
   location,
-  mapEmbedUrl,
+  mapEmbedUrl: savedMapUrl,
 }: HostLocationSectionProps) {
   const t = useTranslations("hostCard");
   const ta = useTranslations("about");
@@ -69,6 +69,8 @@ export function HostLocationSection({
   // LINE stands in only without a usable Facebook page (owner, critique 2026-12-15), and only to a LINE address.
   const lineHref = !chat && lineId?.trim() ? lineUrl(lineId) : null;
   const line = lineHref && /^https?:\/\/(line\.me|lin\.ee)\//i.test(lineHref) ? lineHref : null;
+  // Only a Maps embed link can show: a share link was a blank box (re-critique 2026-12-16). page.tsx asks the same for About's map link.
+  const mapEmbedUrl = isMapEmbedUrl(savedMapUrl) ? savedMapUrl : null;
   const directions = mapEmbedUrl ? directionsUrl(mapEmbedUrl, location) : null;
   const now = Date.now();
   const diffMs = now - new Date(hostCreatedAt).getTime();

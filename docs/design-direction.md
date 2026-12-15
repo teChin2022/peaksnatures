@@ -343,6 +343,13 @@ From earlier sessions with the owner:
   policies, stacked in the FAQ's centred 820px reading column at every width.
   Side by side from lg (Mist Ridge, 2026-11-13), the clamped check-in sat
   beside the policies shown in full and left an ~860px hole (owner).
+- **Harden round (2026-12-16, re-critique F7/F2/F14/F15):** on `/[slug]`,
+  phone Back closes the open photo viewer or reviews dialog, the top one
+  first, before it leaves the page (`useBackToClose`). The map shows only a
+  Google Maps embed link; any other saved link shows no map card, and the
+  dashboard warns the host. Review stars never round up (4.5–4.9 show 4½).
+  Each score is read with its scale ("4.1 จาก 5"); the sr-only text sits in a
+  positioned wrapper, or the phone swipe row widens the page (owner).
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".
