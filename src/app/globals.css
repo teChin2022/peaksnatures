@@ -281,7 +281,10 @@
    marks below-the-fold elements data-reveal="pending", then "in" once they scroll into view;
    without JS, on screen at load, or under reduced motion they never leave their final state.
    unveil: photos lift into view from the bottom, like mist clearing, while the image settles.
-   pop: the rating stars appear one by one. settle: the closing band's photo eases to rest. */
+   pop: the rating stars appear one by one. settle: the closing band's photo eases to rest.
+   rise: a section heading slides up from behind its mask. rule: the "0N" mark's line draws in. Both are set on the
+   still wrapper and move its child: a target that moves out of view itself is never seen as in view.
+   (rise and rule were motion's `initial` state until 2026-12-15, which hid every heading until hydration.) */
 @keyframes hero-rise {
   from { transform: translateY(105%); }
   to { transform: none; }
@@ -322,6 +325,20 @@
 [data-reveal-kind="settle"] img {
   transition: transform 2.4s cubic-bezier(0.16, 1, 0.3, 1);
 }
+
+[data-reveal-kind="rise"] > h2 {
+  transition: transform 0.7s cubic-bezier(0.33, 1, 0.68, 1);
+}
+[data-reveal-kind="rise"][data-reveal="pending"] > h2 {
+  transform: translateY(100%);
+}
+
+[data-reveal-kind="rule"] > span {
+  transition: transform 0.8s cubic-bezier(0.33, 1, 0.68, 1);
+}
+[data-reveal-kind="rule"][data-reveal="pending"] > span {
+  transform: scaleX(0);
+}
 [data-reveal-kind="settle"][data-reveal="pending"] img {
   transform: scale(1.08);
 }
@@ -332,7 +349,9 @@
   }
   [data-reveal-kind],
   [data-reveal-kind] img,
-  [data-reveal-kind] svg {
+  [data-reveal-kind] svg,
+  [data-reveal-kind="rise"] > h2,
+  [data-reveal-kind="rule"] > span {
     clip-path: none !important;
     transform: none !important;
     opacity: 1 !important;

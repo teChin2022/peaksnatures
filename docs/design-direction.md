@@ -231,6 +231,10 @@ From earlier sessions with the owner:
     link's arrow nudges on hover. All once, never looping, nothing on text
     blocks or buttons; off under reduced motion (`RevealScope`, `CountUp`
     in `src/components/booking/reveal.tsx`, CSS in `globals.css`).
+  - Section headings are in place in the server HTML (owner, 2026-12-15,
+    after the critique): only those below the fold wait under their mask,
+    once the page has hydrated. They had sat hidden from the moment the
+    page showed until hydration. The slide-up and the mark's line stay.
   - The verified badge shows only for verified hosts; "last booking" only
     within 30 days.
   - Blocked hosts show the unavailable notice. Their `/book` redirects to

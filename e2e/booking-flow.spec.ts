@@ -357,8 +357,63 @@ test.describe("finding your way on the landing", () => {
   });
 });
 
-// Critique 2026-12-13: each landing house card went to plain /book, and the date pickers there (which name no house)
-// then started the list at the first free house, hiding the one the guest had chosen.
+// Critique 2026-12-15: motion wrote its `initial` state into the server HTML, so every section heading sat below its mask
+// from the moment streaming showed the page until React hydrated (seconds on a slow phone). Now the HTML is the final
+// state and RevealScope sets only below-the-fold headings back to "pending" (globals.css "rise"/"rule"). The bundles are
+// blocked to hold the page before hydration: turning JavaScript off would test nothing, since loading.tsx's streamed
+// content then never leaves its hidden boundary. Checked on a production build: the dev server can serve a stale
+// globals.css.
+test.describe("section headings before the page hydrates", () => {
+  test("are in place, not waiting below their masks", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.route("**/_next/static/chunks/**/*.js", (route) => route.abort());
+    await page.goto(`/${slug}`);
+    const headings = page.locator("main h2");
+    await expect(headings.first()).toBeVisible();
+    expect(await headings.count()).toBeGreaterThan(3);
+    for (const heading of await headings.all()) await expect(heading).toHaveCSS("transform", "none");
+    const lines = page.locator('main [class*="counter-increment"] > span');
+    expect(await lines.count()).toBeGreaterThan(3);
+    for (const line of await lines.all()) await expect(line).toHaveCSS("transform", "none");
+  });
+});
+
+test.describe("section heading entrance", () => {
+  test("waits below the fold, then rises into place as it scrolls in", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    const mask = page.locator('#host [data-reveal-kind="rise"]');
+    const heading = page.locator("#host h2");
+    const line = page.locator('#host [data-reveal-kind="rule"] > span');
+    await expect(mask).toHaveAttribute("data-reveal", "pending");
+    await expect(heading).not.toHaveCSS("transform", "none");
+    await expect(line).not.toHaveCSS("transform", "none");
+    // Let the move to "pending" finish: a heading caught halfway down still showed enough of itself to pass.
+    await heading.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    // Scroll the window like a guest. scrollIntoView on the heading also scrolls its overflow-hidden mask, which once
+    // let this test pass while no heading on the page ever rose.
+    await page.evaluate(() => {
+      const top = document.querySelector("#host")!.getBoundingClientRect().top;
+      window.scrollTo(0, top + window.scrollY - 80);
+    });
+    await expect(mask).toHaveAttribute("data-reveal", "in");
+    await expect(heading).toHaveCSS("transform", "none");
+    await expect(line).toHaveCSS("transform", "none");
+  });
+
+  test("never hides a heading under reduced motion", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/${slug}`);
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator('#host [data-reveal-kind="rise"]')).not.toHaveAttribute("data-reveal", /./);
+    await expect(page.locator("#host h2")).toHaveCSS("transform", "none");
+  });
+});
+
 test.describe("a house chosen on the landing", () => {
   test("opens /book on that house, which leads the list once dates are picked", async ({ page, context }) => {
     const slug = requireSlug();
