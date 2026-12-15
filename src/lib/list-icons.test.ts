@@ -6,6 +6,7 @@ import {
   RULE_PRESETS,
   autoIconKey,
   resolveIconKeys,
+  withoutLatinGloss,
 } from "@/lib/list-icons";
 import { LIST_ICONS } from "@/components/booking/list-icon";
 
@@ -53,9 +54,19 @@ describe("autoIconKey", () => {
     expect(autoIconKey("วิวแม่น้ำ", "amenity")).toBe("river"); // not the generic วิว
   });
 
+  // Critique 2026-12-15 (F16): an unmatched rule showed ⓘ, which reads "note", not "not allowed". Owner: the ban sign
+  // for every unmatched rule; a host can still pick another icon.
   it("falls back to each list's default for words it does not know", () => {
     expect(autoIconKey("บ้านไม้ทั้งหลัง", "amenity")).toBe("check");
-    expect(autoIconKey("ปฏิบัติตามคำแนะนำของเจ้าของบ้าน", "rule")).toBe("info");
+    expect(autoIconKey("ปฏิบัติตามคำแนะนำของเจ้าของบ้าน", "rule")).toBe("ban");
+  });
+
+  // Thai keyboards let น้ำ be typed as น + nikhahit + mai tho + sara aa (นํ้า): it looks the same, but missed every
+  // น้ำ keyword, so a host's water heater got the ✓ fallback.
+  it("matches น้ำ typed with the split vowel", () => {
+    expect(autoIconKey("เครื่องทำน\u0E4D\u0E49\u0E32อุ่น", "amenity")).toBe("hot-water");
+    expect(autoIconKey("ห้ามว่ายน\u0E4D\u0E49\u0E32ในลำธาร", "rule")).toBe("pool");
+    expect(autoIconKey("ห้ามท\u0E4D\u0E32ลายทรัพย์สิน", "rule")).toBe("damage"); // ทำลาย, sara am split without a tone mark
   });
 });
 
@@ -68,5 +79,26 @@ describe("resolveIconKeys", () => {
 
   it("works for a homestay saved before icons existed", () => {
     expect(resolveIconKeys(["ห้ามสูบบุหรี่ (No Smoking)"], undefined, "rule")).toEqual(["no-smoking"]);
+  });
+});
+
+// The presets carry an English gloss ("ไวไฟ (WiFi)") that wrapped the Thai page's two-column grid to two lines
+// (critique 2026-12-15). The Thai page drops it; the stored label, its icon and the English page keep it.
+describe("withoutLatinGloss", () => {
+  it.each([...AMENITY_PRESETS, ...RULE_PRESETS])("drops the English gloss from the preset %s", (label) => {
+    const shown = withoutLatinGloss(label);
+    expect(shown).not.toMatch(/[()A-Za-z]/);
+    expect(shown).toBe(shown.trim());
+  });
+
+  it("keeps the Thai words and anything in them", () => {
+    expect(withoutLatinGloss("ไวไฟ (WiFi)")).toBe("ไวไฟ");
+    expect(withoutLatinGloss("งดใช้เสียงหลัง 22:00 น. (Quiet hours after 10 pm)")).toBe("งดใช้เสียงหลัง 22:00 น.");
+  });
+
+  it("leaves a bracket that is not a trailing English gloss after Thai", () => {
+    for (const label of ["ที่จอดรถ (2 คัน)", "WiFi (free)", "Wi-Fi", "ลานกางเต็นท์ (ฟรี)", "ไวไฟ (WiFi) ทั้งที่พัก"]) {
+      expect(withoutLatinGloss(label)).toBe(label);
+    }
   });
 });

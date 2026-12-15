@@ -192,6 +192,14 @@ describe("ReviewsDisplay cards", () => {
     expect(readMoreButton()).toBeDefined();
   });
 
+  // Critique 2026-12-15 (F28): the date was created_at's UTC day, so a review written before 07:00 Bangkok showed
+  // the day before. The instant must be read on the Bangkok calendar, whatever the process's time zone.
+  it("dates a review by its Bangkok day: 03:30 on 29 March, not the UTC 28th", () => {
+    render([review({ created_at: "2026-03-28T20:30:00Z" })]);
+    expect(container.textContent).toContain("29 Mar 2026");
+    expect(container.textContent).not.toContain("28 Mar 2026");
+  });
+
   it("offer no read more when the whole comment fits", () => {
     render([review()]);
     layout(68, 68);
@@ -227,6 +235,8 @@ describe("ReviewsDisplay cards", () => {
     expect(card.className).not.toContain("h-full");
     expect(card.querySelector("p")!.className).toContain("text-ink ");
     expect(card.querySelector("p")!.className).not.toContain("text-ink-2");
+    // No lone word on the comment's last line (critique 2026-12-15, F33).
+    expect(card.querySelector("p")!.className).toContain("text-pretty");
   });
 
   it("describe review photos in the visitor's language, by whose review they are from", () => {
@@ -236,6 +246,22 @@ describe("ReviewsDisplay cards", () => {
 
   it("start a Thai name's avatar at its consonant", () => {
     render([review({ guest_name: "เตเต้" })]);
-    expect(container.querySelector("div.rounded-full.bg-pine")!.textContent).toBe("ต");
+    expect(container.querySelector("div.rounded-full.bg-mist-2")!.textContent).toBe("ต");
+  });
+
+  // Critique 2026-12-15 (F10, F14, F15): Pine is the booking colour, chips carried a sparkle each, and "read more" was
+  // 12px Thai with an arrow while every other "more" on the page is 15px and underlined.
+  it("spend no Pine fill on a card, keep chips plain and use the page's read-more style", () => {
+    render([review({ rating: 5, impression_tags: ["view"], comment: "ดีมาก", rating_service: 5 })]);
+    const card = container.querySelector("div.rounded-\\[20px\\].bg-white")!;
+    expect(card.querySelector('[class*="bg-pine"]')).toBeNull();
+    expect(card.querySelector("svg.fill-star")).not.toBeNull();
+    const chip = [...card.querySelectorAll("span.rounded-full")].find((el) => el.closest("div.flex-wrap.gap-1"));
+    expect(chip).toBeDefined();
+    expect(chip!.querySelector("svg")).toBeNull();
+    const more = readMoreButton()!;
+    expect(more.className).toContain("text-[15px]");
+    expect(more.className).toContain("underline");
+    expect(more.textContent).toBe("readMore");
   });
 });

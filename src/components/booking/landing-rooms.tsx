@@ -3,7 +3,7 @@
 import { Fragment, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Banknote, CalendarX, Clock, Users } from "lucide-react";
+import { ArrowRight, Banknote, CalendarX, Clock, House, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
 import { ExpandableText } from "@/components/booking/expandable-text";
@@ -36,6 +36,8 @@ interface LandingRoomsProps {
   checkOutTime?: string | null;
   /** hosts.cancellation_days: free cancellation up to this many days before check-in; 0 means no such promise. */
   cancellationDays?: number;
+  /** The host wrote policies (the #policies section renders): the cancellation row links to them. */
+  hasPolicies?: boolean;
 }
 
 /** Every house with its normal price. Booking itself happens on /book. */
@@ -47,6 +49,7 @@ export function LandingRooms({
   checkInTime = null,
   checkOutTime = null,
   cancellationDays = 0,
+  hasPolicies = false,
 }: LandingRoomsProps) {
   const t = useTranslations("rooms");
   const tb = useTranslations("booking");
@@ -99,12 +102,25 @@ export function LandingRooms({
                 </span>
               </li>
             )}
-            {cancellationDays > 0 && (
-              <li className="flex gap-3">
-                <CalendarX className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
-                <span>{tb("cancellationPolicyNote", { days: cancellationDays })}</span>
-              </li>
-            )}
+            {/* Always said (critique 2026-12-15): at 0 days the cancel API refuses guests, and the host's refund terms
+                sat clamped in Policies. Checkout states the same fact. */}
+            <li className="flex gap-3">
+              <CalendarX className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
+              <span>
+                {cancellationDays > 0 ? tb("cancellationPolicyNote", { days: cancellationDays }) : t("cancellationNone")}
+                {hasPolicies && (
+                  <>
+                    {" "}
+                    <a
+                      href="#policies"
+                      className="whitespace-nowrap rounded-sm font-medium text-pine underline underline-offset-4 hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+                    >
+                      {t("readPolicies")}
+                    </a>
+                  </>
+                )}
+              </span>
+            </li>
           </ul>
         )}
 
@@ -113,7 +129,8 @@ export function LandingRooms({
             // Phones stack the photo (3:2) over the details (the owner's choice, 2026-11-11, so prices line up down the page).
             // From md the photo fills one side of the card, sides alternating. Without a photo the frame stays from md so
             // the sides keep alternating, and on phones the details take the whole card.
-            <article key={room.id} className="grid overflow-hidden rounded-[20px] bg-white md:min-h-[400px] md:grid-cols-[1.15fr_1fr]">
+            // 320, not 400: a short description left a 120-150px hole above the price (critique 2026-12-15).
+            <article key={room.id} className="grid overflow-hidden rounded-[20px] bg-white md:min-h-[320px] md:grid-cols-[1.15fr_1fr]">
               <div
                 // Unveils as it scrolls in (RevealScope); the card's own corners clip it.
                 data-reveal-kind="unveil"
@@ -121,6 +138,12 @@ export function LandingRooms({
                   room.images[0] ? "" : "hidden md:block"
                 }`}
               >
+                {!room.images[0] && (
+                  // No photo yet: a quiet mark instead of an empty half-card (critique 2026-12-15, owner).
+                  <div className="flex h-full items-center justify-center">
+                    <House className="size-14 text-fog" strokeWidth={1.25} aria-hidden="true" />
+                  </div>
+                )}
                 {room.images[0] && (
                   <Image
                     src={room.images[0]}
@@ -162,7 +185,9 @@ export function LandingRooms({
                 {room.description && (
                   <ExpandableText html={room.description} clampClassName="line-clamp-3 lg:line-clamp-5" fadeClassName="from-white via-white/80" />
                 )}
-                <div className="mt-auto flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-t border-line pt-4">
+                {/* Price over the button below lg, side by side from lg: wrapping by the price's width put the button under it on some
+                    cards and beside it on others, and a 4-digit price wraps on phones anyway (critique 2026-12-15). */}
+                <div className="mt-auto flex flex-col items-start gap-3 border-t border-line pt-4 lg:flex-row lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-4">
                   <div>
                     <p className="text-[13px] text-ink-2">{t("priceTonight")}</p>
                     <p className="whitespace-nowrap">

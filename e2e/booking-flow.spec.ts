@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import en from "../messages/en.json";
 import {
   CREATED_ID,
   T,
@@ -302,23 +303,189 @@ test.describe("landing booking facts", () => {
   });
 
   // The stay times and the cancellation window sat only in the host's prose; the landing now lists them under the houses
-  // heading. Whatever the E2E host set, the landing must list exactly what /book's "before you stay" lists, no more.
+  // heading. Whatever the E2E host set, the landing lists what /book's "before you stay" lists. One addition (critique
+  // 2026-12-15): with no free-cancellation window /book lists none, and the landing says guests can't cancel on the
+  // website, as checkout does. When the host wrote policies, that row links to them.
   test("lists the same stay times and cancellation window as /book's before-you-stay", async ({ page, context }) => {
     const slug = requireSlug();
     session = await startSession(page, context);
     await page.goto(`/${slug}/book`);
     const facts = await page.locator('section[aria-labelledby="before-you-stay"] li p').allTextContents();
+    const windowNote = new RegExp(T.booking.cancellationPolicyNote.replace("{days}", "\\d+"));
+    const hasWindow = facts.some((fact) => windowNote.test(fact));
 
     await page.goto(`/${slug}`);
     // The first list in the section; house descriptions below it are host rich text and may hold lists of their own.
     const list = page.locator("#rooms ul").first();
-    await expect(list.locator(":scope > li")).toHaveCount(1 + facts.length);
+    await expect(list.locator(":scope > li")).toHaveCount(1 + facts.length + (hasWindow ? 0 : 1));
     for (const fact of facts) await expect(list).toContainText(fact);
+    if (!hasWindow) await expect(list).toContainText(T.rooms.cancellationNone);
+
+    const policiesLink = list.locator('a[href="#policies"]');
+    if ((await page.locator("#policies").count()) > 0) await expect(policiesLink).toHaveText(T.rooms.readPolicies);
+    else await expect(policiesLink).toHaveCount(0);
+  });
+
+  // Final polish 2026-12-15: side by side from lg, the clamped check-in card (about 400px) sat beside the policies shown
+  // in full (1,260-1,470px), leaving an 860px hole. Owner: one reading column, the FAQ's 820px, at every width.
+  test("stacks the check-in info and policies in the FAQ's reading column", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    const policies = page.locator("#policies");
+    test.skip((await policies.count()) === 0, "The E2E host wrote no policies.");
+    const boxes = await policies.evaluate((pol) => {
+      const box = (el: Element) => el.getBoundingClientRect();
+      const faq = document.querySelector("#faq > div");
+      return {
+        blocks: [...pol.parentElement!.children].map((el) => ({ left: box(el).left, top: box(el).top, bottom: box(el).bottom, width: box(el).width })),
+        faq: faq ? { left: box(faq).left, width: box(faq).width } : null,
+      };
+    });
+    for (const [i, block] of boxes.blocks.entries()) {
+      expect(block.width).toBeLessThanOrEqual(820);
+      if (boxes.faq) expect(Math.abs(block.left - (boxes.faq.left + (page.viewportSize()!.width < 640 ? 16 : 24)))).toBeLessThanOrEqual(1);
+      if (i > 0) expect(block.top).toBeGreaterThanOrEqual(boxes.blocks[i - 1].bottom);
+    }
   });
 });
 
-// Critique 2026-12-13: each landing house card went to plain /book, and the date pickers there (which name no house)
-// then started the list at the first free house, hiding the one the guest had chosen.
+// Critique 2026-12-15: on a 10k px phone page the menu held only the booking tools, and "where" first appeared under the map.
+// Critique 2026-12-15 (F19, F3): the flag-emoji language menu became one "TH / EN" button on every guest page, and the
+// landing's wide-screen booking menu is named in words instead of an icon beside six section links.
+test.describe("the landing header", () => {
+  test("switches the page to English and back in one tap each", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    const rooms = page.locator("#rooms h2");
+    await expect(rooms).toHaveText(T.rooms.title);
+    const toEnglish = page.getByRole("button", { name: `${T.bookingMenu.languageAria} TH / EN`, exact: true });
+    await toEnglish.click();
+    await expect(rooms).toHaveText(en.rooms.title);
+    await page.getByRole("button", { name: `${en.bookingMenu.languageAria} TH / EN`, exact: true }).click();
+    await expect(rooms).toHaveText(T.rooms.title);
+  });
+
+  test("names the wide-screen booking menu, which opens the booking tools", async ({ page, context }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop", "The named menu shows from 1280px; phones use the full-screen menu.");
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    await page.getByRole("button", { name: T.bookingMenu.myBooking, exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: T.bookingMenu.checkInOut })).toBeVisible();
+    await page.keyboard.press("Escape");
+    // The row fits on one line in both languages: the first English attempt wrapped every link and button onto two
+    // lines without overflowing, and the Thai name touched the first link.
+    const headerRow = () =>
+      page.locator("nav > div").first().evaluate((row) => {
+        const groups = [...row.children].filter((g) => g.getBoundingClientRect().width > 0).map((g) => g.getBoundingClientRect());
+        const items = [...row.querySelectorAll("a, button")].filter((el) => el.getBoundingClientRect().width > 0);
+        return {
+          wrapped: items.filter((el) => el.getBoundingClientRect().height > 44 || el.getClientRects().length > 1).map((el) => el.textContent),
+          closestGap: Math.min(...groups.slice(1).map((g, i) => g.left - groups[i].right)),
+        };
+      });
+    await page.evaluate(() => window.scrollTo(0, 1400));
+    for (const lang of ["th", "en"]) {
+      if (lang === "en") {
+        await page.getByRole("button", { name: `${T.bookingMenu.languageAria} TH / EN`, exact: true }).click();
+        await expect(page.locator('nav a[href="#about"]')).toHaveText(en.landing.nav.about);
+      }
+      const { wrapped, closestGap } = await headerRow();
+      expect(wrapped, lang).toEqual([]);
+      expect(closestGap, lang).toBeGreaterThanOrEqual(20);
+    }
+  });
+});
+
+test.describe("finding your way on the landing", () => {
+  test("the phone menu lists the sections first and jumps to one, the booking tools under them", async ({ page, context }, testInfo) => {
+    test.skip(testInfo.project.name !== "phone", "the full-screen menu is the phone and tablet menu");
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    await page.getByRole("button", { name: T.common.menu, exact: true }).click();
+    const menu = page.getByRole("dialog");
+    await expect(menu.getByRole("link", { name: T.bookingMenu.checkInOut })).toBeVisible();
+    await menu.getByRole("link", { name: T.landing.nav.houses, exact: true }).click();
+    await expect(menu).toBeHidden();
+    await expect(page.locator("#rooms h2")).toBeInViewport();
+  });
+
+  test("About says where the place is and links down to the map", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    const toMap = page.locator('#about a[href="#location"]');
+    test.skip((await page.locator("#location").count()) === 0, "The E2E homestay has no map.");
+    await expect(page.locator("#about")).toContainText((await page.locator("#location p").first().textContent()) ?? "");
+    await toMap.click();
+    await expect(page.locator("#location")).toBeInViewport();
+    // The route goes to the map's own place in Google Maps, in a new tab.
+    const directions = page.locator("#location").getByRole("link", { name: T.about.directions });
+    await expect(directions).toHaveAttribute("href", /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=/);
+    await expect(directions).toHaveAttribute("target", "_blank");
+  });
+});
+
+// Critique 2026-12-15: motion wrote its `initial` state into the server HTML, so every section heading sat below its mask
+// from the moment streaming showed the page until React hydrated (seconds on a slow phone). Now the HTML is the final
+// state and RevealScope sets only below-the-fold headings back to "pending" (globals.css "rise"/"rule"). The bundles are
+// blocked to hold the page before hydration: turning JavaScript off would test nothing, since loading.tsx's streamed
+// content then never leaves its hidden boundary. Checked on a production build: the dev server can serve a stale
+// globals.css.
+test.describe("section headings before the page hydrates", () => {
+  test("are in place, not waiting below their masks", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.route("**/_next/static/chunks/**/*.js", (route) => route.abort());
+    await page.goto(`/${slug}`);
+    const headings = page.locator("main h2");
+    await expect(headings.first()).toBeVisible();
+    expect(await headings.count()).toBeGreaterThan(3);
+    for (const heading of await headings.all()) await expect(heading).toHaveCSS("transform", "none");
+    const lines = page.locator('main [class*="counter-increment"] > span');
+    expect(await lines.count()).toBeGreaterThan(3);
+    for (const line of await lines.all()) await expect(line).toHaveCSS("transform", "none");
+  });
+});
+
+test.describe("section heading entrance", () => {
+  test("waits below the fold, then rises into place as it scrolls in", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    const mask = page.locator('#host [data-reveal-kind="rise"]');
+    const heading = page.locator("#host h2");
+    const line = page.locator('#host [data-reveal-kind="rule"] > span');
+    await expect(mask).toHaveAttribute("data-reveal", "pending");
+    await expect(heading).not.toHaveCSS("transform", "none");
+    await expect(line).not.toHaveCSS("transform", "none");
+    // Let the move to "pending" finish: a heading caught halfway down still showed enough of itself to pass.
+    await heading.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+    // Scroll the window like a guest. scrollIntoView on the heading also scrolls its overflow-hidden mask, which once
+    // let this test pass while no heading on the page ever rose.
+    await page.evaluate(() => {
+      const top = document.querySelector("#host")!.getBoundingClientRect().top;
+      window.scrollTo(0, top + window.scrollY - 80);
+    });
+    await expect(mask).toHaveAttribute("data-reveal", "in");
+    await expect(heading).toHaveCSS("transform", "none");
+    await expect(line).toHaveCSS("transform", "none");
+  });
+
+  test("never hides a heading under reduced motion", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/${slug}`);
+    await page.waitForLoadState("networkidle");
+    await expect(page.locator('#host [data-reveal-kind="rise"]')).not.toHaveAttribute("data-reveal", /./);
+    await expect(page.locator("#host h2")).toHaveCSS("transform", "none");
+  });
+});
+
 test.describe("a house chosen on the landing", () => {
   test("opens /book on that house, which leads the list once dates are picked", async ({ page, context }) => {
     const slug = requireSlug();
@@ -394,6 +561,25 @@ test.describe("Thai typography", () => {
     expect(spacing.latin.every((s) => s !== "normal")).toBe(true);
   });
 
+  // Critique 2026-12-15 (F35): the hero tagline's italic and the footer name's letter-spacing followed the page's
+  // language, so the English page slanted and spaced the host's untranslated Thai. They follow the text's script now.
+  test("neither slants nor letter-spaces Thai on the English page", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}`);
+    await page.getByRole("button", { name: `${T.bookingMenu.languageAria} TH / EN`, exact: true }).click();
+    await expect(page.locator("#rooms h2")).toHaveText(en.rooms.title);
+    await page.waitForLoadState("networkidle");
+
+    const bad = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("body *")]
+        .filter((el) => [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && /[\u0E00-\u0E7F]/.test(n.textContent ?? "")))
+        .filter((el) => getComputedStyle(el).fontStyle === "italic" || getComputedStyle(el).letterSpacing !== "normal")
+        .map((el) => `${el.tagName} "${el.textContent!.slice(0, 30)}"`),
+    );
+    expect(bad).toEqual([]);
+  });
+
   // Critique 2026-12-13: Chrome's Thai dictionary split the closing headline พัก|ผ่อน on phones and left ไป alone at 1280,
   // and left lone words (เพิ่ม|เติม, กลาง|คืน) on the last lines of host text. The title marks its whole words with <nw>.
   test("keeps the closing headline's marked words whole, and wraps host text pretty", async ({ page, context }) => {
@@ -403,7 +589,8 @@ test.describe("Thai typography", () => {
     const whole = [...T.finalCta.title.matchAll(/<nw>(.*?)<\/nw>/g)].map((m) => m[1]);
     expect(whole.length).toBeGreaterThan(0);
 
-    const headline = page.locator("h2", { hasText: T.finalCta.title.replace(/<\/?nw>/g, "") });
+    // Since 2026-12-15 the title names the place ("<place>{name}</place>"), so the first whole phrase finds it.
+    const headline = page.locator("h2", { hasText: whole[0] });
     await headline.scrollIntoViewIfNeeded();
     const lines = await headline.evaluate((el) => {
       const chars: { top: number; ch: string }[] = [];

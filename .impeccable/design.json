@@ -35,6 +35,7 @@
       "pine": { "role": "primary", "displayName": "Pine", "canonical": "#1F3A33", "tonalRamp": ["#132622", "#1F3A33", "#2A4B42", "#E3EAE5", "#F3F4F1"] },
       "pine-hover": { "role": "primary", "displayName": "Pine Hover", "canonical": "#2A4B42", "tonalRamp": ["#132622", "#1F3A33", "#2A4B42", "#E3EAE5", "#F3F4F1"] },
       "pine-deep": { "role": "primary", "displayName": "Pine Deep", "canonical": "#132622", "tonalRamp": ["#132622", "#1F3A33", "#2A4B42", "#E3EAE5", "#F3F4F1"] },
+      "fog": { "role": "neutral", "displayName": "Fog", "canonical": "#B9C4BD", "tonalRamp": ["#132622", "#B9C4BD", "#F3F4F1"] },
       "dawn": { "role": "accent", "displayName": "Dawn", "canonical": "#B8935A", "tonalRamp": ["#8A6A2F", "#B8935A", "#E8DCC8"] },
       "star": { "role": "accent", "displayName": "Star", "canonical": "#8A6A2F", "tonalRamp": ["#8A6A2F", "#B8935A", "#E8DCC8"] }
     },
@@ -46,7 +47,16 @@
       "body": { "displayName": "Body", "purpose": "Running text and every input on phones (16px stops iOS zoom). System sans, so Thai renders in the OS Thai face." },
       "body-sm": { "displayName": "Body small", "purpose": "Secondary copy, list rows, dashboard text." },
       "label": { "displayName": "Label", "purpose": "Buttons, form labels, tabs. Uppercase and tracking for Latin only." },
-      "caption": { "displayName": "Caption", "purpose": "Chips, badges, legends, helper lines. 12px is the floor." }
+      "caption": { "displayName": "Caption", "purpose": "Chips, badges, legends, helper lines. 12px is the floor." },
+      "lead": { "displayName": "Lead", "purpose": "The /[slug] About description: sans 18 -> 20px, the page's one opening paragraph (serif until 2026-12-15)." },
+      "figure": { "displayName": "Figure", "purpose": "The /[slug] rating score (72 -> 84px), host figures; serif lining numerals." },
+      "house-name": { "displayName": "House name", "purpose": "House names on the /[slug] house cards from md (34px)." },
+      "house-name-sm": { "displayName": "House name small", "purpose": "House names on /[slug] cards on phones and on /book from md (28px)." },
+      "host-name": { "displayName": "Host name", "purpose": "The host's name in the /[slug] host card (26px)." },
+      "name-sm": { "displayName": "Name small", "purpose": "The footer's homestay name; /book empty-state titles (22px)." },
+      "ui-lg": { "displayName": "UI large", "purpose": "Guest pages: FAQ questions, checkout section titles, the closing band's button (17px)." },
+      "ui": { "displayName": "UI", "purpose": "Guest pages: buttons, links, read more, list rows, contact pills (15px)." },
+      "meta": { "displayName": "Meta", "purpose": "Guest pages: chips, the price label, the phone bar's stay line, checkout helper lines (13px)." }
     },
     "shadows": [
       { "name": "popover", "value": "0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1)", "purpose": "Tailwind shadow-md: dropdowns, selects, popovers (shadcn defaults)." },
@@ -172,8 +182,8 @@
       { "name": "The One Voice Rule", "body": "Forest is the only colour for primary actions and selection. Never the shadcn default Button (its --primary is near-black #171717), never a gradient, never a second accent for the same job.", "section": "colors" },
       { "name": "The Readable Earth Rule", "body": "Text on light surfaces is earth-600 or darker. earth-300 and earth-400 are lines and decoration; earth-500 is borders and large text.", "section": "colors" },
       { "name": "The Photo Scrim Rule", "body": "Text over a photograph sits on a scrim strong enough to give 4.5:1 against the brightest photo a host might upload, not just the demo photo.", "section": "colors" },
-      { "name": "The No-Track Thai Rule", "body": "Letter-spacing and uppercase are Latin-only. Tracking pulls Thai vowels and tone marks away from their consonants. Gate it on the locale or script, as src/components/booking/booking-footer.tsx and src/components/full-screen-menu.tsx already do, and as SectionMark does by keeping its tracked numerals Latin.", "section": "typography" },
-      { "name": "The Upright Thai Rule", "body": "Never italicise Thai. Noto Serif Thai ships no italic, so the browser fakes a slant. Emphasise with Forest colour or weight.", "section": "typography" },
+      { "name": "The No-Track Thai Rule", "body": "Letter-spacing and uppercase are Latin-only. Tracking pulls Thai vowels and tone marks away from their consonants. Gate UI copy on the locale (src/components/full-screen-menu.tsx, the footer's labels); gate host text (names, taglines) on its script with hasThai (src/lib/utils.ts), since it stays Thai on the English page when untranslated (booking-footer.tsx, landing-hero.tsx). SectionMark keeps its tracked numerals Latin.", "section": "typography" },
+      { "name": "The Upright Thai Rule", "body": "Never italicise Thai. Noto Serif Thai ships no italic, so the browser fakes a slant. Emphasise with Forest colour or weight. Host text decides by its script (hasThai), not the page language.", "section": "typography" },
       { "name": "The 12px Floor", "body": "No text under 12px, Thai or Latin. Thai running text is 14px minimum, 16px in inputs.", "section": "typography" },
       { "name": "The Flat-at-Rest Rule", "body": "Cards, buttons and inputs carry no shadow at rest. shadow-lg/shadow-xl on a CTA or a summary card, and hover lift on a card that is not a link, are drift.", "section": "elevation" }
     ],

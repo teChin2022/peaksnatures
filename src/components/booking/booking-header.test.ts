@@ -76,13 +76,26 @@ describe("BookingHeader", () => {
     expect(menu()!.querySelector('a[href="/baan/book"]')).toBeNull();
   });
 
-  // Owner, 2026-11-15: the landing's phone menu holds the booking tools, as on /book; its section links stay in the xl row.
-  it("keeps the landing's section links in the header row, and gives its phone menu the booking tools instead", () => {
+  // Owner, 2026-11-15: the landing's phone menu held the booking tools only, as on /book. Since 2026-12-15 (critique:
+  // a 10k px phone page with no way to jump) its section links lead, then Book, then the tools in the smaller list.
+  it("puts the landing's section links in the header row and first in its phone menu, the booking tools after", () => {
     render({ bookHref: "/baan/book", navItems: [{ href: "#about", label: "about" }, { href: "#reviews", label: "reviews" }] });
     expect(container.querySelector('nav a[href="#about"]')).not.toBeNull();
     openMenu();
     const links = [...menu()!.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-    expect(links).toEqual(["/baan/check-in-out", "/baan/change-booking", "/baan/reviews", "/baan/book"]);
+    expect(links).toEqual(["#about", "#reviews", "/baan/book", "/baan/check-in-out", "/baan/change-booking", "/baan/reviews"]);
+  });
+
+  // Critique 2026-12-15 (F3): on the landing's xl row, beside six section links, an icon-only ≡ read as "more links".
+  it("names the landing's wide-screen booking menu in words, and keeps /book's as it was", () => {
+    render({ bookHref: "/baan/book", navItems: [{ href: "#about", label: "about" }] });
+    const landing = container.querySelector('button[aria-haspopup="menu"]')!;
+    expect(landing.textContent).toBe("myBooking");
+    expect(landing.hasAttribute("aria-label")).toBe(false);
+    render({});
+    const book = container.querySelector('button[aria-haspopup="menu"]')!;
+    expect(book.getAttribute("aria-label")).toBe("aria");
+    expect(book.textContent).toBe("");
   });
 
   it("gives the booking page the same tools, after a link back to the homestay's page", () => {

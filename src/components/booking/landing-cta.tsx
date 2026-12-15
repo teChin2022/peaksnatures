@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Clock } from "lucide-react";
@@ -13,10 +14,13 @@ export async function LandingCta({
   bookingDisabled = false,
   imageUrl = null,
   quickOnly = false,
+  name,
 }: {
   bookHref: string;
   bookingDisabled?: boolean;
   imageUrl?: string | null;
+  /** The homestay's name: the headline ends the page on the place itself. */
+  name: string;
   /** The host takes quick bookings only and confirms by hand: /book's tutorial line for them, not "confirmed automatically". */
   quickOnly?: boolean;
 }) {
@@ -38,8 +42,20 @@ export async function LandingCta({
       )}
       <div className="relative mx-auto max-w-3xl px-6 py-24 lg:py-36">
         <h2 className="font-serif text-4xl leading-tight text-balance md:text-5xl lg:text-6xl">
-          {/* <nw> in the Thai title keeps ความวุ่นวาย and ไปพักผ่อน whole: Chrome's dictionary split พัก|ผ่อน and left ไป alone. */}
-          {bookingDisabled ? tb("unavailableTitle") : t.rich("title", { nw: (chunks) => <span className="whitespace-nowrap">{chunks}</span> })}
+          {/* <nw> keeps a Thai phrase whole (Chrome's dictionary split พัก|ผ่อน); the name breaks only at its own spaces, as in the hero. */}
+          {bookingDisabled
+            ? tb("unavailableTitle")
+            : t.rich("title", {
+                name,
+                nw: (chunks) => <span className="whitespace-nowrap">{chunks}</span>,
+                place: () =>
+                  name.trim().split(/\s+/).map((word, i) => (
+                    <Fragment key={i}>
+                      {i > 0 && " "}
+                      <span className="inline-block max-w-full">{word}</span>
+                    </Fragment>
+                  )),
+              })}
         </h2>
         {/* How booking works, as /book's tutorial puts it: the reassurance a guest wants before the click. */}
         <p className="mx-auto mt-4 max-w-[40ch] text-lg leading-relaxed text-balance text-white/95">

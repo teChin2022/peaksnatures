@@ -19,6 +19,14 @@ export function getInitials(name: string): string {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+/**
+ * True when the text holds any Thai character. Thai gets no italic and no letter-spacing (DESIGN.md, the Upright and
+ * No-Track Thai rules); decide by the text, not the page language, since a host's text can be Thai on the English page.
+ */
+export function hasThai(text: string): boolean {
+  return /[\u0E00-\u0E7F]/.test(text);
+}
+
 export function isValidEmail(value: string): boolean {
   return EMAIL_RE.test(value.trim());
 }

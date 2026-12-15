@@ -81,16 +81,17 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
     e.preventDefault();
   };
 
-  // Phones and tablets: the booking tools, the same on both pages (owner, 2026-11-15). The
-  // landing's section links stay in its xl header row only. "ทำรายการจองต่อ" needs the booking
-  // page (resumeEnabled is false on the landing); /book also links back to the homestay's page.
+  // Phones and tablets: the booking tools (owner, 2026-11-15). On the landing its section links
+  // lead them and the tools move to the smaller list (owner, 2026-12-15: a 10k px phone page had no
+  // way to jump). "ทำรายการจองต่อ" needs the booking page (resumeEnabled is false on the landing);
+  // /book also links back to the homestay's page.
   const toolItems: MenuItem[] = [
     { label: t("checkInOut"), href: `/${slug}/check-in-out` },
     { label: t("changeBooking"), href: `/${slug}/change-booking` },
     ...(resumeEnabled ? [{ label: t("resumeBooking"), onSelect: openResume }] : []),
     { label: tr("writeReview"), href: `/${slug}/reviews` },
   ];
-  const menuItems: MenuItem[] = bookHref ? toolItems : [{ label: tl("viewDetails"), href: `/${slug}` }, ...toolItems];
+  const menuItems: MenuItem[] = inlineNav ? navItems : bookHref ? toolItems : [{ label: tl("viewDetails"), href: `/${slug}` }, ...toolItems];
 
   return (
     <nav
@@ -99,7 +100,9 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
         scrolled ? "border-line bg-white py-3" : "border-transparent bg-transparent py-6"
       }`}
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
+      {/* The name, the section links and the buttons never touch; the name truncates first. 12px on phones, where a
+          wider gap cut a long Thai name beside "TH / EN". */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-3 md:gap-6">
         <Link href={`/${slug}`} className={`flex items-center gap-3 min-w-0 rounded-full py-2 -my-2 ${focusRing}`}>
           {logoUrl ? (
             <Image
@@ -121,12 +124,13 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
           </span>
         </Link>
         {inlineNav && (
-          <div className="hidden xl:flex items-center gap-7">
+          // gap-5 so the Thai row (the longest) fits the 1280px cap beside the named booking menu.
+          <div className="hidden xl:flex items-center gap-5">
             {navItems.map((item) => (
               <a
                 key={item.href}
                 href={item.href}
-                className={`rounded-sm text-sm font-medium transition-colors ${focusRing} ${
+                className={`whitespace-nowrap rounded-sm text-sm font-medium transition-colors ${focusRing} ${
                   scrolled ? "text-ink-2 hover:text-ink" : "text-white underline-offset-4 hover:underline"
                 }`}
               >
@@ -141,7 +145,7 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
               href={bookHref}
               // 44px: from md this is the only Book button on screen, and tablets are touch devices.
               // Over the hero it turns white so it reads on the photo; solid, it is the Pine primary.
-              className={`hidden md:inline-flex h-11 items-center rounded-full px-5 text-[15px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
+              className={`hidden md:inline-flex h-11 items-center whitespace-nowrap rounded-full px-5 text-[15px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
                 scrolled ? "bg-pine text-white hover:bg-pine-hover focus-visible:ring-pine" : "bg-white text-pine-deep hover:bg-pine-mist focus-visible:ring-white focus-visible:ring-offset-transparent"
               }`}
             >
@@ -151,7 +155,7 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
           <LanguageSwitcherIcon scrolled={scrolled} />
           <button
             type="button"
-            // The booking tools (toolItems) on both pages; the landing's section links live in its xl row.
+            // The booking tools (toolItems); on the landing, its section links first (the xl row holds them from xl).
             aria-label={bookHref ? tc("menu") : t("aria")}
             onClick={() => setMenuOpen(true)}
             className={`${inlineNav ? "xl:hidden" : "lg:hidden"} inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors cursor-pointer ${focusRing} ${
@@ -162,14 +166,17 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
           </button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
+              {/* Named in words on the landing's xl row: beside six section links an icon read as "more links"
+                  (critique 2026-12-15). /book keeps the icon: its header has no other links. */}
               <button
                 type="button"
-                aria-label={t("aria")}
-                className={`hidden ${inlineNav ? "xl:inline-flex" : "lg:inline-flex"} h-11 w-11 items-center justify-center rounded-full transition-colors cursor-pointer ${focusRing} ${
+                aria-label={inlineNav ? undefined : t("aria")}
+                className={`hidden ${inlineNav ? "xl:inline-flex gap-2 whitespace-nowrap px-4 text-sm font-medium" : "lg:inline-flex w-11 justify-center"} h-11 items-center rounded-full transition-colors cursor-pointer ${focusRing} ${
                   scrolled ? "text-ink hover:bg-mist" : "text-white hover:bg-white/10"
                 }`}
               >
-                <Menu size={20} />
+                <Menu size={inlineNav ? 18 : 20} aria-hidden="true" />
+                {inlineNav && t("myBooking")}
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent
@@ -222,6 +229,7 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
         onOpenChange={setMenuOpen}
         title={homestayName}
         items={menuItems}
+        secondaryItems={inlineNav ? toolItems : []}
         onCloseAutoFocus={keepFocusForResume}
         // The open menu covers the landing's sticky Book bar, so it offers Book itself.
         action={bookHref && !bookingDisabled ? { label: tb("bookHouse"), href: bookHref } : undefined}

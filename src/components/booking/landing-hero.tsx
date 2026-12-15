@@ -2,6 +2,7 @@ import { Fragment } from "react";
 import Image from "next/image";
 import { Clock } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
+import { hasThai } from "@/lib/utils";
 
 interface LandingHeroProps {
   name: string;
@@ -27,8 +28,10 @@ export async function LandingHero({
 }: LandingHeroProps) {
   const t = await getTranslations("landing");
   const tb = await getTranslations("booking");
-  // Italic for Latin only: Thai has no italic face, so the browser would slant it artificially.
+  // Italic for Latin only: Thai has no italic face, so the browser would slant it artificially. The cue is the page's
+  // own copy, so the page's language decides; the tagline is the host's, Thai even on the English page untranslated.
   const italic = (await getLocale()) === "en" ? "italic" : "";
+  const taglineItalic = tagline && !hasThai(tagline) ? "italic" : "";
 
   return (
     // The name and tagline sit in the middle of the photo (owner, 2026-11-14).
@@ -37,7 +40,8 @@ export async function LandingHero({
         // Slow zoom only: the photo is the page's largest paint, so it never fades in.
         <Image
           src={heroImageUrl}
-          alt={name}
+          // A backdrop: the name is the h1 on top of it, so alt={name} read it twice (critique 2026-12-15).
+          alt=""
           fill
           sizes="100vw"
           priority
@@ -64,7 +68,7 @@ export async function LandingHero({
           </span>
         </h1>
         {tagline && (
-          <p className={`mx-auto mt-4 max-w-[32ch] text-lg text-balance text-white/95 sm:text-xl md:text-2xl ${italic} ${RISE} motion-safe:delay-700`}>{tagline}</p>
+          <p className={`mx-auto mt-4 max-w-[32ch] text-lg text-balance text-white/95 sm:text-xl md:text-2xl ${taglineItalic} ${RISE} motion-safe:delay-700`}>{tagline}</p>
         )}
 
         {/* The only other thing the hero says, and only when it is true (settled: blocked hosts show the notice). */}

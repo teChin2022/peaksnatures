@@ -30,7 +30,7 @@ beforeEach(() => {
 const bar = async (props: { price?: { price: number; from: boolean } | null; bookingDisabled?: boolean } = {}) =>
   renderToStaticMarkup(await LandingBookBar({ bookHref: "/baan/book", price: { price: 1500, from: true }, ...props }));
 const band = async (bookingDisabled?: boolean, imageUrl: string | null = null, quickOnly?: boolean) =>
-  renderToStaticMarkup(await LandingCta({ bookHref: "/baan/book", bookingDisabled, imageUrl, quickOnly }));
+  renderToStaticMarkup(await LandingCta({ bookHref: "/baan/book", bookingDisabled, imageUrl, quickOnly, name: "บ้านริมดอย แม่กำปอง" }));
 
 describe("LandingBookBar", () => {
   it("links to the booking page with tonight's price", async () => {
@@ -80,12 +80,13 @@ describe("LandingCta", () => {
     expect(html).toContain("แล้วหรือยัง?");
   });
 
-  // The closing headline broke พัก|ผ่อน on phones and left ไป alone at the end of a line at 1280 (critique 2026-12-13).
-  // The Thai title marks the words that must stay whole; the band keeps each mark on one line.
-  it("keeps ความวุ่นวาย and ไปพักผ่อน whole in the Thai headline", async () => {
+  // "พร้อมหนีความวุ่นวาย ไปพักผ่อนแล้วหรือยัง?" fit any resort; the page now ends on the place's own name (critique 2026-12-15).
+  // The Thai title marks the phrases that must stay whole, and the name breaks only at its own spaces, as in the hero.
+  it("names the place, keeping its words and the Thai phrases whole", async () => {
     const html = await band();
-    expect(html).toContain('<span class="whitespace-nowrap">ความวุ่นวาย</span>');
-    expect(html).toContain('<span class="whitespace-nowrap">ไปพักผ่อน</span>');
+    expect(html).toContain('<span class="whitespace-nowrap">พร้อมไปพักที่</span>');
+    expect(html).toContain('<span class="whitespace-nowrap">แล้วหรือยัง?</span>');
+    expect(html).toContain('<span class="inline-block max-w-full">บ้านริมดอย</span> <span class="inline-block max-w-full">แม่กำปอง</span>');
   });
 
   it("names the action as the header and sticky bar do, and says how booking works", async () => {

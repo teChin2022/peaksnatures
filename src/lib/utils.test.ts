@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cn, getInitials, isValidEmail, isValidPhone, lineUrl, sanitizePhoneInput } from "@/lib/utils";
+import { cn, getInitials, hasThai, isValidEmail, isValidPhone, lineUrl, sanitizePhoneInput } from "@/lib/utils";
 
 describe("cn", () => {
   it("joins class names", () => {
@@ -117,5 +117,20 @@ describe("lineUrl", () => {
 
   it("trims surrounding spaces", () => {
     expect(lineUrl("  @peaksnature ")).toBe("https://line.me/R/ti/p/%40peaksnature");
+  });
+});
+
+// Thai gets no italic or letter-spacing (DESIGN.md), decided by the text itself: host text can be Thai on the English page.
+describe("hasThai", () => {
+  it("finds any Thai letter, mark or digit", () => {
+    expect(hasThai("บ้านริมธาร")).toBe(true);
+    expect(hasThai("Baan ริมธาร")).toBe(true);
+    expect(hasThai("๒๕๖๙")).toBe(true);
+  });
+
+  it("is false for Latin, digits and empty text", () => {
+    expect(hasThai("Baan Rim Tarn")).toBe(false);
+    expect(hasThai("Café 2026")).toBe(false);
+    expect(hasThai("")).toBe(false);
   });
 });

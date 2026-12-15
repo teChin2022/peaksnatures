@@ -12,12 +12,17 @@ beforeEach(() => {
   intl.locale = "th";
 });
 
-const hero = async ({ bookingDisabled, name = "บ้านริมธาร" }: { bookingDisabled?: boolean; name?: string } = {}) =>
+const hero = async ({
+  bookingDisabled,
+  name = "บ้านริมธาร",
+  tagline = "ตื่นมากับทะเลหมอก",
+  heroImageUrl = null,
+}: { bookingDisabled?: boolean; name?: string; tagline?: string; heroImageUrl?: string | null } = {}) =>
   renderToStaticMarkup(
     await LandingHero({
       name,
-      tagline: "ตื่นมากับทะเลหมอก",
-      heroImageUrl: null,
+      tagline,
+      heroImageUrl,
       discoverHref: "#gallery",
       bookingDisabled,
     }),
@@ -46,13 +51,31 @@ describe("LandingHero", () => {
     expect(html).toMatch(/<div class="[^"]*\btext-center\b[^"]*"><h1/);
   });
 
+  // Critique 2026-12-15 (F30): alt={name} made a screen reader read the name twice, the h1 sitting on the photo.
+  it("leaves the photo behind the name out of the reading order", async () => {
+    const html = await hero({ heroImageUrl: "https://x.example/hero.webp" });
+    expect(html).toMatch(/<img[^>]*alt=""/);
+    expect(html).not.toMatch(/<img[^>]*alt="บ้านริมธาร"/);
+  });
+
   it("scrolls on to the section it is given", async () => {
     expect(await hero()).toContain('href="#gallery"');
   });
 
-  it("sets the tagline in italic for English only: Thai has no italic face", async () => {
-    expect(await hero()).not.toMatch(/class="[^"]*\bitalic\b/);
+  // Critique 2026-12-15 (F35): italic followed the page's language, so an English page without a translation slanted
+  // the host's Thai tagline (Thai has no italic face: the browser fakes one). It follows the tagline's own script now.
+  it("slants a Latin tagline only, on either language's page", async () => {
+    const taglineClass = (html: string, tagline: string) => html.match(new RegExp(`<p class="([^"]*)">${tagline}</p>`))![1];
+    expect(taglineClass(await hero(), "ตื่นมากับทะเลหมอก")).not.toMatch(/\bitalic\b/);
+    expect(taglineClass(await hero({ tagline: "Wake above the clouds" }), "Wake above the clouds")).toMatch(/\bitalic\b/);
     intl.locale = "en";
-    expect(await hero()).toMatch(/class="[^"]*\bitalic\b/);
+    expect(taglineClass(await hero(), "ตื่นมากับทะเลหมอก")).not.toMatch(/\bitalic\b/);
+    expect(taglineClass(await hero({ tagline: "Wake above the clouds" }), "Wake above the clouds")).toMatch(/\bitalic\b/);
+  });
+
+  it("slants the scroll cue on the English page only: it is the page's own copy", async () => {
+    expect(await hero()).not.toMatch(/class="[^"]*\bitalic\b[^"]*">discover/);
+    intl.locale = "en";
+    expect(await hero()).toMatch(/class="[^"]*\bitalic\b[^"]*">discover/);
   });
 });

@@ -44,7 +44,8 @@ describe("LandingNavbar", () => {
   });
 
   it("offers a language switch, like every other public page", () => {
-    expect(container.querySelector('button[aria-label="เปลี่ยนภาษา"]')).toBeTruthy();
+    // "TH / EN" since 2026-12-15 (critique F19): named by its words, so voice control can say what it sees.
+    expect(container.querySelector('button[title="เปลี่ยนภาษา"]')?.textContent).toBe("เปลี่ยนภาษา TH / EN");
   });
 
   it("labels the host menu in visible words and reports whether it is open", async () => {

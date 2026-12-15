@@ -217,6 +217,12 @@ From earlier sessions with the owner:
     and Location, House rules, Check-in, Policies, FAQ, closing band.
     Amenities and house rules became sections of their own, with bigger
     icons (owner, 2026-12-13; they sat side by side inside About).
+  - Two heading tiers (owner, 2026-12-15, after the critique): Gallery,
+    About, Houses, Reviews, Host and FAQ are numbered chapters (01-06);
+    Amenities, House rules, Check-in and Policies are fine print, with a
+    smaller heading (24/30px) and no "0N" mark. Their "show all" opens in
+    place (was a dialog). About lists capacity and the address as plain
+    lines, the address linking to the map.
   - Motion only on the hero entrance and scroll cue, `SectionMark`, and
     `SectionHeading`. Widened by the owner 2026-11-13: the hero name rises
     from a mask and its photo settles; photos (gallery, houses) unveil
@@ -225,6 +231,10 @@ From earlier sessions with the owner:
     link's arrow nudges on hover. All once, never looping, nothing on text
     blocks or buttons; off under reduced motion (`RevealScope`, `CountUp`
     in `src/components/booking/reveal.tsx`, CSS in `globals.css`).
+  - Section headings are in place in the server HTML (owner, 2026-12-15,
+    after the critique): only those below the fold wait under their mask,
+    once the page has hydrated. They had sat hidden from the moment the
+    page showed until hydration. The slide-up and the mark's line stay.
   - The verified badge shows only for verified hosts; "last booking" only
     within 30 days.
   - Blocked hosts show the unavailable notice. Their `/book` redirects to
@@ -299,8 +309,40 @@ From earlier sessions with the owner:
   and the desktop dropdown hold the same booking tools on `/[slug]` and
   `/book`: check-in / check-out, change house / dates, write a review
   (`/book` adds "ดูรายละเอียดที่พัก" first and "ทำรายการจองต่อ"; the
-  landing's phone menu keeps its Book pill). The landing's section links
-  stay only in its xl header row; Location and Policies have no menu link.
+  landing's phone menu keeps its Book pill). Since 2026-12-15 (owner, after
+  the critique) the landing's phone/tablet menu leads with its section links,
+  the same six chapters as its xl header row (Amenities swapped for Host),
+  and the booking tools sit in the smaller list under Book. Location and
+  Policies are reached from About's address and the houses' cancellation
+  line. The language switcher on `/`, `/[slug]` and `/book` is a "TH / EN"
+  text button, one tap to switch (owner, 2026-12-15; flag emoji before).
+  The landing's xl booking menu is named "การจองของฉัน" / "My booking";
+  `/book` keeps the icon. The landing's header links have their own labels
+  (`landing.nav`): Thai as the section titles, English short (Photos, About,
+  Houses, Reviews, Host, FAQ), so both fit the 1280px row.
+- **Pine on `/[slug]` (2026-12-15, after the critique):** filled Pine is the
+  booking action only. The host's phone is an outline pill like the chat;
+  review cards show an ink score with a Star star and initials on Mist 2;
+  impression chips are plain text. Unmatched house rules get the ban icon
+  (owner: every unmatched rule; a host can pick another).
+- **Type on `/[slug]` (2026-12-15, after the critique):** the About
+  description is the reading sans as a lead (18 → 20px), no longer serif
+  (owner). The guest pages' px steps (13/15/17/22/26/28/34/84) are documented
+  in DESIGN.md rather than snapped to Tailwind (owner). Italic and
+  letter-spacing on host text follow its script (`hasThai`), not the page
+  language: an untranslated Thai tagline or name stays upright and unspaced
+  on the English page.
+- **Host card chat and closed notice (2026-12-15, after the critique):** the
+  chat button is Messenger, built from the Facebook page (2026-11-14); a host
+  with no usable Facebook page gets a LINE pill from the LINE ID instead,
+  only when it points at line.me or lin.ee (owner). The closed-booking notice
+  stays "ไม่พร้อมรับจองชั่วคราว" with no next step (owner): sending guests
+  to the host while the host owes the platform invites off-platform bookings.
+  A house without photos shows a fog house icon in its frame from md.
+- **Fine print in one column (2026-12-15, final polish):** check-in, then
+  policies, stacked in the FAQ's centred 820px reading column at every width.
+  Side by side from lg (Mist Ridge, 2026-11-13), the clamped check-in sat
+  beside the policies shown in full and left an ~860px hole (owner).
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".

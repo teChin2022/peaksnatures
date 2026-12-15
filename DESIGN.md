@@ -34,6 +34,7 @@ colors:
   pine: "#1F3A33"
   pine-hover: "#2A4B42"
   pine-deep: "#132622"
+  fog: "#B9C4BD"
   dawn: "#B8935A"
   star: "#8A6A2F"
 typography:
@@ -78,6 +79,60 @@ typography:
     fontSize: "0.75rem"
     fontWeight: 500
     lineHeight: 1.333
+  # Mist Ridge step: the /[slug] About description, 18px on phones
+  lead:
+    fontFamily: "Anuphan, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "1.25rem"
+    fontWeight: 400
+    lineHeight: 1.625
+  # Mist Ridge step: the /[slug] rating score from md
+  figure:
+    fontFamily: "Playfair Display, Noto Serif Thai, serif"
+    fontSize: "5.25rem"
+    fontWeight: 400
+    lineHeight: 0.9
+  # Mist Ridge step: /[slug] house cards from md
+  house-name:
+    fontFamily: "Playfair Display, Noto Serif Thai, serif"
+    fontSize: "2.125rem"
+    fontWeight: 400
+    lineHeight: 1.3
+  # Mist Ridge step: /[slug] house cards on phones; /book house names from md
+  house-name-sm:
+    fontFamily: "Playfair Display, Noto Serif Thai, serif"
+    fontSize: "1.75rem"
+    fontWeight: 400
+    lineHeight: 1.3
+  # Mist Ridge step: /[slug] host card
+  host-name:
+    fontFamily: "Playfair Display, Noto Serif Thai, serif"
+    fontSize: "1.625rem"
+    fontWeight: 400
+    lineHeight: 1.375
+  # Mist Ridge step: footer homestay name, /book empty-state titles
+  name-sm:
+    fontFamily: "Playfair Display, Noto Serif Thai, serif"
+    fontSize: "1.375rem"
+    fontWeight: 400
+    lineHeight: 1.375
+  # Mist Ridge step: FAQ questions, checkout section titles, closing-band button
+  ui-lg:
+    fontFamily: "Anuphan, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "1.0625rem"
+    fontWeight: 400
+    lineHeight: 1.5
+  # Mist Ridge step: guest-page buttons, links, list rows
+  ui:
+    fontFamily: "Anuphan, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "0.9375rem"
+    fontWeight: 500
+    lineHeight: 1.5
+  # Mist Ridge step: guest-page chips, price label, helper lines
+  meta:
+    fontFamily: "Anuphan, ui-sans-serif, system-ui, sans-serif"
+    fontSize: "0.8125rem"
+    fontWeight: 400
+    lineHeight: 1.5
 rounded:
   sm: "6px"
   md: "8px"
@@ -221,6 +276,8 @@ Owner's pick, 2026-11-13, from the `/[slug]` and `/book` prototypes
   (6.79:1), **Ink 3** `#5A6460` small labels. Never lighter for text.
 - **Pine** `#1F3A33` is the one action colour (white on Pine 12.27:1), hover
   **Pine Hover**; **Pine Deep** `#132622` for the footer and dark bands.
+- **Fog** `#B9C4BD`: secondary text and links on Pine Deep (8.81:1), as in
+  both footers; white for anything that must stand out there.
 - **Line** `#D9DDD6` dividers; **Line Strong** `#8A948F` secondary-button
   borders and the section-mark rule.
 - **Star** `#8A6A2F` rating stars. **Dawn** `#B8935A` is decorative only.
@@ -296,13 +353,20 @@ showed). Anuphan's
 variable axis stops at 700, so `font-extrabold` renders at 700.
 
 ### Hierarchy
-- **Display** (serif 400, `text-4xl` → `sm:text-6xl` → `md:text-7xl`, i.e.
-  36 → 60 → 72px, leading-tight): the homestay hero name on `/[slug]`. The
-  platform hero on `/` runs 30 → 72px.
-- **Headline** (serif 400, `text-3xl` → `md:text-4xl`, 30 → 36px,
-  leading-tight): section headings (`SectionHeading`). Closing bands go to
-  `md:text-5xl` (48px).
-- **Title** (serif 400, `text-2xl`, 24px): house names, card titles.
+- **Display** (serif 400): the homestay hero name on `/[slug]`, `text-5xl` →
+  `sm:text-6xl` → `md:text-7xl` → `lg:text-8xl` (48 → 60 → 72 → 96px,
+  leading 1.15). The platform hero on `/` runs 30 → 72px.
+- **Headline** (serif 400, leading 1.22): `/[slug]` chapter headings
+  (`SectionHeading`), `text-3xl` → `md:text-4xl` → `lg:text-5xl` (30 → 36 →
+  48px); the fine-print tier (`SectionHeading minor`: amenities, rules,
+  check-in, policies) 24 → 30px. The closing band runs 36 → 48 → 60px.
+- **Title** (serif 400, `text-2xl`, 24px): card titles; on `/book` house
+  names and checkout step headings go 24 → 28px from md.
+- **Figure** (serif 400, `lining-nums`): the `/[slug]` rating score 72 →
+  84px (48px with few reviews), host figures 30px.
+- **Lead** (sans 400, `text-lg` → `md:text-xl`, 18 → 20px, leading-relaxed):
+  the `/[slug]` About description, the page's one opening paragraph. Sans,
+  like all reading text: it was serif until the 2026-12-15 critique (owner).
 - **Price** (serif 400, `text-3xl`, 30px, `tabular-nums`): nightly prices on
   house rows; the `฿` and "/คืน" sit beside it in body-sm.
 - **Body** (sans 400, 16px, `leading-relaxed` 1.625): running text and every
@@ -314,15 +378,37 @@ variable axis stops at 700, so `font-extrabold` renders at 700.
 - **Caption** (sans 500, 12px): chips, badges, legends, helper lines. The
   floor: nothing smaller.
 
+#### Mist Ridge steps (guest pages)
+The guest pages (`/[slug]`, `/[slug]/book`) set some roles in px between the
+Tailwind steps, sized for Thai at phone widths. They are part of the system,
+recorded here after the 2026-12-15 critique (owner: document, don't snap):
+- **34 / 28px** serif, leading 1.3: house names on the `/[slug]` house cards
+  (28px on phones, 34px from md).
+- **26px** serif: the host's name in the host card.
+- **22px** serif: the homestay name in the footer; empty-state titles on
+  `/book`.
+- **17px** sans: FAQ questions, checkout section titles, the closing band's
+  button.
+- **15px** sans: the guest pages' UI text: buttons, links, "read more",
+  list rows, contact pills, the About facts line.
+- **13px** sans: meta on the guest pages: impression chips, the price label,
+  the phone bar's stay line, helper lines in checkout.
+
+Use these steps for their roles on the guest pages; dashboard and admin keep
+the Tailwind steps above.
+
 ### Named Rules
 **The No-Track Thai Rule.** Letter-spacing and `uppercase` are Latin-only.
 Tracking pulls Thai vowels and tone marks away from their consonants. Gate it
-on the locale or script, as `src/components/booking/booking-footer.tsx` and
-`src/components/full-screen-menu.tsx` already do, and as `SectionMark` does by
-keeping its tracked numerals Latin.
+UI copy on the locale (`src/components/full-screen-menu.tsx`, the footer's
+labels); gate host text (names, taglines) on its script with `hasThai`
+(`src/lib/utils.ts`), since it stays Thai on the English page when untranslated
+(`booking-footer.tsx`, `landing-hero.tsx`). `SectionMark` keeps its tracked
+numerals Latin.
 
 **The Upright Thai Rule.** Never italicise Thai. Noto Serif Thai ships no
 italic, so the browser fakes a slant. Emphasise with Forest colour or weight.
+Host text decides by its script (`hasThai`), not the page language.
 
 **The 12px Floor.** No text under 12px, Thai or Latin. Thai running text is
 14px minimum, 16px in inputs.

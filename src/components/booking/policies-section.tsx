@@ -2,8 +2,8 @@
 
 import { useTranslations } from "next-intl";
 
-import { ExpandableText } from "@/components/booking/expandable-text";
-import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
+import { HTMLContent } from "@/components/ui/html-content";
+import { SectionHeading } from "@/components/booking/section-mark";
 
 interface PoliciesSectionProps {
   content: string | null;
@@ -23,11 +23,11 @@ export function PoliciesSection({ content }: PoliciesSectionProps) {
   // A column of the page's check-in + policies pair (side by side from lg); the page gives the container.
   return (
     <section id="policies" className="min-w-0 scroll-mt-20">
-      <SectionMark />
-      <SectionHeading>{t("title")}</SectionHeading>
-      <div className="mt-7 rounded-[20px] bg-white px-6 py-6 md:px-10 md:py-8">
-        {/* 10 lines on phones too: a policy card spends ~6 on its heading and preamble, so 6 cut the first rule mid-sentence (critique 2026-12-13). */}
-        <ExpandableText html={content as string} clampClassName="line-clamp-10" fadeClassName="from-white via-white/80" />
+      {/* Fine print: the smaller, unnumbered heading tier (critique 2026-12-15). */}
+      <SectionHeading minor>{t("title")}</SectionHeading>
+      <div className="mt-5 rounded-[20px] bg-white px-6 py-6 md:px-10 md:py-8">
+        {/* In full: it is the contract. The 10-line clamp faded out the no-refund clause on phones (critique 2026-12-15). */}
+        <HTMLContent content={content as string} className="leading-relaxed text-ink-2" />
       </div>
     </section>
   );

@@ -6,12 +6,13 @@ import { PoliciesSection } from "@/components/booking/policies-section";
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 
 describe("PoliciesSection", () => {
-  // A policy card spends ~6 lines on its heading and preamble, so 6 lines on phones cut the first
-  // cancellation rule mid-sentence ("…คืนเงินให้ 70%…", critique 2026-12-13). Read more still opens the rest.
-  it("shows 10 lines of the policy before Read more on every width, phones included", () => {
-    const html = renderToStaticMarkup(createElement(PoliciesSection, { content: "<p>นโยบายการยกเลิก</p>" }));
-    expect(html).toContain('class="line-clamp-10"');
-    expect(html).not.toContain("line-clamp-6");
+  // It is the contract: a 6-line clamp cut the first cancellation rule (critique 2026-12-13), then the 10-line one
+  // faded out "น้อยกว่า 7 วัน ขอสงวนสิทธิ์ไม่คืนเงิน" on phones (critique 2026-12-15). Every line shows.
+  it("shows the whole policy, with no clamp and no Read more", () => {
+    const html = renderToStaticMarkup(createElement(PoliciesSection, { content: "<p>นโยบายการยกเลิก</p><p>ไม่คืนเงิน</p>" }));
+    expect(html).toContain("ไม่คืนเงิน");
+    expect(html).not.toContain("line-clamp");
+    expect(html).not.toContain("readMore");
   });
 
   it("renders nothing when the host wrote no policy", () => {

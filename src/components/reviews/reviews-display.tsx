@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect, useRef } from "react";
-import { Star, MessageSquare, Loader2, Sparkles, ThumbsUp, Minus, ThumbsDown, Quote, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Star, MessageSquare, Loader2, ThumbsUp, Minus, ThumbsDown, Quote, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useTranslations, useLocale } from "next-intl";
 import { useSwipe } from "@/hooks/use-swipe";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ import { SectionHeading } from "@/components/booking/section-mark";
 import { CountUp } from "@/components/booking/reveal";
 import { ProvinceLabel } from "@/components/reviews/province-label";
 import { fmtDateStr } from "@/lib/format-date";
+import { billingTodayStr } from "@/lib/billing-dates";
 import { getInitials } from "@/lib/utils";
 // import { RATING_CATEGORIES } from "@/lib/review-constants";
 import type { Review } from "@/types/database";
@@ -42,6 +43,10 @@ const TAG_I18N: Record<string, string> = {
   close_to_nature: "tagCloseToNature", good_value: "tagGoodValue", family_friendly: "tagFamilyFriendly",
   romantic: "tagRomantic", good_wifi: "tagGoodWifi",
 };
+
+// The dialog's Retry and Load more: Mist Ridge's outline pill, like "show all reviews", not shadcn's earth outline.
+const MODAL_BUTTON =
+  "h-11 rounded-full border-line-strong bg-transparent px-5 text-ink shadow-none hover:bg-mist focus-visible:border-line-strong focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2";
 
 const WOULD_RETURN_CONFIG: Record<string, { icon: typeof ThumbsUp; color: string; label: string }> = {
   yes: { icon: ThumbsUp, color: "text-pine", label: "wouldReturnYes" },
@@ -169,11 +174,14 @@ function PhotoLightbox({
   );
 }
 
-/** Avatar, name, where from and when, and the overall score. */
+/**
+ * Avatar, name, where from and when, and the overall score. No Pine here: it is the booking colour, and a Pine score
+ * pill and initials disc on every card put twelve Pine shapes on a desktop screen (critique 2026-12-15).
+ */
 function ReviewHeader({ review, locale }: { review: ReviewWithProvince; locale: string }) {
   return (
     <div className="flex items-start gap-3">
-      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-pine font-serif text-sm text-white">
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-mist-2 font-serif text-sm text-ink">
         {getInitials(review.guest_name)}
       </div>
       <div className="min-w-0 flex-1">
@@ -182,13 +190,14 @@ function ReviewHeader({ review, locale }: { review: ReviewWithProvince; locale: 
         <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5">
           <ProvinceLabel province={review.bookings?.guest_province} locale={locale} />
           <span className="whitespace-nowrap text-xs text-ink-2">
-            {fmtDateStr(review.created_at.split("T")[0], "d MMM yyyy", locale)}
+            {/* The Bangkok day of the instant: the UTC day was a day early before 07:00 (critique 2026-12-15). */}
+            {fmtDateStr(billingTodayStr(new Date(review.created_at)), "d MMM yyyy", locale)}
           </span>
         </div>
       </div>
-      <div className="flex items-center gap-1 rounded-full bg-pine px-2.5 py-1 shrink-0">
-        <Star className="h-3 w-3" style={{ fill: "white", color: "white" }} />
-        <span className="text-xs font-bold text-white">{review.rating}</span>
+      <div className="flex shrink-0 items-center gap-1">
+        <Star className="h-3.5 w-3.5 fill-star text-star" aria-hidden="true" />
+        <span className="text-sm font-semibold text-ink">{review.rating}</span>
       </div>
     </div>
   );
@@ -201,8 +210,8 @@ function ReviewExtras({ review, t }: { review: ReviewWithProvince; t: ReturnType
       {review.impression_tags && review.impression_tags.length > 0 && (
         <div className="mt-2.5 flex flex-wrap gap-1">
           {review.impression_tags.map((tag) => (
-            <span key={tag} className="inline-flex items-center gap-1 rounded-full bg-mist px-3 py-[5px] text-[13px] text-ink-2">
-              <Sparkles className="h-3 w-3 text-pine" />
+            // Plain text: a sparkle on every chip was decoration (critique 2026-12-15).
+            <span key={tag} className="rounded-full bg-mist px-3 py-[5px] text-[13px] text-ink-2">
               {TAG_I18N[tag] ? t(TAG_I18N[tag]) : tag}
             </span>
           ))}
@@ -294,7 +303,8 @@ function ReviewCard({
 
       {/* The guest's words first; the scores support them. */}
       {review.comment && (
-        <p ref={commentRef} className="mt-3 text-base leading-relaxed text-ink line-clamp-3">
+        // text-pretty: no lone word on the last line ("สดชื่น / มาก" at 768 and 1280, critique 2026-12-15).
+        <p ref={commentRef} className="mt-3 text-base leading-relaxed text-pretty text-ink line-clamp-3">
           {review.comment}
         </p>
       )}
@@ -314,8 +324,9 @@ function ReviewCard({
 
       {(commentCut || hasRatings) && (
         <div className="pt-1">
-          <button type="button" onClick={() => onReadMore(review)} className="inline-flex min-h-11 items-center rounded-sm text-xs font-medium text-pine hover:text-pine-hover transition-colors outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2">
-            {t("readMore")} &rarr;
+          {/* The page's one "more" style (ExpandableText, the lists' show all): it was 12px Thai here. */}
+          <button type="button" onClick={() => onReadMore(review)} className="inline-flex min-h-11 items-center rounded-sm text-[15px] font-medium text-pine underline underline-offset-4 hover:text-pine-hover transition-colors outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2">
+            {t("readMore")}
           </button>
         </div>
       )}
@@ -331,7 +342,7 @@ function ModalReviewCard({ review, locale, t, onPhotoClick }: { review: ReviewWi
 
       {/* Comment — full text */}
       {review.comment && (
-        <p className="mt-3 text-base leading-relaxed text-ink whitespace-pre-wrap">{review.comment}</p>
+        <p className="mt-3 text-base leading-relaxed text-pretty text-ink whitespace-pre-wrap">{review.comment}</p>
       )}
 
       {/* Photos — larger */}
@@ -517,7 +528,7 @@ export function ReviewsDisplay({
                   {modalError ? (
                     <>
                       <p role="alert" className="text-sm text-ink">{t("loadError")}</p>
-                      <Button variant="outline" size="sm" onClick={() => fetchMoreModal(modalOffsetRef.current === 0)}>
+                      <Button variant="outline" className={MODAL_BUTTON} onClick={() => fetchMoreModal(modalOffsetRef.current === 0)}>
                         {t("retry")}
                       </Button>
                     </>
@@ -527,7 +538,7 @@ export function ReviewsDisplay({
                     </p>
                   )}
                   {!modalError && hasMoreInModal && (
-                    <Button variant="outline" size="sm" disabled={modalLoading} onClick={() => fetchMoreModal(false)}>
+                    <Button variant="outline" className={MODAL_BUTTON} disabled={modalLoading} onClick={() => fetchMoreModal(false)}>
                       {modalLoading ? (
                         <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t("loadingMore")}</>
                       ) : (

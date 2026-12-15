@@ -26,10 +26,10 @@ export function LandingFooter() {
             <p className="text-3xl font-serif mb-2 text-white">
               Peaksnature
             </p>
-            <p className="text-xs uppercase tracking-[0.2em] text-[#B9C4BD] mb-6">
+            <p className="text-xs uppercase tracking-[0.2em] text-fog mb-6">
               Discover Nature. Stay Local.
             </p>
-            <p className="text-[#B9C4BD] max-w-sm mb-8">
+            <p className="text-fog max-w-sm mb-8">
               {t("tagline")}
             </p>
           </div>
@@ -38,7 +38,7 @@ export function LandingFooter() {
             <h2 className="text-sm font-semibold text-white mb-6">
               {t("discover")}
             </h2>
-            <ul className="space-y-4 text-sm text-[#B9C4BD]">
+            <ul className="space-y-4 text-sm text-fog">
               <li>
                 <a href="#unique-homestays" className="hover:text-white transition-colors">
                   {t("allHomestays")}
@@ -63,7 +63,7 @@ export function LandingFooter() {
               {t("connect")}
             </h2>
             {/* Balanced: at 375 the narrow column split "ความน่า|เชื่อถือ". */}
-            <ul className="space-y-4 text-sm text-[#B9C4BD] text-balance">
+            <ul className="space-y-4 text-sm text-fog text-balance">
               <li>
                 <button
                   onClick={() => setContactOpen(true)}
@@ -87,7 +87,7 @@ export function LandingFooter() {
           </div>
         </div>
 
-        <div className="pt-12 border-t border-white/15 flex flex-col md:flex-row justify-between items-center gap-6 text-xs text-[#B9C4BD]">
+        <div className="pt-12 border-t border-white/15 flex flex-col md:flex-row justify-between items-center gap-6 text-xs text-fog">
           <p>&copy; {new Date().getFullYear()} Peaksnature.com {t("rights")}</p>
           <div className="flex gap-8">
             <Link href="/legal#privacy" className="hover:text-white transition-colors">

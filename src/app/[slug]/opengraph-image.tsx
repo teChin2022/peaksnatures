@@ -2,6 +2,7 @@ import { ImageResponse } from "next/og";
 import sharp from "sharp";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { SITE_NAME } from "@/lib/seo";
+import { hasThai } from "@/lib/utils";
 
 export const alt = "Peaksnature homestay";
 export const size = { width: 1200, height: 630 };
@@ -177,7 +178,7 @@ export default async function Image({ params }: { params: Promise<{ slug: string
                   opacity: 0.9,
                   maxWidth: 1000,
                   lineHeight: 1.3,
-                  fontStyle: "italic",
+                  fontStyle: hasThai(tagline) ? "normal" : "italic", // Thai is never slanted (DESIGN.md)
                 }}
               >
                 {tagline}

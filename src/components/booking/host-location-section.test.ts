@@ -54,8 +54,18 @@ describe("HostLocationSection trust signals", () => {
     expect(call.getAttribute("href")).toBe("tel:0622066259");
   });
 
+  // Critique 2026-12-15 (F2): a filled Pine phone button sat on screen with the Pine Book bar.
+  it("keeps Pine for booking: the phone is an outline pill like the chat", () => {
+    render({ hostPhone: "0622066259", facebookUrl: "https://www.facebook.com/baanmonmok" });
+    const call = container.querySelector('a[href^="tel:"]')!;
+    const chat = container.querySelector('a[href="https://m.me/baanmonmok"]')!;
+    expect(call.className).not.toMatch(/\bbg-pine\b/);
+    expect(call.className).toContain("border-line-strong");
+    expect(call.className.replace(/\s+/g, " ")).toBe(chat.className.replace(/\s+/g, " ").replace("shrink-0 ", ""));
+  });
+
   it("offers a Messenger chat beside the phone, opening outside the page, and no LINE button", () => {
-    render({ hostPhone: "0812345678", facebookUrl: "https://www.facebook.com/baanmonmok" });
+    render({ hostPhone: "0812345678", facebookUrl: "https://www.facebook.com/baanmonmok", lineId: "@baanmonmok" });
     const chat = container.querySelector<HTMLAnchorElement>('a[href="https://m.me/baanmonmok"]');
     expect(chat?.textContent).toContain("chatOnMessenger");
     expect(chat?.target).toBe("_blank");
@@ -67,6 +77,25 @@ describe("HostLocationSection trust signals", () => {
     render({ facebookUrl: "https://www.facebook.com/pages/Baan-Mon-Mok/123456789" });
     const chat = [...container.querySelectorAll<HTMLAnchorElement>("a")].find((a) => a.textContent?.includes("openFacebookPage"));
     expect(chat?.href).toContain("facebook.com");
+  });
+
+  // Critique 2026-12-15 (F29): a host with LINE but no Facebook page had no chat in the card (LINE was a footer
+  // icon only since 2026-11-14). Owner: LINE stands in only when there is no usable Facebook page.
+  it("falls back to a LINE chat when the host has no usable Facebook page", () => {
+    render({ hostPhone: "0812345678", lineId: "@baanmonmok" });
+    const line = container.querySelector<HTMLAnchorElement>('a[href="https://line.me/R/ti/p/%40baanmonmok"]');
+    expect(line?.textContent).toContain("chatOnLine");
+    expect(line?.target).toBe("_blank");
+    expect(line?.rel).toBe("noopener noreferrer");
+    render({ facebookUrl: "javascript:alert(1)", lineId: "baanmonmok" });
+    expect(container.querySelector('a[href="https://line.me/ti/p/~baanmonmok"]')?.textContent).toContain("chatOnLine");
+  });
+
+  it("shows no LINE chat for an address that isn't LINE", () => {
+    render({ lineId: "https://example.com/line" });
+    expect(container.textContent).not.toContain("chatOnLine");
+    render({ lineId: "   " });
+    expect(container.textContent).not.toContain("chatOnLine");
   });
 
   it("shows no chat button without a Facebook page, nor for an address that isn't Facebook", () => {
