@@ -34,6 +34,7 @@ colors:
   pine: "#1F3A33"
   pine-hover: "#2A4B42"
   pine-deep: "#132622"
+  fog: "#B9C4BD"
   dawn: "#B8935A"
   star: "#8A6A2F"
 typography:
@@ -221,6 +222,8 @@ Owner's pick, 2026-11-13, from the `/[slug]` and `/book` prototypes
   (6.79:1), **Ink 3** `#5A6460` small labels. Never lighter for text.
 - **Pine** `#1F3A33` is the one action colour (white on Pine 12.27:1), hover
   **Pine Hover**; **Pine Deep** `#132622` for the footer and dark bands.
+- **Fog** `#B9C4BD`: secondary text and links on Pine Deep (8.81:1), as in
+  both footers; white for anything that must stand out there.
 - **Line** `#D9DDD6` dividers; **Line Strong** `#8A948F` secondary-button
   borders and the section-mark rule.
 - **Star** `#8A6A2F` rating stars. **Dawn** `#B8935A` is decorative only.

@@ -54,6 +54,16 @@ describe("HostLocationSection trust signals", () => {
     expect(call.getAttribute("href")).toBe("tel:0622066259");
   });
 
+  // Critique 2026-12-15 (F2): a filled Pine phone button sat on screen with the Pine Book bar.
+  it("keeps Pine for booking: the phone is an outline pill like the chat", () => {
+    render({ hostPhone: "0622066259", facebookUrl: "https://www.facebook.com/baanmonmok" });
+    const call = container.querySelector('a[href^="tel:"]')!;
+    const chat = container.querySelector('a[href="https://m.me/baanmonmok"]')!;
+    expect(call.className).not.toMatch(/\bbg-pine\b/);
+    expect(call.className).toContain("border-line-strong");
+    expect(call.className.replace(/\s+/g, " ")).toBe(chat.className.replace(/\s+/g, " ").replace("shrink-0 ", ""));
+  });
+
   it("offers a Messenger chat beside the phone, opening outside the page, and no LINE button", () => {
     render({ hostPhone: "0812345678", facebookUrl: "https://www.facebook.com/baanmonmok" });
     const chat = container.querySelector<HTMLAnchorElement>('a[href="https://m.me/baanmonmok"]');

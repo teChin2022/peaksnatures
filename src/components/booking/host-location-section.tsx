@@ -115,9 +115,10 @@ export function HostLocationSection({
             {(hostPhone || chat) && (
               <div className="mt-5 flex flex-wrap justify-center gap-2.5 md:justify-start">
                 {hostPhone && (
+                  // An outline pill like the chat beside it: Pine fills only the booking action (critique 2026-12-15).
                   <a
                     href={`tel:${hostPhone}`}
-                    className="inline-flex min-h-12 items-center gap-2 whitespace-nowrap rounded-full bg-pine px-6 text-[15px] font-medium text-white transition-colors hover:bg-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+                    className="inline-flex min-h-12 items-center gap-2 whitespace-nowrap rounded-full border border-line-strong px-6 text-[15px] font-medium text-ink transition-colors hover:bg-mist outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
                   >
                     <Phone className="h-4 w-4" />
                     {formatThaiPhone(hostPhone)}

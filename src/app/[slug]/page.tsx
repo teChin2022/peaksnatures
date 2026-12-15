@@ -167,22 +167,19 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
       }
     : null;
 
-  const ta = await getTranslations("about");
-  const tg = await getTranslations("gallery");
-  const tr = await getTranslations("reviews");
-  const tf = await getTranslations("faq");
-  const trm = await getTranslations("rooms");
   const tl = await getTranslations("landing");
   // Section links: the header's xl row, and the phone menu above the booking tools. The numbered
   // chapters only, in page order (the fine print is reached from them: critique 2026-12-15), and
   // only to the sections that render: each one hides itself when empty.
+  // Their own labels, not the section titles: the English titles were too long for the 1280px header row (owner,
+  // 2026-12-15). Thai reads as the titles do.
   const navItems = [
-    ...(photos.length > 0 ? [{ href: "#gallery", label: tg("title") }] : []),
-    { href: "#about", label: ta("title") },
-    ...(landingRooms.length > 0 ? [{ href: "#rooms", label: trm("title") }] : []),
-    ...(reviewCount > 0 ? [{ href: "#reviews", label: tr("title") }] : []),
-    { href: "#host", label: tl("meetHost") },
-    ...(faqItems.length > 0 ? [{ href: "#faq", label: tf("title") }] : []),
+    ...(photos.length > 0 ? [{ href: "#gallery", label: tl("nav.photos") }] : []),
+    { href: "#about", label: tl("nav.about") },
+    ...(landingRooms.length > 0 ? [{ href: "#rooms", label: tl("nav.houses") }] : []),
+    ...(reviewCount > 0 ? [{ href: "#reviews", label: tl("nav.reviews") }] : []),
+    { href: "#host", label: tl("nav.host") },
+    ...(faqItems.length > 0 ? [{ href: "#faq", label: tl("nav.faq") }] : []),
   ];
 
   return (

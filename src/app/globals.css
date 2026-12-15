@@ -41,6 +41,7 @@
   --color-pine: #1F3A33;
   --color-pine-hover: #2A4B42;
   --color-pine-deep: #132622;
+  --color-fog: #B9C4BD; /* secondary text on Pine Deep (footers), 8.81:1 */
   --color-dawn: #B8935A;
   --color-star: #8A6A2F;
   --color-sidebar-ring: var(--sidebar-ring);

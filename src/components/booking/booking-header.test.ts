@@ -86,6 +86,18 @@ describe("BookingHeader", () => {
     expect(links).toEqual(["#about", "#reviews", "/baan/book", "/baan/check-in-out", "/baan/change-booking", "/baan/reviews"]);
   });
 
+  // Critique 2026-12-15 (F3): on the landing's xl row, beside six section links, an icon-only ≡ read as "more links".
+  it("names the landing's wide-screen booking menu in words, and keeps /book's as it was", () => {
+    render({ bookHref: "/baan/book", navItems: [{ href: "#about", label: "about" }] });
+    const landing = container.querySelector('button[aria-haspopup="menu"]')!;
+    expect(landing.textContent).toBe("myBooking");
+    expect(landing.hasAttribute("aria-label")).toBe(false);
+    render({});
+    const book = container.querySelector('button[aria-haspopup="menu"]')!;
+    expect(book.getAttribute("aria-label")).toBe("aria");
+    expect(book.textContent).toBe("");
+  });
+
   it("gives the booking page the same tools, after a link back to the homestay's page", () => {
     render({ resumeEnabled: true });
     // On /book the phone menu's trigger is named "ตัวเลือกการจอง" (bookingMenu.aria); it comes before the desktop dropdown's.

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import en from "../messages/en.json";
 import {
   CREATED_ID,
   T,
@@ -327,6 +328,54 @@ test.describe("landing booking facts", () => {
 });
 
 // Critique 2026-12-15: on a 10k px phone page the menu held only the booking tools, and "where" first appeared under the map.
+// Critique 2026-12-15 (F19, F3): the flag-emoji language menu became one "TH / EN" button on every guest page, and the
+// landing's wide-screen booking menu is named in words instead of an icon beside six section links.
+test.describe("the landing header", () => {
+  test("switches the page to English and back in one tap each", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    const rooms = page.locator("#rooms h2");
+    await expect(rooms).toHaveText(T.rooms.title);
+    const toEnglish = page.getByRole("button", { name: `${T.bookingMenu.languageAria} TH / EN`, exact: true });
+    await toEnglish.click();
+    await expect(rooms).toHaveText(en.rooms.title);
+    await page.getByRole("button", { name: `${en.bookingMenu.languageAria} TH / EN`, exact: true }).click();
+    await expect(rooms).toHaveText(T.rooms.title);
+  });
+
+  test("names the wide-screen booking menu, which opens the booking tools", async ({ page, context }, testInfo) => {
+    test.skip(testInfo.project.name !== "desktop", "The named menu shows from 1280px; phones use the full-screen menu.");
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    await page.getByRole("button", { name: T.bookingMenu.myBooking, exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: T.bookingMenu.checkInOut })).toBeVisible();
+    await page.keyboard.press("Escape");
+    // The row fits on one line in both languages: the first English attempt wrapped every link and button onto two
+    // lines without overflowing, and the Thai name touched the first link.
+    const headerRow = () =>
+      page.locator("nav > div").first().evaluate((row) => {
+        const groups = [...row.children].filter((g) => g.getBoundingClientRect().width > 0).map((g) => g.getBoundingClientRect());
+        const items = [...row.querySelectorAll("a, button")].filter((el) => el.getBoundingClientRect().width > 0);
+        return {
+          wrapped: items.filter((el) => el.getBoundingClientRect().height > 44 || el.getClientRects().length > 1).map((el) => el.textContent),
+          closestGap: Math.min(...groups.slice(1).map((g, i) => g.left - groups[i].right)),
+        };
+      });
+    await page.evaluate(() => window.scrollTo(0, 1400));
+    for (const lang of ["th", "en"]) {
+      if (lang === "en") {
+        await page.getByRole("button", { name: `${T.bookingMenu.languageAria} TH / EN`, exact: true }).click();
+        await expect(page.locator('nav a[href="#about"]')).toHaveText(en.landing.nav.about);
+      }
+      const { wrapped, closestGap } = await headerRow();
+      expect(wrapped, lang).toEqual([]);
+      expect(closestGap, lang).toBeGreaterThanOrEqual(20);
+    }
+  });
+});
+
 test.describe("finding your way on the landing", () => {
   test("the phone menu lists the sections first and jumps to one, the booking tools under them", async ({ page, context }, testInfo) => {
     test.skip(testInfo.project.name !== "phone", "the full-screen menu is the phone and tablet menu");
@@ -336,7 +385,7 @@ test.describe("finding your way on the landing", () => {
     await page.getByRole("button", { name: T.common.menu, exact: true }).click();
     const menu = page.getByRole("dialog");
     await expect(menu.getByRole("link", { name: T.bookingMenu.checkInOut })).toBeVisible();
-    await menu.getByRole("link", { name: T.rooms.title, exact: true }).click();
+    await menu.getByRole("link", { name: T.landing.nav.houses, exact: true }).click();
     await expect(menu).toBeHidden();
     await expect(page.locator("#rooms h2")).toBeInViewport();
   });

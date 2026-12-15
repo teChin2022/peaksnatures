@@ -35,6 +35,7 @@
       "pine": { "role": "primary", "displayName": "Pine", "canonical": "#1F3A33", "tonalRamp": ["#132622", "#1F3A33", "#2A4B42", "#E3EAE5", "#F3F4F1"] },
       "pine-hover": { "role": "primary", "displayName": "Pine Hover", "canonical": "#2A4B42", "tonalRamp": ["#132622", "#1F3A33", "#2A4B42", "#E3EAE5", "#F3F4F1"] },
       "pine-deep": { "role": "primary", "displayName": "Pine Deep", "canonical": "#132622", "tonalRamp": ["#132622", "#1F3A33", "#2A4B42", "#E3EAE5", "#F3F4F1"] },
+      "fog": { "role": "neutral", "displayName": "Fog", "canonical": "#B9C4BD", "tonalRamp": ["#132622", "#B9C4BD", "#F3F4F1"] },
       "dawn": { "role": "accent", "displayName": "Dawn", "canonical": "#B8935A", "tonalRamp": ["#8A6A2F", "#B8935A", "#E8DCC8"] },
       "star": { "role": "accent", "displayName": "Star", "canonical": "#8A6A2F", "tonalRamp": ["#8A6A2F", "#B8935A", "#E8DCC8"] }
     },

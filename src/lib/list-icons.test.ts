@@ -54,9 +54,19 @@ describe("autoIconKey", () => {
     expect(autoIconKey("วิวแม่น้ำ", "amenity")).toBe("river"); // not the generic วิว
   });
 
+  // Critique 2026-12-15 (F16): an unmatched rule showed ⓘ, which reads "note", not "not allowed". Owner: the ban sign
+  // for every unmatched rule; a host can still pick another icon.
   it("falls back to each list's default for words it does not know", () => {
     expect(autoIconKey("บ้านไม้ทั้งหลัง", "amenity")).toBe("check");
-    expect(autoIconKey("ปฏิบัติตามคำแนะนำของเจ้าของบ้าน", "rule")).toBe("info");
+    expect(autoIconKey("ปฏิบัติตามคำแนะนำของเจ้าของบ้าน", "rule")).toBe("ban");
+  });
+
+  // Thai keyboards let น้ำ be typed as น + nikhahit + mai tho + sara aa (นํ้า): it looks the same, but missed every
+  // น้ำ keyword, so a host's water heater got the ✓ fallback.
+  it("matches น้ำ typed with the split vowel", () => {
+    expect(autoIconKey("เครื่องทำน\u0E4D\u0E49\u0E32อุ่น", "amenity")).toBe("hot-water");
+    expect(autoIconKey("ห้ามว่ายน\u0E4D\u0E49\u0E32ในลำธาร", "rule")).toBe("pool");
+    expect(autoIconKey("ห้ามท\u0E4D\u0E32ลายทรัพย์สิน", "rule")).toBe("damage"); // ทำลาย, sara am split without a tone mark
   });
 });
 

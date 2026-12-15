@@ -49,7 +49,8 @@ export const RULE_PRESETS = [
   "ปิดไฟและเครื่องใช้ไฟฟ้าเมื่อออกจากบ้าน (Turn off lights and appliances when leaving)",
 ];
 
-export const FALLBACK_ICON: Record<ListKind, string> = { amenity: "check", rule: "info" };
+// Rules: the ban sign, since most house rules forbid something (critique 2026-12-15, owner; ⓘ read as "note").
+export const FALLBACK_ICON: Record<ListKind, string> = { amenity: "check", rule: "ban" };
 
 // First match wins, so a specific phrase sits above any word it contains
 // (river before the generic "วิว", ไฟฟ้า before ไฟ). Thai has no word
@@ -128,7 +129,8 @@ export function withoutLatinGloss(label: string): string {
 
 /** The icon an amenity or rule gets from its own words, or the list's fallback. */
 export function autoIconKey(label: string, kind: ListKind): string {
-  const text = label.toLowerCase();
+  // นํ้า (nikhahit + tone + sara aa) looks like น้ำ but is typed apart: join it to sara am so the keywords match.
+  const text = label.toLowerCase().replace(/\u0E4D([\u0E48-\u0E4B]?)\u0E32/g, "$1\u0E33");
   return ICON_RULES[kind].find(([pattern]) => pattern.test(text))?.[1] ?? FALLBACK_ICON[kind];
 }
 

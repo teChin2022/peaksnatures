@@ -314,7 +314,17 @@ From earlier sessions with the owner:
   the same six chapters as its xl header row (Amenities swapped for Host),
   and the booking tools sit in the smaller list under Book. Location and
   Policies are reached from About's address and the houses' cancellation
-  line.
+  line. The language switcher on `/`, `/[slug]` and `/book` is a "TH / EN"
+  text button, one tap to switch (owner, 2026-12-15; flag emoji before).
+  The landing's xl booking menu is named "การจองของฉัน" / "My booking";
+  `/book` keeps the icon. The landing's header links have their own labels
+  (`landing.nav`): Thai as the section titles, English short (Photos, About,
+  Houses, Reviews, Host, FAQ), so both fit the 1280px row.
+- **Pine on `/[slug]` (2026-12-15, after the critique):** filled Pine is the
+  booking action only. The host's phone is an outline pill like the chat;
+  review cards show an ink score with a Star star and initials on Mist 2;
+  impression chips are plain text. Unmatched house rules get the ban icon
+  (owner: every unmatched rule; a host can pick another).
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".

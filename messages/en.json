@@ -266,6 +266,14 @@
     "button": "Book your stay"
   },
   "landing": {
+    "nav": {
+      "photos": "Photos",
+      "about": "About",
+      "houses": "Houses",
+      "reviews": "Reviews",
+      "host": "Host",
+      "faq": "FAQ"
+    },
     "discover": "Discover the place",
     "meetHost": "Meet your host",
     "viewDetails": "View property details"
@@ -2402,13 +2410,12 @@
   },
   "bookingMenu": {
     "aria": "Booking actions",
+    "myBooking": "My booking",
     "close": "Close menu",
     "checkInOut": "Check-in / Check-out",
     "changeBooking": "Change House / Date",
     "resumeBooking": "Pay for Your Booking",
-    "languageAria": "Change language",
-    "english": "English",
-    "thai": "ไทย"
+    "languageAria": "Change language"
   },
   "guestAiAsk": {
     "title": "Ask the homestay's assistant",

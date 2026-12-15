@@ -151,15 +151,15 @@ export function BookingFooter({
 
           {/* Contact */}
           <div className="flex flex-col items-center gap-2.5 sm:items-start">
-            <p className={`text-xs font-semibold text-[#B9C4BD] ${latin ? "uppercase tracking-[0.15em]" : ""}`}>{t("contact")}</p>
-            <p className="flex items-start gap-2 text-sm text-[#B9C4BD]">
+            <p className={`text-xs font-semibold text-fog ${latin ? "uppercase tracking-[0.15em]" : ""}`}>{t("contact")}</p>
+            <p className="flex items-start gap-2 text-sm text-fog">
               <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-line-strong" />
               <span>{location}</span>
             </p>
             {hostPhone && (
               <a
                 href={`tel:${hostPhone}`}
-                className={`flex min-h-11 items-center gap-2 rounded-sm text-sm text-[#B9C4BD] transition-colors hover:text-white ${FOCUS_RING}`}
+                className={`flex min-h-11 items-center gap-2 rounded-sm text-sm text-fog transition-colors hover:text-white ${FOCUS_RING}`}
               >
                 <Phone className="h-4 w-4 shrink-0 text-line-strong" />
                 {/* 0812345678 → 081-234-5678; any other shape is shown as entered */}
@@ -174,7 +174,7 @@ export function BookingFooter({
 
         {/* Bottom bar: copyright + legal */}
         <div className="flex flex-col items-center gap-2 sm:flex-row sm:justify-between">
-          <p className="text-xs text-[#B9C4BD]">
+          <p className="text-xs text-fog">
             {/* Names the homestay: "© 2026 สงวนลิขสิทธิ์" named no one (critique 2026-12-15; white-label, owner's pick). */}
             {t("copyright", { year: String(new Date().getFullYear()), name: homestayName })}
           </p>
@@ -183,7 +183,7 @@ export function BookingFooter({
               href="/legal#privacy"
               target="_blank"
               rel="noopener noreferrer"
-              className={`inline-flex min-h-11 items-center rounded-sm text-xs text-[#B9C4BD] hover:text-white transition-colors ${FOCUS_RING}`}
+              className={`inline-flex min-h-11 items-center rounded-sm text-xs text-fog hover:text-white transition-colors ${FOCUS_RING}`}
             >
               {tc("privacy")}
             </a>
@@ -192,7 +192,7 @@ export function BookingFooter({
               href="/legal#terms"
               target="_blank"
               rel="noopener noreferrer"
-              className={`inline-flex min-h-11 items-center rounded-sm text-xs text-[#B9C4BD] hover:text-white transition-colors ${FOCUS_RING}`}
+              className={`inline-flex min-h-11 items-center rounded-sm text-xs text-fog hover:text-white transition-colors ${FOCUS_RING}`}
             >
               {tc("terms")}
             </a>
