@@ -301,7 +301,8 @@ function ReviewCard({
 
       {/* The guest's words first; the scores support them. */}
       {review.comment && (
-        <p ref={commentRef} className="mt-3 text-base leading-relaxed text-ink line-clamp-3">
+        // text-pretty: no lone word on the last line ("สดชื่น / มาก" at 768 and 1280, critique 2026-12-15).
+        <p ref={commentRef} className="mt-3 text-base leading-relaxed text-pretty text-ink line-clamp-3">
           {review.comment}
         </p>
       )}
@@ -339,7 +340,7 @@ function ModalReviewCard({ review, locale, t, onPhotoClick }: { review: ReviewWi
 
       {/* Comment — full text */}
       {review.comment && (
-        <p className="mt-3 text-base leading-relaxed text-ink whitespace-pre-wrap">{review.comment}</p>
+        <p className="mt-3 text-base leading-relaxed text-pretty text-ink whitespace-pre-wrap">{review.comment}</p>
       )}
 
       {/* Photos — larger */}

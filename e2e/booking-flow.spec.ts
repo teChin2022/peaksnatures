@@ -538,6 +538,25 @@ test.describe("Thai typography", () => {
     expect(spacing.latin.every((s) => s !== "normal")).toBe(true);
   });
 
+  // Critique 2026-12-15 (F35): the hero tagline's italic and the footer name's letter-spacing followed the page's
+  // language, so the English page slanted and spaced the host's untranslated Thai. They follow the text's script now.
+  test("neither slants nor letter-spaces Thai on the English page", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}`);
+    await page.getByRole("button", { name: `${T.bookingMenu.languageAria} TH / EN`, exact: true }).click();
+    await expect(page.locator("#rooms h2")).toHaveText(en.rooms.title);
+    await page.waitForLoadState("networkidle");
+
+    const bad = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("body *")]
+        .filter((el) => [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && /[\u0E00-\u0E7F]/.test(n.textContent ?? "")))
+        .filter((el) => getComputedStyle(el).fontStyle === "italic" || getComputedStyle(el).letterSpacing !== "normal")
+        .map((el) => `${el.tagName} "${el.textContent!.slice(0, 30)}"`),
+    );
+    expect(bad).toEqual([]);
+  });
+
   // Critique 2026-12-13: Chrome's Thai dictionary split the closing headline พัก|ผ่อน on phones and left ไป alone at 1280,
   // and left lone words (เพิ่ม|เติม, กลาง|คืน) on the last lines of host text. The title marks its whole words with <nw>.
   test("keeps the closing headline's marked words whole, and wraps host text pretty", async ({ page, context }) => {

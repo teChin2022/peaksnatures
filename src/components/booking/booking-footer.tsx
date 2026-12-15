@@ -1,7 +1,7 @@
 import Image from "next/image";
 import { MapPin, Phone } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { lineUrl } from "@/lib/utils";
+import { hasThai, lineUrl } from "@/lib/utils";
 import { formatThaiPhone } from "@/lib/format-phone";
 
 interface SocialLinks {
@@ -66,7 +66,8 @@ export function BookingFooter({
 }: BookingFooterProps) {
   const t = useTranslations("bookingFooter");
   const tc = useTranslations("common");
-  // Spaced capitals for Latin only: letter-spacing breaks Thai vowel and tone marks.
+  // Spaced capitals for Latin only: letter-spacing breaks Thai vowel and tone marks. The labels are the page's copy;
+  // the name is the host's, and can be Thai on the English page.
   const latin = useLocale() === "en";
 
   const hasSocials = socialLinks && (
@@ -92,7 +93,7 @@ export function BookingFooter({
                 />
               )}
               <div className="text-left">
-                <h3 className={`font-serif text-[22px] text-white ${latin ? "tracking-wide" : ""}`}>
+                <h3 className={`font-serif text-[22px] text-white ${hasThai(homestayName) ? "" : "tracking-wide"}`}>
                   {homestayName}
                 </h3>
               </div>

@@ -227,6 +227,8 @@ describe("ReviewsDisplay cards", () => {
     expect(card.className).not.toContain("h-full");
     expect(card.querySelector("p")!.className).toContain("text-ink ");
     expect(card.querySelector("p")!.className).not.toContain("text-ink-2");
+    // No lone word on the comment's last line (critique 2026-12-15, F33).
+    expect(card.querySelector("p")!.className).toContain("text-pretty");
   });
 
   it("describe review photos in the visitor's language, by whose review they are from", () => {

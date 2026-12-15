@@ -325,6 +325,13 @@ From earlier sessions with the owner:
   review cards show an ink score with a Star star and initials on Mist 2;
   impression chips are plain text. Unmatched house rules get the ban icon
   (owner: every unmatched rule; a host can pick another).
+- **Type on `/[slug]` (2026-12-15, after the critique):** the About
+  description is the reading sans as a lead (18 → 20px), no longer serif
+  (owner). The guest pages' px steps (13/15/17/22/26/28/34/84) are documented
+  in DESIGN.md rather than snapped to Tailwind (owner). Italic and
+  letter-spacing on host text follow its script (`hasThai`), not the page
+  language: an untranslated Thai tagline or name stays upright and unspaced
+  on the English page.
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".

@@ -123,6 +123,15 @@ describe("AboutSection", () => {
   const about = (props: { location?: string; hasMap?: boolean } = {}) =>
     act(() => root.render(createElement(AboutSection, { description: "<p>Hello</p>", maxGuests: 4, location: "", hasMap: false, ...props })));
 
+  // Critique 2026-12-15 (F26): the description was serif at 20-24px; DESIGN.md keeps the serif for names, headings and
+  // prices. Owner: the sans, a step above body so it still opens the page.
+  it("sets the description in the reading sans, as a lead", () => {
+    about();
+    const body = [...container.querySelectorAll("div")].find((d) => d.innerHTML === "<p>Hello</p>")!;
+    expect(body.className).not.toContain("font-serif");
+    expect(body.className).toMatch(/\btext-lg\b.*\bmd:text-xl\b/);
+  });
+
   it("no longer holds the amenities or rules", () => {
     about();
     expect(container.querySelector("#amenities, #rules, h3")).toBeNull();

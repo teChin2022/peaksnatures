@@ -116,7 +116,8 @@ export function AboutSection({ description, maxGuests, location, hasMap }: About
             <ExpandableText
               html={description}
               clampClassName="line-clamp-6 md:line-clamp-8"
-              textClassName="font-serif text-xl leading-[1.6] text-ink md:text-2xl"
+              // The reading sans a step above body, so it still opens the page (owner, critique 2026-12-15: it was serif).
+              textClassName="text-lg leading-relaxed text-ink md:text-xl"
               fadeClassName="from-mist via-mist/80"
             />
             {/* Who fits and where it is, as plain lines (critique 2026-12-15): "where" first appeared under the map,
