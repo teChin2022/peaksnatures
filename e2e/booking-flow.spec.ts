@@ -328,26 +328,36 @@ test.describe("landing booking facts", () => {
 
   // Final polish 2026-12-15: side by side from lg, the clamped check-in card (about 400px) sat beside the policies shown
   // in full (1,260-1,470px), leaving an 860px hole. Owner: one reading column, the FAQ's 820px, at every width.
-  test("stacks the check-in info and policies in the FAQ's reading column", async ({ page, context }) => {
+  // Re-critique layout 2026-12-16 (F20, F24/F11): the house rules sat 166px left of that column, and the page's reading
+  // ended on the policies' no-refund line. The FAQ now comes first, then rules, check-in and policies.
+  test("reads the FAQ, then house rules, check-in and policies, down one 820px column", async ({ page, context }) => {
     const slug = requireSlug();
     session = await startSession(page, context);
     await page.goto(`/${slug}`);
-    const policies = page.locator("#policies");
-    test.skip((await policies.count()) === 0, "The E2E host wrote no policies.");
+    const faq = page.locator("#faq");
+    test.skip((await faq.count()) === 0 || (await page.locator("#policies").count()) === 0, "The E2E host needs a FAQ and policies.");
     // The streamed page is revealed a moment after load: measured before that, every box sat at left 0.
-    await expect(policies).toBeVisible();
-    const boxes = await policies.evaluate((pol) => {
-      const box = (el: Element) => el.getBoundingClientRect();
-      const faq = document.querySelector("#faq > div");
-      return {
-        blocks: [...pol.parentElement!.children].map((el) => ({ left: box(el).left, top: box(el).top, bottom: box(el).bottom, width: box(el).width })),
-        faq: faq ? { left: box(faq).left, width: box(faq).width } : null,
+    await expect(faq).toBeVisible();
+    const pad = page.viewportSize()!.width < 640 ? 16 : 24;
+    const blocks = await page.evaluate((pad) => {
+      const box = (el: Element | null, inset: number) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { id: el.closest("section")!.id || "check-in", left: r.left + inset, top: r.top, bottom: r.bottom, width: r.width - 2 * inset };
       };
-    });
-    for (const [i, block] of boxes.blocks.entries()) {
-      expect(block.width).toBeLessThanOrEqual(820);
-      if (boxes.faq) expect(Math.abs(block.left - (boxes.faq.left + (page.viewportSize()!.width < 640 ? 16 : 24)))).toBeLessThanOrEqual(1);
-      if (i > 0) expect(block.top).toBeGreaterThanOrEqual(boxes.blocks[i - 1].bottom);
+      const policies = document.querySelector("#policies")!;
+      return [
+        box(document.querySelector("#faq > div"), pad), // the column, padded
+        box(document.querySelector("#rules > div"), pad),
+        box(policies.previousElementSibling, 0), // check-in, already inside the padded column
+        box(policies, 0),
+      ].filter((b) => b !== null);
+    }, pad);
+    expect(blocks.map((b) => b.id)).toEqual(["faq", "rules", "check-in", "policies"]);
+    for (const [i, block] of blocks.entries()) {
+      expect(block.width).toBeLessThanOrEqual(820 - 2 * pad);
+      expect(Math.abs(block.left - blocks[0].left)).toBeLessThanOrEqual(1);
+      if (i > 0) expect(block.top).toBeGreaterThanOrEqual(blocks[i - 1].bottom);
     }
   });
 });
@@ -428,6 +438,25 @@ test.describe("finding your way on the landing", () => {
     const directions = page.locator("#location").getByRole("link", { name: T.about.directions });
     await expect(directions).toHaveAttribute("href", /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=/);
     await expect(directions).toHaveAttribute("target", "_blank");
+  });
+
+  // Re-critique 2026-12-16 (F1): flex-1 (basis 0%) in the auto-height map card shrank the map to 150px below lg.
+  test("keeps the map's height on phones and tablets", async ({ page, context }, testInfo) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    const map = page.locator("#location iframe");
+    test.skip((await map.count()) === 0, "The E2E homestay has no map.");
+    await expect(map).toBeVisible();
+    const height = async () => Math.round((await map.boundingBox())!.height);
+    if (testInfo.project.name === "phone") {
+      expect(await height()).toBe(288);
+    } else {
+      await page.setViewportSize({ width: 768, height: 1024 });
+      await expect.poll(height).toBe(384);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await expect.poll(height).toBeGreaterThanOrEqual(320);
+    }
   });
 });
 

@@ -186,7 +186,8 @@ export function HostLocationSection({
               {/* The tint holds the map's place until Google's frame paints: blank white read as broken. */}
               <iframe
                 src={mapEmbedUrl}
-                className="h-72 w-full flex-1 bg-mist-2 md:h-96 lg:h-auto lg:min-h-[320px]"
+                // flex-1 from lg only: its 0% basis in the auto-height card shrank the map to 150px below lg (re-critique 2026-12-16).
+                className="h-72 w-full bg-mist-2 md:h-96 lg:h-auto lg:min-h-[320px] lg:flex-1"
                 loading="lazy"
                 allowFullScreen
                 referrerPolicy="no-referrer-when-downgrade"

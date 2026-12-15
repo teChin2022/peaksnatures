@@ -266,6 +266,9 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           mapEmbedUrl={homestay.map_embed_url}
         />
 
+        {/* The FAQ before the fine print, so the reading doesn't end on the no-refund line (owner, re-critique 2026-12-16). */}
+        <FaqSection items={homestay.faq} />
+
         {/* House rules lead the fine print (owner, 2026-12-13). */}
         <ListSection kind="rule" labels={homestay.prohibitions} icons={prohibitionIcons} />
 
@@ -275,7 +278,6 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           <CheckInInfoSection content={homestay.check_in_info} />
           <PoliciesSection content={homestay.policies} />
         </div>
-        <FaqSection items={homestay.faq} />
 
         <LandingCta bookHref={bookHref} bookingDisabled={!canBook} imageUrl={homestay.hero_image_url} quickOnly={quickOnly} name={homestay.name} />
         </RevealScope>

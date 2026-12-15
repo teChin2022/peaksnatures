@@ -214,7 +214,9 @@ density change.
 From earlier sessions with the owner:
 - **`/[slug]` landing (2026-11-05):**
   - Section order: Hero, Gallery, About, Amenities, Houses, Reviews, Host
-    and Location, House rules, Check-in, Policies, FAQ, closing band.
+    and Location, FAQ, House rules, Check-in, Policies, closing band. The
+    FAQ moved before the fine print so the reading doesn't end on the
+    no-refund line (owner, re-critique 2026-12-16; it came last before).
     Amenities and house rules became sections of their own, with bigger
     icons (owner, 2026-12-13; they sat side by side inside About).
   - Two heading tiers (owner, 2026-12-15, after the critique): Gallery,
@@ -341,6 +343,8 @@ From earlier sessions with the owner:
   A house without photos shows a fog house icon in its frame from md.
 - **Fine print in one column (2026-12-15, final polish):** check-in, then
   policies, stacked in the FAQ's centred 820px reading column at every width.
+  House rules joined the column on 2026-12-16 (re-critique F20: they sat
+  166px left of it), two to a row from sm.
   Side by side from lg (Mist Ridge, 2026-11-13), the clamped check-in sat
   beside the policies shown in full and left an ~860px hole (owner).
 - **Harden round (2026-12-16, re-critique F7/F2/F14/F15):** on `/[slug]`,
