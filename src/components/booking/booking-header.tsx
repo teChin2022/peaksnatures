@@ -81,16 +81,17 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
     e.preventDefault();
   };
 
-  // Phones and tablets: the booking tools, the same on both pages (owner, 2026-11-15). The
-  // landing's section links stay in its xl header row only. "ทำรายการจองต่อ" needs the booking
-  // page (resumeEnabled is false on the landing); /book also links back to the homestay's page.
+  // Phones and tablets: the booking tools (owner, 2026-11-15). On the landing its section links
+  // lead them and the tools move to the smaller list (owner, 2026-12-15: a 10k px phone page had no
+  // way to jump). "ทำรายการจองต่อ" needs the booking page (resumeEnabled is false on the landing);
+  // /book also links back to the homestay's page.
   const toolItems: MenuItem[] = [
     { label: t("checkInOut"), href: `/${slug}/check-in-out` },
     { label: t("changeBooking"), href: `/${slug}/change-booking` },
     ...(resumeEnabled ? [{ label: t("resumeBooking"), onSelect: openResume }] : []),
     { label: tr("writeReview"), href: `/${slug}/reviews` },
   ];
-  const menuItems: MenuItem[] = bookHref ? toolItems : [{ label: tl("viewDetails"), href: `/${slug}` }, ...toolItems];
+  const menuItems: MenuItem[] = inlineNav ? navItems : bookHref ? toolItems : [{ label: tl("viewDetails"), href: `/${slug}` }, ...toolItems];
 
   return (
     <nav
@@ -151,7 +152,7 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
           <LanguageSwitcherIcon scrolled={scrolled} />
           <button
             type="button"
-            // The booking tools (toolItems) on both pages; the landing's section links live in its xl row.
+            // The booking tools (toolItems); on the landing, its section links first (the xl row holds them from xl).
             aria-label={bookHref ? tc("menu") : t("aria")}
             onClick={() => setMenuOpen(true)}
             className={`${inlineNav ? "xl:hidden" : "lg:hidden"} inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors cursor-pointer ${focusRing} ${
@@ -222,6 +223,7 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
         onOpenChange={setMenuOpen}
         title={homestayName}
         items={menuItems}
+        secondaryItems={inlineNav ? toolItems : []}
         onCloseAutoFocus={keepFocusForResume}
         // The open menu covers the landing's sticky Book bar, so it offers Book itself.
         action={bookHref && !bookingDisabled ? { label: tb("bookHouse"), href: bookHref } : undefined}

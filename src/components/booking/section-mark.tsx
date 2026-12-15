@@ -32,9 +32,10 @@ export function SectionMark() {
 /**
  * A landing section's heading: it slides up from behind a mask as it scrolls
  * into view. The mask is padded so Thai marks above and below the line are
- * not clipped.
+ * not clipped. `minor` is the fine print's tier (amenities, rules, check-in,
+ * policies): smaller, and those sections carry no "0N" mark (critique 2026-12-15).
  */
-export function SectionHeading({ children }: { children: ReactNode }) {
+export function SectionHeading({ children, minor = false }: { children: ReactNode; minor?: boolean }) {
   return (
     <div className="mt-2 overflow-hidden pt-2 pb-1 -mb-1">
       <motion.h2
@@ -42,7 +43,7 @@ export function SectionHeading({ children }: { children: ReactNode }) {
         whileInView={{ y: 0 }}
         viewport={{ once: true }}
         transition={{ duration: 0.7, ease: EASE_OUT }}
-        className="font-serif text-3xl leading-[1.22] text-ink md:text-4xl lg:text-5xl"
+        className={`font-serif leading-[1.22] text-ink ${minor ? "text-2xl md:text-3xl" : "text-3xl md:text-4xl lg:text-5xl"}`}
       >
         {children}
       </motion.h2>

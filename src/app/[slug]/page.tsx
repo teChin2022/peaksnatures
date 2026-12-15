@@ -172,14 +172,16 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
   const tr = await getTranslations("reviews");
   const tf = await getTranslations("faq");
   const trm = await getTranslations("rooms");
-  // Header links (the xl row; the menus hold the booking tools, as on /book), in page order,
+  const tl = await getTranslations("landing");
+  // Section links: the header's xl row, and the phone menu above the booking tools. The numbered
+  // chapters only, in page order (the fine print is reached from them: critique 2026-12-15), and
   // only to the sections that render: each one hides itself when empty.
   const navItems = [
     ...(photos.length > 0 ? [{ href: "#gallery", label: tg("title") }] : []),
     { href: "#about", label: ta("title") },
-    ...(homestay.amenities?.length ? [{ href: "#amenities", label: ta("amenities") }] : []),
     ...(landingRooms.length > 0 ? [{ href: "#rooms", label: trm("title") }] : []),
     ...(reviewCount > 0 ? [{ href: "#reviews", label: tr("title") }] : []),
+    { href: "#host", label: tl("meetHost") },
     ...(faqItems.length > 0 ? [{ href: "#faq", label: tf("title") }] : []),
   ];
 
@@ -217,7 +219,12 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
         {/* What guests decide on comes first: photos, the place, its houses, reviews. Then host, map and the fine print. */}
         <GallerySection images={photos} name={homestay.name} />
 
-        <AboutSection description={homestay.description} maxGuests={homestayCapacity(activeRooms)} />
+        <AboutSection
+          description={homestay.description}
+          maxGuests={homestayCapacity(activeRooms)}
+          location={homestay.location}
+          hasMap={Boolean(homestay.map_embed_url)}
+        />
         <ListSection kind="amenity" labels={homestay.amenities} icons={amenityIcons} />
 
         <LandingRooms

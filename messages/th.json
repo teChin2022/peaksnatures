@@ -240,6 +240,7 @@
     "maxGuests": "สูงสุด {count} ท่าน",
     "location": "ที่ตั้ง",
     "mapTitle": "แผนที่",
+    "directions": "นำทาง",
     "rules": "กฎของที่พัก",
     "showAll": "ดูทั้งหมด {count} รายการ",
     "readMore": "อ่านเพิ่มเติม"

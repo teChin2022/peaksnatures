@@ -68,16 +68,32 @@ describe("ListSection", () => {
     expect(list.className).toContain("sm:grid-cols-2");
   });
 
-  it("opens every amenity in a dialog", () => {
+  // Critique 2026-12-15: a dialog for a few more rows, where every other "more" on the page opens in place.
+  it("opens the whole list in place, and closes it again", () => {
     render(amenities(8));
+    const rows = () => [...container.querySelectorAll("#amenities .grid > div")];
+    expect(rows()).toHaveLength(6);
+
     act(() => showAll()!.click());
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Amenity 8");
+    expect(rows()).toHaveLength(8);
+    expect(rows().some((r) => r.className.includes("max-md:hidden"))).toBe(false);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    const toggle = container.querySelector("#amenities button")!;
+    expect(toggle.textContent).toBe("showLess");
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector(`#${toggle.getAttribute("aria-controls")}`)).toBe(container.querySelector("#amenities .grid"));
+
+    act(() => (toggle as HTMLButtonElement).click());
+    expect(rows()).toHaveLength(6);
+    expect(showAll()!.getAttribute("aria-expanded")).toBe("false");
   });
 
-  // Owner 2026-12-13: each list is a numbered section of its own; the header's #amenities link lands on it.
-  it("is its own section with a heading, and renders nothing when empty", () => {
+  // Owner 2026-12-13: each list is a section of its own; since 2026-12-15 it is fine print: the smaller heading, no "0N" mark.
+  it("is its own fine-print section with a heading, and renders nothing when empty", () => {
     render(amenities(2));
     expect(container.querySelector("section#amenities h2")?.textContent).toBe("amenities");
+    expect(container.querySelector("section#amenities h2")?.className).toContain("text-2xl");
+    expect(container.querySelector('[class*="counter-increment"]')).toBeNull();
     render(["ห้ามสูบบุหรี่"], "rule");
     expect(container.querySelector("section#rules h2")?.textContent).toBe("rules");
     render([], "rule");
@@ -104,8 +120,29 @@ describe("ListSection labels", () => {
 });
 
 describe("AboutSection", () => {
+  const about = (props: { location?: string; hasMap?: boolean } = {}) =>
+    act(() => root.render(createElement(AboutSection, { description: "<p>Hello</p>", maxGuests: 4, location: "", hasMap: false, ...props })));
+
   it("no longer holds the amenities or rules", () => {
-    act(() => root.render(createElement(AboutSection, { description: "<p>Hello</p>", maxGuests: 4 })));
+    about();
     expect(container.querySelector("#amenities, #rules, h3")).toBeNull();
+  });
+
+  // Critique 2026-12-15: "where" first appeared under the map, about 64% down a phone page.
+  it("says where the place is beside the capacity, with a link down to the map when there is one", () => {
+    about({ location: "บ้านม่อนเงาะ จ.เชียงใหม่", hasMap: true });
+    expect(container.textContent).toContain("upToGuests");
+    expect(container.textContent).toContain("บ้านม่อนเงาะ จ.เชียงใหม่");
+    expect(container.querySelector('a[href="#location"]')?.textContent).toBe("mapTitle");
+
+    about({ location: "บ้านม่อนเงาะ จ.เชียงใหม่", hasMap: false });
+    expect(container.textContent).toContain("บ้านม่อนเงาะ จ.เชียงใหม่");
+    expect(container.querySelector('a[href="#location"]')).toBeNull();
+  });
+
+  it("leaves the place out when the host gave no address, and keeps the capacity a plain line", () => {
+    about({ location: "  " });
+    expect(container.querySelector("svg.lucide-map-pin")).toBeNull();
+    expect(container.querySelector(".rounded-full.border")).toBeNull();
   });
 });

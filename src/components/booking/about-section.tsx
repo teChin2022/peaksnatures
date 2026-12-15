@@ -2,15 +2,8 @@
 
 import { useState } from "react";
 
-import { Users } from "lucide-react";
+import { MapPin, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from "@/components/ui/dialog";
 import { ExpandableText } from "@/components/booking/expandable-text";
 import { ListIcon } from "@/components/booking/list-icon";
 import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
@@ -48,56 +41,51 @@ function ListRows({ labels, icons, kind, limit }: { labels: string[]; icons?: st
   );
 }
 
-/** "Show all" past what the list shows: from the 5th row on phones, the 7th from md. */
-function ShowAllButton({ count, onClick }: { count: number; onClick: () => void }) {
+/**
+ * "Show all" past what the list shows (from the 5th row on phones, the 7th from md), and "show less" once open.
+ * Opens in place, like every other "more" on the page (critique 2026-12-15: it was a dialog).
+ */
+function ShowAllButton({ count, expanded, controls, onClick }: { count: number; expanded: boolean; controls: string; onClick: () => void }) {
   const t = useTranslations("about");
+  const tc = useTranslations("common");
   if (count <= PHONE_VISIBLE_ITEMS) return null;
   return (
     <div className={`mt-3 ${count <= VISIBLE_ITEMS ? "md:hidden" : ""}`}>
       <button
         type="button"
+        aria-expanded={expanded}
+        aria-controls={controls}
         className="inline-flex min-h-11 items-center rounded-sm text-[15px] font-medium text-pine underline underline-offset-4 hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
         onClick={onClick}
       >
-        {t("showAll", { count })}
+        {expanded ? tc("showLess") : t("showAll", { count })}
       </button>
     </div>
   );
 }
 
 /**
- * สิ่งอำนวยความสะดวก or กฎของที่พัก as a numbered section of its own (owner,
- * 2026-12-13; they sat side by side inside About). Renders nothing when empty.
+ * สิ่งอำนวยความสะดวก or กฎของที่พัก as a section of its own (owner, 2026-12-13;
+ * they sat side by side inside About), in the fine print's tier: the smaller
+ * heading and no "0N" mark (critique 2026-12-15). Renders nothing when empty.
  */
 export function ListSection({ kind, labels, icons }: { kind: ListKind; labels: string[]; icons?: string[] }) {
   const t = useTranslations("about");
-  const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   if (labels.length === 0) return null;
+  const id = kind === "rule" ? "rules" : "amenities";
   const title = t(kind === "rule" ? "rules" : "amenities");
 
   return (
-    <section id={kind === "rule" ? "rules" : "amenities"} className="scroll-mt-20 pb-14 md:pb-20 lg:pb-28">
+    <section id={id} className="scroll-mt-20 pb-14 md:pb-20 lg:pb-28">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <SectionMark />
-        <SectionHeading>{title}</SectionHeading>
+        <SectionHeading minor>{title}</SectionHeading>
         {/* Rules in one column on phones: Thai rules are sentences, and two columns wrapped them to three lines. */}
-        <div className={`mt-7 grid gap-x-6 gap-y-4 ${kind === "rule" ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" : "grid-cols-2 md:grid-cols-3"}`}>
-          <ListRows labels={labels} icons={icons} kind={kind} limit={VISIBLE_ITEMS} />
+        <div id={`${id}-list`} className={`mt-5 grid gap-x-6 gap-y-4 ${kind === "rule" ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3" : "grid-cols-2 md:grid-cols-3"}`}>
+          <ListRows labels={labels} icons={icons} kind={kind} limit={expanded ? undefined : VISIBLE_ITEMS} />
         </div>
-        <ShowAllButton count={labels.length} onClick={() => setOpen(true)} />
+        <ShowAllButton count={labels.length} expanded={expanded} controls={`${id}-list`} onClick={() => setExpanded((open) => !open)} />
       </div>
-
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-md overflow-y-auto max-h-[85svh]">
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
-            <DialogDescription className="sr-only">{title}</DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <ListRows labels={labels} icons={icons} kind={kind} />
-          </div>
-        </DialogContent>
-      </Dialog>
     </section>
   );
 }
@@ -105,9 +93,13 @@ export function ListSection({ kind, labels, icons }: { kind: ListKind; labels: s
 interface AboutSectionProps {
   description: string;
   maxGuests: number;
+  /** homestays.location, the address as the host wrote it. */
+  location: string;
+  /** The host section shows a map (#location), so the address links down to it. */
+  hasMap: boolean;
 }
 
-export function AboutSection({ description, maxGuests }: AboutSectionProps) {
+export function AboutSection({ description, maxGuests, location, hasMap }: AboutSectionProps) {
   const t = useTranslations("about");
 
   return (
@@ -127,11 +119,36 @@ export function AboutSection({ description, maxGuests }: AboutSectionProps) {
               textClassName="font-serif text-xl leading-[1.6] text-ink md:text-2xl"
               fadeClassName="from-mist via-mist/80"
             />
-            {maxGuests > 0 && (
-              <p className="mt-5 inline-flex items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-[15px] text-ink">
-                <Users className="h-[18px] w-[18px] text-pine" aria-hidden />
-                {t("upToGuests", { count: maxGuests })}
-              </p>
+            {/* Who fits and where it is, as plain lines (critique 2026-12-15): "where" first appeared under the map,
+                about 64% down a phone page, and the bordered capacity pill read as a button. */}
+            {(maxGuests > 0 || location.trim()) && (
+              <ul className="mt-5 flex flex-col gap-2 text-[15px] text-ink sm:flex-row sm:flex-wrap sm:gap-x-6">
+                {maxGuests > 0 && (
+                  <li className="flex items-start gap-2">
+                    <Users className="mt-[3px] h-[18px] w-[18px] shrink-0 text-pine" aria-hidden />
+                    {t("upToGuests", { count: maxGuests })}
+                  </li>
+                )}
+                {location.trim() && (
+                  <li className="flex items-start gap-2">
+                    <MapPin className="mt-[3px] h-[18px] w-[18px] shrink-0 text-pine" aria-hidden />
+                    <span>
+                      {location}
+                      {hasMap && (
+                        <>
+                          {" "}
+                          <a
+                            href="#location"
+                            className="whitespace-nowrap rounded-sm font-medium text-pine underline underline-offset-4 hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+                          >
+                            {t("mapTitle")}
+                          </a>
+                        </>
+                      )}
+                    </span>
+                  </li>
+                )}
+              </ul>
             )}
           </div>
         </div>

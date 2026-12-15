@@ -240,6 +240,7 @@
     "maxGuests": "Max {count} guests",
     "location": "Location",
     "mapTitle": "Map",
+    "directions": "Directions",
     "rules": "House Rules",
     "showAll": "Show all {count}",
     "readMore": "Read more"

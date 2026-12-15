@@ -326,6 +326,37 @@ test.describe("landing booking facts", () => {
   });
 });
 
+// Critique 2026-12-15: on a 10k px phone page the menu held only the booking tools, and "where" first appeared under the map.
+test.describe("finding your way on the landing", () => {
+  test("the phone menu lists the sections first and jumps to one, the booking tools under them", async ({ page, context }, testInfo) => {
+    test.skip(testInfo.project.name !== "phone", "the full-screen menu is the phone and tablet menu");
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    await page.getByRole("button", { name: T.common.menu, exact: true }).click();
+    const menu = page.getByRole("dialog");
+    await expect(menu.getByRole("link", { name: T.bookingMenu.checkInOut })).toBeVisible();
+    await menu.getByRole("link", { name: T.rooms.title, exact: true }).click();
+    await expect(menu).toBeHidden();
+    await expect(page.locator("#rooms h2")).toBeInViewport();
+  });
+
+  test("About says where the place is and links down to the map", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    const toMap = page.locator('#about a[href="#location"]');
+    test.skip((await page.locator("#location").count()) === 0, "The E2E homestay has no map.");
+    await expect(page.locator("#about")).toContainText((await page.locator("#location p").first().textContent()) ?? "");
+    await toMap.click();
+    await expect(page.locator("#location")).toBeInViewport();
+    // The route goes to the map's own place in Google Maps, in a new tab.
+    const directions = page.locator("#location").getByRole("link", { name: T.about.directions });
+    await expect(directions).toHaveAttribute("href", /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=/);
+    await expect(directions).toHaveAttribute("target", "_blank");
+  });
+});
+
 // Critique 2026-12-13: each landing house card went to plain /book, and the date pickers there (which name no house)
 // then started the list at the first free house, hiding the one the guest had chosen.
 test.describe("a house chosen on the landing", () => {

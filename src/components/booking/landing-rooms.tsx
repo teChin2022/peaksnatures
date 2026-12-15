@@ -129,7 +129,8 @@ export function LandingRooms({
             // Phones stack the photo (3:2) over the details (the owner's choice, 2026-11-11, so prices line up down the page).
             // From md the photo fills one side of the card, sides alternating. Without a photo the frame stays from md so
             // the sides keep alternating, and on phones the details take the whole card.
-            <article key={room.id} className="grid overflow-hidden rounded-[20px] bg-white md:min-h-[400px] md:grid-cols-[1.15fr_1fr]">
+            // 320, not 400: a short description left a 120-150px hole above the price (critique 2026-12-15).
+            <article key={room.id} className="grid overflow-hidden rounded-[20px] bg-white md:min-h-[320px] md:grid-cols-[1.15fr_1fr]">
               <div
                 // Unveils as it scrolls in (RevealScope); the card's own corners clip it.
                 data-reveal-kind="unveil"
@@ -178,7 +179,9 @@ export function LandingRooms({
                 {room.description && (
                   <ExpandableText html={room.description} clampClassName="line-clamp-3 lg:line-clamp-5" fadeClassName="from-white via-white/80" />
                 )}
-                <div className="mt-auto flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-t border-line pt-4">
+                {/* Price over the button below lg, side by side from lg: wrapping by the price's width put the button under it on some
+                    cards and beside it on others, and a 4-digit price wraps on phones anyway (critique 2026-12-15). */}
+                <div className="mt-auto flex flex-col items-start gap-3 border-t border-line pt-4 lg:flex-row lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-4">
                   <div>
                     <p className="text-[13px] text-ink-2">{t("priceTonight")}</p>
                     <p className="whitespace-nowrap">

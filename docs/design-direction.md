@@ -217,6 +217,12 @@ From earlier sessions with the owner:
     and Location, House rules, Check-in, Policies, FAQ, closing band.
     Amenities and house rules became sections of their own, with bigger
     icons (owner, 2026-12-13; they sat side by side inside About).
+  - Two heading tiers (owner, 2026-12-15, after the critique): Gallery,
+    About, Houses, Reviews, Host and FAQ are numbered chapters (01-06);
+    Amenities, House rules, Check-in and Policies are fine print, with a
+    smaller heading (24/30px) and no "0N" mark. Their "show all" opens in
+    place (was a dialog). About lists capacity and the address as plain
+    lines, the address linking to the map.
   - Motion only on the hero entrance and scroll cue, `SectionMark`, and
     `SectionHeading`. Widened by the owner 2026-11-13: the hero name rises
     from a mask and its photo settles; photos (gallery, houses) unveil
@@ -299,8 +305,12 @@ From earlier sessions with the owner:
   and the desktop dropdown hold the same booking tools on `/[slug]` and
   `/book`: check-in / check-out, change house / dates, write a review
   (`/book` adds "ดูรายละเอียดที่พัก" first and "ทำรายการจองต่อ"; the
-  landing's phone menu keeps its Book pill). The landing's section links
-  stay only in its xl header row; Location and Policies have no menu link.
+  landing's phone menu keeps its Book pill). Since 2026-12-15 (owner, after
+  the critique) the landing's phone/tablet menu leads with its section links,
+  the same six chapters as its xl header row (Amenities swapped for Host),
+  and the booking tools sit in the smaller list under Book. Location and
+  Policies are reached from About's address and the houses' cancellation
+  line.
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".

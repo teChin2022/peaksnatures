@@ -2,7 +2,7 @@
 
 import { Fragment } from "react";
 import Image from "next/image";
-import { Phone, BadgeCheck, MapPin, MessageCircle } from "lucide-react";
+import { Phone, BadgeCheck, ExternalLink, MapPin, MessageCircle } from "lucide-react";
 
 import { useTranslations, useLocale } from "next-intl";
 import { getInitials } from "@/lib/utils";
@@ -11,6 +11,7 @@ import { fmtDateStr } from "@/lib/format-date";
 import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
 import { CountUp } from "@/components/booking/reveal";
 import { formatThaiPhone } from "@/lib/format-phone";
+import { directionsUrl } from "@/lib/map-links";
 
 interface HostLocationSectionProps {
   hostName: string;
@@ -62,6 +63,7 @@ export function HostLocationSection({
   const locale = useLocale();
 
   const chat = hostContactLink(facebookUrl);
+  const directions = mapEmbedUrl ? directionsUrl(mapEmbedUrl, location) : null;
   const now = Date.now();
   const diffMs = now - new Date(hostCreatedAt).getTime();
   const totalMonths = Math.max(0, Math.floor(diffMs / (30.44 * DAY_MS)));
@@ -175,6 +177,18 @@ export function HostLocationSection({
                 <div className="min-w-0">
                   <h3 className="font-medium text-ink">{ta("location")}</h3>
                   <p className="text-[15px] text-ink-2">{location}</p>
+                  {/* Route to the map's own pin (critique 2026-12-15): the embed alone gave a phone no way to navigate. */}
+                  {directions && (
+                    <a
+                      href={directions}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1 inline-flex min-h-11 items-center gap-1.5 rounded-sm text-[15px] font-medium text-pine underline underline-offset-4 hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+                    >
+                      {ta("directions")}
+                      <ExternalLink className="h-4 w-4" aria-hidden />
+                    </a>
+                  )}
                 </div>
               </div>
             </div>
