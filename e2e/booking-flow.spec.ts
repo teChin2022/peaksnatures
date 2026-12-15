@@ -325,6 +325,29 @@ test.describe("landing booking facts", () => {
     if ((await page.locator("#policies").count()) > 0) await expect(policiesLink).toHaveText(T.rooms.readPolicies);
     else await expect(policiesLink).toHaveCount(0);
   });
+
+  // Final polish 2026-12-15: side by side from lg, the clamped check-in card (about 400px) sat beside the policies shown
+  // in full (1,260-1,470px), leaving an 860px hole. Owner: one reading column, the FAQ's 820px, at every width.
+  test("stacks the check-in info and policies in the FAQ's reading column", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    const policies = page.locator("#policies");
+    test.skip((await policies.count()) === 0, "The E2E host wrote no policies.");
+    const boxes = await policies.evaluate((pol) => {
+      const box = (el: Element) => el.getBoundingClientRect();
+      const faq = document.querySelector("#faq > div");
+      return {
+        blocks: [...pol.parentElement!.children].map((el) => ({ left: box(el).left, top: box(el).top, bottom: box(el).bottom, width: box(el).width })),
+        faq: faq ? { left: box(faq).left, width: box(faq).width } : null,
+      };
+    });
+    for (const [i, block] of boxes.blocks.entries()) {
+      expect(block.width).toBeLessThanOrEqual(820);
+      if (boxes.faq) expect(Math.abs(block.left - (boxes.faq.left + (page.viewportSize()!.width < 640 ? 16 : 24)))).toBeLessThanOrEqual(1);
+      if (i > 0) expect(block.top).toBeGreaterThanOrEqual(boxes.blocks[i - 1].bottom);
+    }
+  });
 });
 
 // Critique 2026-12-15: on a 10k px phone page the menu held only the booking tools, and "where" first appeared under the map.

@@ -339,6 +339,10 @@ From earlier sessions with the owner:
   stays "ไม่พร้อมรับจองชั่วคราว" with no next step (owner): sending guests
   to the host while the host owes the platform invites off-platform bookings.
   A house without photos shows a fog house icon in its frame from md.
+- **Fine print in one column (2026-12-15, final polish):** check-in, then
+  policies, stacked in the FAQ's centred 820px reading column at every width.
+  Side by side from lg (Mist Ridge, 2026-11-13), the clamped check-in sat
+  beside the policies shown in full and left an ~860px hole (owner).
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".

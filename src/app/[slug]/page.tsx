@@ -268,8 +268,9 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
         {/* House rules lead the fine print (owner, 2026-12-13). */}
         <ListSection kind="rule" labels={homestay.prohibitions} icons={prohibitionIcons} />
 
-        {/* Check-in and policies side by side from lg; one alone takes the row. Each renders nothing when empty. */}
-        <div className="mx-auto grid max-w-6xl gap-14 px-4 pb-14 empty:hidden sm:px-6 md:pb-20 lg:grid-cols-2 lg:gap-12 lg:pb-28 lg:[&>*:only-child]:col-span-2">
+        {/* Check-in, then policies, in the FAQ's reading column. Side by side, the clamped check-in sat beside policies
+            shown in full and left an 860px hole (owner, final polish 2026-12-15). Each renders nothing when empty. */}
+        <div className="mx-auto grid max-w-[820px] gap-14 px-4 pb-14 empty:hidden sm:px-6 md:pb-20 lg:pb-28">
           <CheckInInfoSection content={homestay.check_in_info} />
           <PoliciesSection content={homestay.policies} />
         </div>
