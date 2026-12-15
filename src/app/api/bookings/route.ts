@@ -27,7 +27,8 @@ const bookingSchema = z.object({
   // Required: a booking without a house had its own insert path that skipped
   // pricing and the overlap check, and the booking form never used it.
   room_id: z.string().uuid(),
-  guest_name: z.string().min(1, "Name is required"),
+  // Same caps as the draft route and the booking form's maxLength.
+  guest_name: z.string().min(1, "Name is required").max(200),
   guest_email: z.string().email("Valid email required"),
   guest_phone: z.string().min(1, "Phone is required"),
   guest_province: z.string().optional(),
@@ -46,7 +47,7 @@ const bookingSchema = z.object({
   // on the server from /api/verify-slip's record (claimVerifiedSlip below).
   // Session ID for hold cleanup
   session_id: z.string().optional(),
-  notes: z.string().optional(),
+  notes: z.string().max(2000).optional(),
   locale: z.string().optional(),
   payment_type: z.enum(["full", "deposit"]).optional().default("full"),
   amount_paid: z.number().int().min(0).optional(),

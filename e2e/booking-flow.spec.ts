@@ -54,10 +54,39 @@ test.describe("the guest details step", () => {
     await open(page, context, "quick");
     await reachPayment(page, slug, { province: false });
 
-    await expect(page.locator('label[for="bk-province"] span.text-red-500')).toHaveCount(0);
     await page.getByRole("button", { name: T.booking.quickSubmit }).click();
     await expect(page.getByRole("dialog").getByText(T.booking.quickPlacedTitle)).toBeVisible();
     expect(bookingPosts(session)[0].body).not.toHaveProperty("guest_province");
+  });
+
+  // A pasted number keeps its digits (maxLength used to cut "081-234-5678" before the dashes were stripped),
+  // and a +66 number is refused with the 0 format instead of being saved without its last digit.
+  test("takes a pasted number with dashes, and asks for the 0 format instead of +66", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}/book`);
+    await chooseDates(page);
+    await addHouses(page, 1, { book: true });
+    const phone = page.locator("#bk-phone");
+
+    // Checked here, while the details step is on screen (it unmounts once the guest moves on):
+    // the required mark is the destructive-red asterisk, and the province carries none.
+    await expect(page.locator('label[for="bk-name"] span.text-destructive')).toHaveCount(1);
+    await expect(page.locator('label[for="bk-province"] span.text-destructive')).toHaveCount(0);
+
+    await phone.focus();
+    await page.keyboard.insertText("081-234-5678");
+    await expect(phone).toHaveValue("0812345678");
+
+    await phone.fill("");
+    await phone.pressSequentially("+66812345678");
+    await page.locator('[data-checkout="open"]').getByRole("checkbox").check();
+    await page.locator("#bk-name").fill("ทดสอบ ระบบ");
+    await page.locator("#bk-email").fill("e2e@example.com");
+    await page.getByRole("button", { name: T.booking.continuePayment }).click();
+    await expect(page.locator("#bk-phone-error")).toHaveText(T.booking.errorPhoneStartZero);
+    await expect(phone).toBeFocused();
+    await expect(page.getByRole("button", { name: T.booking.confirmProceed })).toHaveCount(0);
   });
 
   test("still sends the province when the guest chooses one", async ({ page, context }) => {
