@@ -16,6 +16,7 @@ import { SectionHeading } from "@/components/booking/section-mark";
 import { CountUp } from "@/components/booking/reveal";
 import { ProvinceLabel } from "@/components/reviews/province-label";
 import { fmtDateStr } from "@/lib/format-date";
+import { billingTodayStr } from "@/lib/billing-dates";
 import { getInitials } from "@/lib/utils";
 // import { RATING_CATEGORIES } from "@/lib/review-constants";
 import type { Review } from "@/types/database";
@@ -189,7 +190,8 @@ function ReviewHeader({ review, locale }: { review: ReviewWithProvince; locale: 
         <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5">
           <ProvinceLabel province={review.bookings?.guest_province} locale={locale} />
           <span className="whitespace-nowrap text-xs text-ink-2">
-            {fmtDateStr(review.created_at.split("T")[0], "d MMM yyyy", locale)}
+            {/* The Bangkok day of the instant: the UTC day was a day early before 07:00 (critique 2026-12-15). */}
+            {fmtDateStr(billingTodayStr(new Date(review.created_at)), "d MMM yyyy", locale)}
           </span>
         </div>
       </div>

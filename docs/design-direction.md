@@ -332,6 +332,13 @@ From earlier sessions with the owner:
   letter-spacing on host text follow its script (`hasThai`), not the page
   language: an untranslated Thai tagline or name stays upright and unspaced
   on the English page.
+- **Host card chat and closed notice (2026-12-15, after the critique):** the
+  chat button is Messenger, built from the Facebook page (2026-11-14); a host
+  with no usable Facebook page gets a LINE pill from the LINE ID instead,
+  only when it points at line.me or lin.ee (owner). The closed-booking notice
+  stays "ไม่พร้อมรับจองชั่วคราว" with no next step (owner): sending guests
+  to the host while the host owes the platform invites off-platform bookings.
+  A house without photos shows a fog house icon in its frame from md.
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".

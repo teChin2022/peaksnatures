@@ -5,7 +5,7 @@ import Image from "next/image";
 import { Phone, BadgeCheck, ExternalLink, MapPin, MessageCircle } from "lucide-react";
 
 import { useTranslations, useLocale } from "next-intl";
-import { getInitials } from "@/lib/utils";
+import { getInitials, lineUrl } from "@/lib/utils";
 import { hostContactLink } from "@/lib/quick-booking";
 import { fmtDateStr } from "@/lib/format-date";
 import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
@@ -18,6 +18,8 @@ interface HostLocationSectionProps {
   hostPhone: string | null;
   /** The homestay's Facebook page; the chat button opens it in Messenger (m.me) when the address allows. */
   facebookUrl?: string | null;
+  /** The homestay's LINE ID or link, as the footer takes it. */
+  lineId?: string | null;
   hostAvatarUrl: string | null;
   isVerified: boolean;
   hostCreatedAt: string;
@@ -49,6 +51,7 @@ export function HostLocationSection({
   hostName,
   hostPhone,
   facebookUrl,
+  lineId,
   hostAvatarUrl,
   isVerified,
   hostCreatedAt,
@@ -63,6 +66,9 @@ export function HostLocationSection({
   const locale = useLocale();
 
   const chat = hostContactLink(facebookUrl);
+  // LINE stands in only without a usable Facebook page (owner, critique 2026-12-15), and only to a LINE address.
+  const lineHref = !chat && lineId?.trim() ? lineUrl(lineId) : null;
+  const line = lineHref && /^https?:\/\/(line\.me|lin\.ee)\//i.test(lineHref) ? lineHref : null;
   const directions = mapEmbedUrl ? directionsUrl(mapEmbedUrl, location) : null;
   const now = Date.now();
   const diffMs = now - new Date(hostCreatedAt).getTime();
@@ -112,7 +118,7 @@ export function HostLocationSection({
               </div>
             </div>
 
-            {(hostPhone || chat) && (
+            {(hostPhone || chat || line) && (
               <div className="mt-5 flex flex-wrap justify-center gap-2.5 md:justify-start">
                 {hostPhone && (
                   // An outline pill like the chat beside it: Pine fills only the booking action (critique 2026-12-15).
@@ -135,6 +141,17 @@ export function HostLocationSection({
                   >
                     <MessageCircle className="h-4 w-4" />
                     {chat.kind === "messenger" ? t("chatOnMessenger") : t("openFacebookPage")}
+                  </a>
+                )}
+                {line && (
+                  <a
+                    href={line}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-12 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-line-strong px-6 text-[15px] font-medium text-ink transition-colors hover:bg-mist outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    {t("chatOnLine")}
                   </a>
                 )}
               </div>

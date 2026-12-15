@@ -255,6 +255,7 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           hostName={homestay.host.name}
           hostPhone={homestay.host.phone}
           facebookUrl={homestay.facebook_url}
+          lineId={homestay.line_id}
           hostAvatarUrl={homestay.host.avatar_url}
           isVerified={homestay.host.is_verified}
           hostCreatedAt={homestay.host.created_at}

@@ -40,7 +40,8 @@ export async function LandingHero({
         // Slow zoom only: the photo is the page's largest paint, so it never fades in.
         <Image
           src={heroImageUrl}
-          alt={name}
+          // A backdrop: the name is the h1 on top of it, so alt={name} read it twice (critique 2026-12-15).
+          alt=""
           fill
           sizes="100vw"
           priority

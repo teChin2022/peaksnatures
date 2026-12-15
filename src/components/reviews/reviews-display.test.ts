@@ -192,6 +192,14 @@ describe("ReviewsDisplay cards", () => {
     expect(readMoreButton()).toBeDefined();
   });
 
+  // Critique 2026-12-15 (F28): the date was created_at's UTC day, so a review written before 07:00 Bangkok showed
+  // the day before. The instant must be read on the Bangkok calendar, whatever the process's time zone.
+  it("dates a review by its Bangkok day: 03:30 on 29 March, not the UTC 28th", () => {
+    render([review({ created_at: "2026-03-28T20:30:00Z" })]);
+    expect(container.textContent).toContain("29 Mar 2026");
+    expect(container.textContent).not.toContain("28 Mar 2026");
+  });
+
   it("offer no read more when the whole comment fits", () => {
     render([review()]);
     layout(68, 68);

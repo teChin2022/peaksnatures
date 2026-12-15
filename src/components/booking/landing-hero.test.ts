@@ -16,12 +16,13 @@ const hero = async ({
   bookingDisabled,
   name = "บ้านริมธาร",
   tagline = "ตื่นมากับทะเลหมอก",
-}: { bookingDisabled?: boolean; name?: string; tagline?: string } = {}) =>
+  heroImageUrl = null,
+}: { bookingDisabled?: boolean; name?: string; tagline?: string; heroImageUrl?: string | null } = {}) =>
   renderToStaticMarkup(
     await LandingHero({
       name,
       tagline,
-      heroImageUrl: null,
+      heroImageUrl,
       discoverHref: "#gallery",
       bookingDisabled,
     }),
@@ -48,6 +49,13 @@ describe("LandingHero", () => {
     const html = await hero();
     expect(html).toMatch(/<section class="[^"]*\bitems-center\b[^"]*\bjustify-center\b/);
     expect(html).toMatch(/<div class="[^"]*\btext-center\b[^"]*"><h1/);
+  });
+
+  // Critique 2026-12-15 (F30): alt={name} made a screen reader read the name twice, the h1 sitting on the photo.
+  it("leaves the photo behind the name out of the reading order", async () => {
+    const html = await hero({ heroImageUrl: "https://x.example/hero.webp" });
+    expect(html).toMatch(/<img[^>]*alt=""/);
+    expect(html).not.toMatch(/<img[^>]*alt="บ้านริมธาร"/);
   });
 
   it("scrolls on to the section it is given", async () => {

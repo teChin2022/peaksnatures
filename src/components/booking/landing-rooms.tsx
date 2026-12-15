@@ -3,7 +3,7 @@
 import { Fragment, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Banknote, CalendarX, Clock, Users } from "lucide-react";
+import { ArrowRight, Banknote, CalendarX, Clock, House, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
 import { ExpandableText } from "@/components/booking/expandable-text";
@@ -138,6 +138,12 @@ export function LandingRooms({
                   room.images[0] ? "" : "hidden md:block"
                 }`}
               >
+                {!room.images[0] && (
+                  // No photo yet: a quiet mark instead of an empty half-card (critique 2026-12-15, owner).
+                  <div className="flex h-full items-center justify-center">
+                    <House className="size-14 text-fog" strokeWidth={1.25} aria-hidden="true" />
+                  </div>
+                )}
                 {room.images[0] && (
                   <Image
                     src={room.images[0]}

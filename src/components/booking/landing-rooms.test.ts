@@ -63,6 +63,19 @@ describe("LandingRooms", () => {
     expect(container.textContent).not.toContain("from");
   });
 
+  // Critique 2026-12-15 (F27): from md a house without photos left an empty pale half-card. Owner: a quiet house
+  // icon in the frame; phones still hide the frame, so the details take the whole card there.
+  it("marks a house without photos with a quiet icon in the frame, and no icon once it has a photo", () => {
+    render([ROOM]);
+    const frame = container.querySelector('article [data-reveal-kind="unveil"]')!;
+    expect(frame.className).toContain("hidden md:block");
+    const icon = frame.querySelector("svg")!;
+    expect(icon.getAttribute("aria-hidden")).toBe("true");
+    expect(icon.getAttribute("class")).toContain("text-fog");
+    render([{ ...ROOM, images: ["https://x.example/a.webp"] }]);
+    expect(container.querySelector('article [data-reveal-kind="unveil"] svg')).toBeNull();
+  });
+
   it("renders nothing without houses", () => {
     render([]);
     expect(container.innerHTML).toBe("");
