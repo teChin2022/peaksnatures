@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { POST } from "./route";
 import { createSupabaseMock, type QueryResponse, type SupabaseMockOptions } from "../../../../../test/helpers/supabase";
 import { makeRequest, readJson } from "../../../../../test/helpers/request";
@@ -51,7 +51,7 @@ function tables(over: Record<string, QueryResponse | QueryResponse[]> = {}) {
     homestays: { data: { id: HOMESTAY_ID } },
     booking_holds: { count: 0 },
     bookings: [{}, { data: { id: BOOKING_ID, total_price: 2000 } }],
-    rooms: { data: { quantity: 1 } },
+    rooms: { data: { homestay_id: HOMESTAY_ID, quantity: 1 } },
     ...over,
   };
 }
@@ -255,6 +255,24 @@ describe("POST /api/bookings/quick", () => {
       });
     });
 
+    // create_booking_atomic looks the house up by id alone, and house ids are
+    // public, so a host could otherwise book another host's house.
+    it("refuses a house that belongs to another homestay", async () => {
+      const supabase = mockClient({
+        tables: tables({ rooms: { data: { homestay_id: uuid(9), quantity: 1 } } }),
+      });
+      const { status, body: result } = await readJson(await post(body()));
+      expect(status).toBe(404);
+      expect(result).toMatchObject({ error: "ROOM_NOT_FOUND" });
+      expect(supabase.rpc).not.toHaveBeenCalled();
+    });
+
+    it("refuses a house that does not exist", async () => {
+      const supabase = mockClient({ tables: tables({ rooms: { data: null } }) });
+      expect((await post(body())).status).toBe(404);
+      expect(supabase.rpc).not.toHaveBeenCalled();
+    });
+
     it("refuses a host who is soft-blocked over billing", async () => {
       h.getHostBlockState.mockResolvedValue({ plan_type: "free", plan_free_expires_at: "2020-01-01" });
       h.isHostBlocked.mockReturnValue(true);
@@ -271,7 +289,7 @@ describe("POST /api/bookings/quick", () => {
         tables: tables({
           booking_holds: { count: 1 },
           bookings: [{ count: 0 }, {}, { data: { id: BOOKING_ID } }],
-          rooms: { data: { quantity: 1 } },
+          rooms: { data: { homestay_id: HOMESTAY_ID, quantity: 1 } },
         }),
       });
 
@@ -285,7 +303,7 @@ describe("POST /api/bookings/quick", () => {
         tables: tables({
           booking_holds: { count: 1 },
           bookings: [{ count: 0 }, {}, { data: { id: BOOKING_ID } }],
-          rooms: { data: { quantity: 3 } },
+          rooms: { data: { homestay_id: HOMESTAY_ID, quantity: 3 } },
         }),
       });
       expect((await post(body())).status).toBe(201);
@@ -296,7 +314,7 @@ describe("POST /api/bookings/quick", () => {
         tables: tables({
           booking_holds: { count: 1 },
           bookings: [{ count: 0 }, {}, { data: { id: BOOKING_ID } }],
-          rooms: { data: null },
+          rooms: { data: { homestay_id: HOMESTAY_ID, quantity: null } },
         }),
       });
       expect((await post(body())).status).toBe(409);
@@ -305,7 +323,8 @@ describe("POST /api/bookings/quick", () => {
     it("skips the hold check entirely when nothing is held", async () => {
       const supabase = mockClient({ tables: tables({ booking_holds: { count: 0 } }) });
       await post(body());
-      expect(supabase.calls.map((c) => c.table)).not.toContain("rooms");
+      const occupancyReads = supabase.calls.filter((c) => c.table === "bookings" && (c.builder.in as Mock).mock.calls.length > 0);
+      expect(occupancyReads).toEqual([]);
     });
   });
 

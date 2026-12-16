@@ -112,7 +112,7 @@ const homestayRow = (over: Record<string, unknown> = {}) => ({
 function tables(over: Record<string, QueryResponse | QueryResponse[]> = {}) {
   return {
     homestays: { data: homestayRow() },
-    rooms: { data: { price_per_night: 1000 } },
+    rooms: { data: { price_per_night: 1000, homestay_id: HOMESTAY_ID } },
     room_seasonal_prices: { data: [] },
     room_special_prices: { data: [] },
     room_options: { data: [] },
@@ -331,6 +331,20 @@ describe("POST /api/bookings", () => {
         expect(status).toBe(400);
         expect(result).toEqual({ error: "Invalid date range" });
       }
+    });
+
+    // create_booking_atomic looks the house up by id alone and house ids are
+    // public: a booking for host B's house sent under host A's homestay would
+    // block B's dates where B can neither see nor cancel it.
+    it("refuses a house that belongs to another homestay", async () => {
+      const supabase = mockClient({
+        tables: tables({ rooms: { data: { price_per_night: 1000, homestay_id: uuid(9) } } }),
+      });
+      await expect(readJson(await post(body()))).resolves.toEqual({
+        status: 404,
+        body: { error: "Room not found" },
+      });
+      expect(supabase.rpc).not.toHaveBeenCalledWith("create_booking_atomic", expect.anything());
     });
 
     it("reports 404 when the room does not exist", async () => {

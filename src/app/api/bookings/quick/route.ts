@@ -87,6 +87,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Homestay not found or not owned by host" }, { status: 403 });
     }
 
+    // create_booking_atomic looks the house up by id alone and house ids are
+    // public, so tie the house to the host's homestay here.
+    const { data: roomRow } = await supabase
+      .from("rooms")
+      .select("homestay_id, quantity")
+      .eq("id", data.room_id)
+      .single();
+    const room = roomRow as { homestay_id: string; quantity: number | null } | null;
+    if (room?.homestay_id !== data.homestay_id) {
+      return NextResponse.json({ error: "ROOM_NOT_FOUND" }, { status: 404 });
+    }
+
     // Validate dates
     const checkIn = new Date(data.check_in);
     const checkOut = new Date(data.check_out);
@@ -107,22 +119,15 @@ export async function POST(req: NextRequest) {
 
     if (holdCount && holdCount > 0) {
       // Check if holds + existing bookings >= room quantity
-      const [{ count: bookingCount }, { data: roomRow }] = await Promise.all([
-        supabase
-          .from("bookings")
-          .select("id", { count: "exact", head: true })
-          .eq("room_id", data.room_id)
-          .in("status", ["pending", "confirmed", "verified"])
-          .lt("check_in", data.check_out)
-          .gt("check_out", data.check_in),
-        supabase
-          .from("rooms")
-          .select("quantity")
-          .eq("id", data.room_id)
-          .single(),
-      ]);
+      const { count: bookingCount } = await supabase
+        .from("bookings")
+        .select("id", { count: "exact", head: true })
+        .eq("room_id", data.room_id)
+        .in("status", ["pending", "confirmed", "verified"])
+        .lt("check_in", data.check_out)
+        .gt("check_out", data.check_in);
 
-      const quantity = (roomRow as { quantity: number } | null)?.quantity || 0;
+      const quantity = room.quantity || 0;
       if ((bookingCount || 0) + holdCount >= quantity) {
         return NextResponse.json(
           { error: "DATES_HELD", message: "These dates are currently being booked by a guest." },
