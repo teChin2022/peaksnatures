@@ -41,21 +41,21 @@ export function DateChangeSentDialog({
     <Dialog open={sent !== null} onOpenChange={(o) => { if (!o) onClose(); }}>
       <DialogContent className="z-[70] sm:max-w-md" overlayClassName="z-[70]">
         <DialogHeader>
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-brand-50">
-            <Clock className="h-6 w-6 text-brand" aria-hidden="true" />
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-pine-mist">
+            <Clock className="h-6 w-6 text-pine" aria-hidden="true" />
           </div>
           <DialogTitle className="text-center">{t("dcSentTitle")}</DialogTitle>
-          <DialogDescription className="text-center">{t("dcSentDesc")}</DialogDescription>
+          <DialogDescription className="text-center text-ink-2">{t("dcSentDesc")}</DialogDescription>
         </DialogHeader>
         {sent && (
-          <div className="space-y-1 rounded-xl border border-earth-200 bg-earth-50 p-3 text-center text-sm text-earth-800">
+          <div className="space-y-1 rounded-xl border border-line bg-mist p-3 text-center text-sm text-ink">
             <p>{t("dcSentDates", { checkIn: sent.checkIn, checkOut: sent.checkOut })}</p>
             {sent.roomName && <p>{t("dcSentRoom", { room: sent.roomName })}</p>}
           </div>
         )}
         <HostContactLinks facebookUrl={facebookUrl} hostPhone={hostPhone} messengerLabel={t("dcSentChat")} />
         <DialogFooter>
-          <Button variant="ghost" className="w-full min-h-11 text-earth-600" onClick={onClose}>
+          <Button variant="ghost" className="w-full min-h-11 text-ink-2" onClick={onClose}>
             {t("dcSentClose")}
           </Button>
         </DialogFooter>

@@ -72,11 +72,11 @@ interface SearchResult {
 
 const statusConfig: Record<string, { color: string; icon: React.ElementType }> = {
   pending: { color: "bg-amber-50 text-amber-700", icon: Clock },
-  verified: { color: "bg-brand-50 text-brand", icon: CheckCircle2 },
-  confirmed: { color: "bg-brand-50 text-brand", icon: CheckCircle2 },
+  verified: { color: "bg-pine-mist text-pine", icon: CheckCircle2 },
+  confirmed: { color: "bg-pine-mist text-pine", icon: CheckCircle2 },
   rejected: { color: "bg-destructive/10 text-destructive", icon: XCircle },
   cancelled: { color: "bg-destructive/10 text-destructive", icon: XCircle },
-  completed: { color: "bg-earth-100 text-earth-700", icon: CheckCircle2 },
+  completed: { color: "bg-mist-2 text-ink-2", icon: CheckCircle2 },
 };
 
 export type BookingSearchViewMode = "check-in-out" | "change-booking";
@@ -688,11 +688,11 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
             Phone AND email, as /api/bookings/search requires (src/lib/guest-lookup.ts). */}
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <div>
-            <Label htmlFor="booking-search-phone" className="block text-sm font-semibold text-earth-700">
+            <Label htmlFor="booking-search-phone" className="block text-sm font-semibold text-ink-2">
               {t("phoneLabel")}
             </Label>
             <div className="relative mt-2">
-              <Phone className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-earth-500" size={16} aria-hidden="true" />
+              <Phone className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3" size={16} aria-hidden="true" />
               <Input
                 id="booking-search-phone"
                 type="tel"
@@ -704,16 +704,16 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                 onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
                 onKeyDown={handleKeyDown}
                 disabled={!turnstilePassed}
-                className="!pl-10 p-3.5 !h-12 rounded-xl !border !border-earth-500 !bg-white hover:!border-earth-700 transition-all text-base md:text-sm font-medium text-earth-900 !shadow-none focus-visible:!ring-2 focus-visible:!ring-brand focus-visible:!ring-offset-2"
+                className="!pl-10 p-3.5 !h-12 rounded-xl !border !border-line-strong !bg-white placeholder:text-ink-3 hover:!border-ink-2 transition-all text-base md:text-sm font-medium text-ink !shadow-none focus-visible:!ring-2 focus-visible:!ring-pine focus-visible:!ring-offset-2"
               />
             </div>
           </div>
           <div>
-            <Label htmlFor="booking-search-email" className="block text-sm font-semibold text-earth-700">
+            <Label htmlFor="booking-search-email" className="block text-sm font-semibold text-ink-2">
               {t("emailLabel")}
             </Label>
             <div className="relative mt-2">
-              <Mail className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-earth-500" size={16} aria-hidden="true" />
+              <Mail className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3" size={16} aria-hidden="true" />
               <Input
                 id="booking-search-email"
                 type="email"
@@ -725,7 +725,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                 onChange={(e) => setEmail(e.target.value)}
                 onKeyDown={handleKeyDown}
                 disabled={!turnstilePassed}
-                className="!pl-10 p-3.5 !h-12 rounded-xl !border !border-earth-500 !bg-white hover:!border-earth-700 transition-all text-base md:text-sm font-medium text-earth-900 !shadow-none focus-visible:!ring-2 focus-visible:!ring-brand focus-visible:!ring-offset-2"
+                className="!pl-10 p-3.5 !h-12 rounded-xl !border !border-line-strong !bg-white placeholder:text-ink-3 hover:!border-ink-2 transition-all text-base md:text-sm font-medium text-ink !shadow-none focus-visible:!ring-2 focus-visible:!ring-pine focus-visible:!ring-offset-2"
               />
             </div>
           </div>
@@ -733,7 +733,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
             type="button"
             onClick={handleSearch}
             disabled={loading || !canSearch || !turnstilePassed}
-            className="inline-flex h-12 w-full shrink-0 items-center justify-center rounded-full bg-brand px-6 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:w-auto sm:min-w-28"
+            className="inline-flex h-12 w-full shrink-0 items-center justify-center rounded-full bg-pine px-6 text-sm font-semibold text-white transition-colors hover:bg-pine-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine sm:w-auto sm:min-w-28"
           >
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : t("search")}
           </button>
@@ -757,14 +757,14 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
         <div className="space-y-2">
           {loading && (
             <div className="flex items-center justify-center py-8">
-              <Loader2 className="h-6 w-6 animate-spin text-earth-400" />
+              <Loader2 className="h-6 w-6 animate-spin text-ink-3" />
             </div>
           )}
 
           {!loading && searched && results.length === 0 && (
             <div className="flex flex-col items-center justify-center py-8 text-center">
-              <Search className="h-8 w-8 text-earth-300" />
-              <p className="mt-2 text-sm text-earth-500">{t("noResults")}</p>
+              <Search className="h-8 w-8 text-line-strong" />
+              <p className="mt-2 text-sm text-ink-3">{t("noResults")}</p>
             </div>
           )}
 
@@ -779,13 +779,13 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
             return (
               <div
                 key={booking.id}
-                className="rounded-2xl border border-earth-200 bg-white overflow-hidden"
+                className="rounded-2xl border border-line bg-white overflow-hidden"
               >
                 <AnimatePresence mode="wait" initial={false}>
                   {!showCalendarPane ? (
                     <motion.div key="details" exit={{ opacity: 0, x: -40 }} transition={{ duration: 0.2 }} className="p-4 space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="font-medium text-earth-900 text-sm">
+                        <span className="font-medium text-ink text-sm">
                           {booking.guest_name}
                         </span>
                         <Badge variant="secondary" className={config.color}>
@@ -794,30 +794,30 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                         </Badge>
                       </div>
                       {/* Phones: one line each for dates, house and amounts; from sm they share a wrapping row. */}
-                      <div className="flex flex-col gap-1 text-xs text-earth-600 sm:flex-row sm:flex-wrap sm:gap-x-3">
-                        <span className="flex items-center gap-1.5 text-earth-800">
+                      <div className="flex flex-col gap-1 text-xs text-ink-2 sm:flex-row sm:flex-wrap sm:gap-x-3">
+                        <span className="flex items-center gap-1.5 text-ink">
                           <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           {fmtDateStr(booking.check_in, "d MMM yyyy", locale)} → {fmtDateStr(booking.check_out, "d MMM yyyy", locale)}
                         </span>
                         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <span>{booking.room_name}</span>
                         {booking.group_id && (
-                          <span className="rounded-full bg-earth-200 px-2.5 py-0.5 text-xs font-medium text-earth-700">
+                          <span className="rounded-full bg-line px-2.5 py-0.5 text-xs font-medium text-ink-2">
                             {t("groupBookingBadge")}
                           </span>
                         )}
                         </span>
                         <span className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-                        <span className="font-medium text-earth-900">
+                        <span className="font-medium text-ink">
                           ฿{booking.total_price.toLocaleString()}
                         </span>
                         {booking.selected_options && booking.selected_options.length > 0 && (
-                          <span className="text-earth-600">
+                          <span className="text-ink-2">
                             {t("options")}: {booking.selected_options.map((o: { name: string }) => o.name).join(", ")}
                           </span>
                         )}
                         {booking.payment_type === "deposit" && (
-                          <span className="text-earth-600">
+                          <span className="text-ink-2">
                             {t("amountPaid")}: ฿{(booking.amount_paid || 0).toLocaleString()}
                           </span>
                         )}
@@ -828,45 +828,45 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                         )}
                         </span>
                       </div>
-                      <p className="text-xs text-earth-600">
+                      <p className="text-xs text-ink-2">
                         ID: {booking.id.slice(0, 8)}
                       </p>
 
                       {/* Confirmed + not checked in */}
                       {booking.status === "confirmed" && !booking.checked_in_at && (
-                        <div className="mt-2 pt-2 border-t border-earth-200 space-y-2">
+                        <div className="mt-2 pt-2 border-t border-line space-y-2">
                           {showCheckInOutActions && (
                             booking.check_in > billingTodayStr() ? (
                               // Before the stay the button stays visible but disabled, with the day it opens.
                               <div className="space-y-1.5">
                                 <Button
-                                  className="h-11 w-full rounded-full bg-brand text-white hover:bg-brand-hover"
+                                  className="h-11 w-full rounded-full bg-pine text-white hover:bg-pine-hover"
                                   disabled
                                   aria-describedby={`checkin-from-${booking.id}`}
                                 >
                                   <LogIn className="mr-1.5 h-4 w-4" aria-hidden="true" />
                                   {t("checkIn")}
                                 </Button>
-                                <p id={`checkin-from-${booking.id}`} className="text-center text-xs text-earth-600">
+                                <p id={`checkin-from-${booking.id}`} className="text-center text-xs text-ink-2">
                                   {t("checkInFrom", { date: fmtDateStr(booking.check_in, "d MMM yyyy", locale) })}
                                 </p>
                               </div>
                             ) : confirmingCheckInId === booking.id ? (
-                              <div className="space-y-3 rounded-xl bg-earth-50 p-3">
-                                <p className="text-sm font-medium text-earth-900">
+                              <div className="space-y-3 rounded-xl bg-mist p-3">
+                                <p className="text-sm font-medium text-ink">
                                   {t("checkInConfirmTitle", { house: booking.room_name })}
                                 </p>
                                 <div className="flex flex-col-reverse gap-2 sm:flex-row">
                                   <Button
                                     variant="outline"
-                                    className="h-11 flex-1 rounded-full border-earth-200 bg-white"
+                                    className="h-11 flex-1 rounded-full border-line bg-white"
                                     onClick={() => setConfirmingCheckInId(null)}
                                     disabled={checkingIn === booking.id}
                                   >
                                     {t("checkInNotYet")}
                                   </Button>
                                   <Button
-                                    className="h-11 flex-1 rounded-full bg-brand text-white hover:bg-brand-hover"
+                                    className="h-11 flex-1 rounded-full bg-pine text-white hover:bg-pine-hover"
                                     onClick={() => handleCheckin(booking.id, booking.guest_email, "checkin")}
                                     disabled={checkingIn === booking.id}
                                   >
@@ -881,7 +881,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                               </div>
                             ) : (
                               <Button
-                                className="h-11 w-full rounded-full bg-brand text-white hover:bg-brand-hover"
+                                className="h-11 w-full rounded-full bg-pine text-white hover:bg-pine-hover"
                                 onClick={() => setConfirmingCheckInId(booking.id)}
                               >
                                 <LogIn className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -907,12 +907,12 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                                   placeholder={t("cancelReasonPlaceholder")}
                                   aria-label={t("cancelReasonPlaceholder")}
                                   rows={2}
-                                  className="border-line-strong bg-white text-base sm:text-sm"
+                                  className="border-line-strong bg-white placeholder:text-ink-3 text-base sm:text-sm"
                                 />
                                 <div className="flex flex-col-reverse gap-2 sm:flex-row">
                                   <Button
                                     variant="outline"
-                                    className="h-11 flex-1 rounded-full border-earth-200 bg-white"
+                                    className="h-11 flex-1 rounded-full border-line bg-white"
                                     onClick={() => { setCancellingId(null); setCancelReason(""); }}
                                     disabled={submittingCancel}
                                   >
@@ -936,7 +936,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                             ) : (
                               <Button
                                 variant="outline"
-                                className="h-11 w-full rounded-full border-earth-200 text-destructive hover:bg-red-50 hover:text-destructive"
+                                className="h-11 w-full rounded-full border-line text-destructive hover:bg-red-50 hover:text-destructive"
                                 onClick={() => setCancellingId(booking.id)}
                               >
                                 <XCircle className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -971,7 +971,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                           {showChangeBookingActions && !booking.pending_date_change && (
                             <Button
                               variant="outline"
-                              className="h-11 w-full rounded-full border-earth-200 text-earth-800 hover:bg-earth-50"
+                              className="h-11 w-full rounded-full border-line text-ink hover:bg-mist"
                               onClick={() => {
                                 setChangingDatesId(booking.id);
                                 setDcSelectedRoomId(booking.room_id);
@@ -987,20 +987,20 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                       )}
 
                       {showChangeBookingActions && !(booking.status === "confirmed" && !booking.checked_in_at) && (
-                        <p className="mt-2 border-t border-earth-200 pt-3 text-xs text-earth-600">{t("dcNotChangeable")}</p>
+                        <p className="mt-2 border-t border-line pt-3 text-xs text-ink-2">{t("dcNotChangeable")}</p>
                       )}
 
                       {/* Confirmed + checked in + not checked out */}
                       {showCheckInOutActions && isCheckedInStay && booking.checked_in_at && (
-                        <div className="mt-2 space-y-3 border-t border-earth-200 pt-3">
-                          <p className="flex items-center gap-1.5 text-sm text-earth-700">
-                            <CheckCircle2 className="h-4 w-4 text-brand" aria-hidden="true" />
+                        <div className="mt-2 space-y-3 border-t border-line pt-3">
+                          <p className="flex items-center gap-1.5 text-sm text-ink-2">
+                            <CheckCircle2 className="h-4 w-4 text-pine" aria-hidden="true" />
                             {t("checkedInAt", { time: fmtDate(new Date(booking.checked_in_at), "d MMM yyyy HH:mm", locale) })}
                           </p>
 
                           {balanceDue > 0 && (
                             <div className="space-y-3">
-                              <p id={`balance-due-${booking.id}`} className="text-sm font-medium text-earth-900">
+                              <p id={`balance-due-${booking.id}`} className="text-sm font-medium text-ink">
                                 {t("balanceBeforeCheckout")}
                               </p>
 
@@ -1011,7 +1011,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                                       {promptpayId && (
                                         <Button
                                           variant="outline"
-                                          className="h-11 flex-1 rounded-full border-earth-200"
+                                          className="h-11 flex-1 rounded-full border-line"
                                           onClick={() => setBalancePayMethod("transfer")}
                                         >
                                           <CreditCard className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -1020,7 +1020,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                                       )}
                                       <Button
                                         variant="outline"
-                                        className="h-11 flex-1 rounded-full border-earth-200"
+                                        className="h-11 flex-1 rounded-full border-line"
                                         onClick={() => setBalancePayMethod("cash")}
                                       >
                                         <Banknote className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -1032,23 +1032,23 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                                   {balancePayMethod === "transfer" && promptpayId && (
                                     <div className="space-y-3">
                                       {paymentDisplay === "bank" && bankName && bankAccountNumber && bankAccountName ? (
-                                        <div className="space-y-1.5 rounded-xl bg-earth-50 p-3">
+                                        <div className="space-y-1.5 rounded-xl bg-mist p-3">
                                           <div className="flex justify-between text-sm">
-                                            <span className="text-earth-600">{t("bankTransferTitle")}</span>
-                                            <span className="font-medium text-earth-900">{bankName}</span>
+                                            <span className="text-ink-2">{t("bankTransferTitle")}</span>
+                                            <span className="font-medium text-ink">{bankName}</span>
                                           </div>
                                           <div className="flex justify-between text-sm">
-                                            <span className="text-earth-600">{t("bankAccountNo")}</span>
-                                            <span className="font-mono font-medium text-earth-900">{bankAccountNumber}</span>
+                                            <span className="text-ink-2">{t("bankAccountNo")}</span>
+                                            <span className="font-mono font-medium text-ink">{bankAccountNumber}</span>
                                           </div>
                                           <div className="flex justify-between text-sm">
-                                            <span className="text-earth-600">{t("bankAccountHolderName")}</span>
-                                            <span className="font-medium text-earth-900">{bankAccountName}</span>
+                                            <span className="text-ink-2">{t("bankAccountHolderName")}</span>
+                                            <span className="font-medium text-ink">{bankAccountName}</span>
                                           </div>
                                         </div>
                                       ) : (
                                         <div className="flex justify-center">
-                                          <div className="rounded-xl border border-earth-200 bg-white p-3">
+                                          <div className="rounded-xl border border-line bg-white p-3">
                                             <QRCodeSVG
                                               value={generatePayload(promptpayId, { amount: balanceDue })}
                                               size={160}
@@ -1057,7 +1057,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                                           </div>
                                         </div>
                                       )}
-                                      <p className="text-center text-lg font-semibold tabular-nums text-earth-900">
+                                      <p className="text-center text-lg font-semibold tabular-nums text-ink">
                                         ฿{balanceDue.toLocaleString()}
                                       </p>
                                       <input
@@ -1078,7 +1078,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                                           <div className="flex justify-center gap-2">
                                             <Button
                                               variant="outline"
-                                              className="h-11 rounded-full border-earth-200"
+                                              className="h-11 rounded-full border-line"
                                               onClick={() => {
                                                 if (balanceFileRef.current) balanceFileRef.current.value = "";
                                                 balanceFileRef.current?.click();
@@ -1089,7 +1089,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                                             </Button>
                                             <Button
                                               variant="outline"
-                                              className="h-11 rounded-full border-earth-200 text-destructive hover:bg-red-50 hover:text-destructive"
+                                              className="h-11 rounded-full border-line text-destructive hover:bg-red-50 hover:text-destructive"
                                               onClick={() => {
                                                 setBalanceSlipFile(null);
                                                 setBalanceSlipPreview(null);
@@ -1101,7 +1101,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                                             </Button>
                                           </div>
                                           <Button
-                                            className="h-11 w-full rounded-full bg-brand text-white hover:bg-brand-hover"
+                                            className="h-11 w-full rounded-full bg-pine text-white hover:bg-pine-hover"
                                             onClick={() => handlePayBalance(booking)}
                                             disabled={submittingBalance}
                                           >
@@ -1116,7 +1116,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                                       ) : (
                                         <Button
                                           variant="outline"
-                                          className="h-11 w-full rounded-full border-earth-200"
+                                          className="h-11 w-full rounded-full border-line"
                                           onClick={() => balanceFileRef.current?.click()}
                                         >
                                           <Upload className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -1128,14 +1128,14 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
 
                                   {/* Cash is recorded by the host (/dashboard/checkins), not by the guest. */}
                                   {balancePayMethod === "cash" && (
-                                    <p role="status" className="rounded-xl bg-earth-50 p-3 text-sm leading-relaxed text-earth-700">
+                                    <p role="status" className="rounded-xl bg-mist p-3 text-sm leading-relaxed text-ink-2">
                                       {t("cashHandToHost", { amount: balanceDue.toLocaleString() })}
                                     </p>
                                   )}
                                 </div>
                               ) : (
                                 <Button
-                                  className="h-11 w-full rounded-full bg-brand text-white hover:bg-brand-hover"
+                                  className="h-11 w-full rounded-full bg-pine text-white hover:bg-pine-hover"
                                   onClick={() => { setPayingBalanceId(booking.id); setBalancePayMethod(null); }}
                                 >
                                   <CreditCard className="mr-1.5 h-4 w-4" aria-hidden="true" />
@@ -1148,7 +1148,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                           {/* Shown while a balance is due too, disabled, so the guest sees the step after paying. */}
                           <Button
                             variant={balanceDue > 0 ? "outline" : "default"}
-                            className={balanceDue > 0 ? "h-11 w-full rounded-full border-earth-200" : "h-11 w-full rounded-full bg-brand text-white hover:bg-brand-hover"}
+                            className={balanceDue > 0 ? "h-11 w-full rounded-full border-line" : "h-11 w-full rounded-full bg-pine text-white hover:bg-pine-hover"}
                             onClick={() => handleCheckin(booking.id, booking.guest_email, "checkout")}
                             disabled={balanceDue > 0 || checkingIn === booking.id}
                             aria-describedby={balanceDue > 0 ? `balance-due-${booking.id}` : undefined}
@@ -1165,16 +1165,16 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
 
                       {/* Completed → review */}
                       {showCheckInOutActions && booking.status === "completed" && (
-                        <div className="mt-2 pt-2 border-t border-earth-200">
+                        <div className="mt-2 pt-2 border-t border-line">
                           {booking.has_review ? (
-                            <Badge variant="secondary" className="bg-brand-50 text-brand">
+                            <Badge variant="secondary" className="bg-pine-mist text-pine">
                               <CheckCircle2 className="mr-1 h-3 w-3" />
                               {tr("reviewed")}
                             </Badge>
                           ) : (
                             <Button
                               variant="outline"
-                              className="h-11 w-full rounded-full border-earth-200"
+                              className="h-11 w-full rounded-full border-line"
                               onClick={() => {
                                 setReviewingBookingId(booking.id);
                                 setReviewingGuestEmail(booking.guest_email);
@@ -1190,10 +1190,10 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                   ) : (
                     <motion.div key="calendar" initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 40 }} transition={{ duration: 0.25 }} className="p-4 space-y-3">
                       <div className="flex items-center gap-2">
-                        <button type="button" onClick={resetDateChangeState} aria-label={t("cancelDateChange")} className="-ml-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-earth-700 transition-colors hover:bg-earth-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"><ArrowLeft size={18} aria-hidden="true" /></button>
+                        <button type="button" onClick={resetDateChangeState} aria-label={t("cancelDateChange")} className="-ml-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-mist-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"><ArrowLeft size={18} aria-hidden="true" /></button>
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-earth-900">{t("changeDatesDesc")}</p>
-                          <p className="text-xs text-earth-600 truncate">
+                          <p className="text-sm font-medium text-ink">{t("changeDatesDesc")}</p>
+                          <p className="text-xs text-ink-2 truncate">
                             {booking.room_name} · {fmtDateStr(booking.check_in, "d MMM", locale)} → {fmtDateStr(booking.check_out, "d MMM", locale)} · ฿{booking.total_price.toLocaleString()}
                           </p>
                         </div>
@@ -1201,10 +1201,10 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
 
                       {dcRooms.length > 1 && (
                         <div>
-                          <label htmlFor={`dc-house-${booking.id}`} className="mb-1.5 block text-xs font-medium text-earth-700">{t("selectRoom")}</label>
+                          <label htmlFor={`dc-house-${booking.id}`} className="mb-1.5 block text-xs font-medium text-ink-2">{t("selectRoom")}</label>
                           <select
                             id={`dc-house-${booking.id}`}
-                            className="h-11 w-full rounded-xl border border-earth-500 bg-white px-3 text-base text-earth-900 sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                            className="h-11 w-full rounded-xl border border-line-strong bg-white px-3 text-base text-ink sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
                             value={dcSelectedRoomId || ""}
                             onChange={(e) => {
                               const newRoomId = e.target.value;
@@ -1231,7 +1231,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                       )}
 
                       {dcLoadingAvailability && (
-                        <div className="flex items-center justify-center gap-2 py-4 text-xs text-earth-600">
+                        <div className="flex items-center justify-center gap-2 py-4 text-xs text-ink-2">
                           <Loader2 className="h-3.5 w-3.5 animate-spin" />
                         </div>
                       )}
@@ -1299,22 +1299,22 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                       {dateRange?.from && dateRange?.to && (
                         <div className="space-y-2">
                           <div className="grid grid-cols-2 gap-2 text-sm">
-                            <div className="rounded-xl bg-earth-50 p-3">
-                              <span className="text-xs text-earth-600">{t("currentDates")}</span>
-                              <p className="font-medium text-earth-800">
+                            <div className="rounded-xl bg-mist p-3">
+                              <span className="text-xs text-ink-2">{t("currentDates")}</span>
+                              <p className="font-medium text-ink">
                                 {fmtDateStr(booking.check_in, "d MMM", locale)} → {fmtDateStr(booking.check_out, "d MMM", locale)}
                               </p>
                             </div>
-                            <div className="rounded-xl bg-earth-50 p-3">
-                              <span className="text-xs text-earth-600">{t("newDates")}</span>
-                              <p className="font-medium text-earth-900">
+                            <div className="rounded-xl bg-mist p-3">
+                              <span className="text-xs text-ink-2">{t("newDates")}</span>
+                              <p className="font-medium text-ink">
                                 {fmtDate(dateRange.from, "d MMM", locale)} → {fmtDate(dateRange.to, "d MMM", locale)}
                               </p>
                             </div>
                           </div>
 
                           {dcPreviewLoading && (
-                            <div role="status" className="flex items-center gap-2 rounded-xl bg-earth-50 p-3 text-xs text-earth-600">
+                            <div role="status" className="flex items-center gap-2 rounded-xl bg-mist p-3 text-xs text-ink-2">
                               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                               {t("dcPriceLoading")}
                             </div>
@@ -1322,37 +1322,37 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
 
                           {dateChangePriceInfo && !dcPreviewLoading && (
                             <div className="space-y-2">
-                              <div ref={dcSummaryRef} tabIndex={-1} aria-label={t("dcPriceSummary")} className="scroll-mt-20 rounded-xl bg-earth-50 p-3 text-sm tabular-nums space-y-1.5 focus-visible:outline-2 focus-visible:outline-brand">
+                              <div ref={dcSummaryRef} tabIndex={-1} aria-label={t("dcPriceSummary")} className="scroll-mt-20 rounded-xl bg-mist p-3 text-sm tabular-nums space-y-1.5 focus-visible:outline-2 focus-visible:outline-pine">
                                 <div className="flex justify-between">
-                                  <span className="text-earth-600">{t("originalPrice")}</span>
+                                  <span className="text-ink-2">{t("originalPrice")}</span>
                                   <span>฿{booking.total_price.toLocaleString()}</span>
                                 </div>
                                 <div className="flex justify-between">
-                                  <span className="text-earth-600">{t("newPrice")}</span>
+                                  <span className="text-ink-2">{t("newPrice")}</span>
                                   <span className="font-medium">฿{dateChangePriceInfo.new_total_price.toLocaleString()}</span>
                                 </div>
                                 {dateChangePriceInfo.price_difference !== 0 && (
                                   <div className="flex justify-between font-medium">
-                                    <span className="text-earth-600">{t("priceDifference")}</span>
-                                    <span className="text-earth-900">
+                                    <span className="text-ink-2">{t("priceDifference")}</span>
+                                    <span className="text-ink">
                                       {dateChangePriceInfo.price_difference > 0 ? "+" : ""}฿{dateChangePriceInfo.price_difference.toLocaleString()}
                                     </span>
                                   </div>
                                 )}
-                                <div className="mt-1.5 space-y-1.5 border-t border-earth-200 pt-1.5">
+                                <div className="mt-1.5 space-y-1.5 border-t border-line pt-1.5">
                                   <div className="flex justify-between">
-                                    <span className="text-earth-600">{t("amountPaid")}</span>
+                                    <span className="text-ink-2">{t("amountPaid")}</span>
                                     <span>฿{dateChangePriceInfo.amount_paid.toLocaleString()}</span>
                                   </div>
                                   {dcEffectiveAdditional > 0 && (
-                                    <div className="flex justify-between text-base font-semibold text-earth-900">
+                                    <div className="flex justify-between text-base font-semibold text-ink">
                                       <span>{t("additionalPaymentShort")}</span>
                                       <span>฿{dcEffectiveAdditional.toLocaleString()}</span>
                                     </div>
                                   )}
                                   {Math.max(0, dateChangePriceInfo.new_total_price - dateChangePriceInfo.amount_paid - dcEffectiveAdditional) > 0 && (
                                     <div className="flex justify-between font-medium">
-                                      <span className="text-earth-600">{t("dcBalanceAtCheckin")}</span>
+                                      <span className="text-ink-2">{t("dcBalanceAtCheckin")}</span>
                                       <span>฿{Math.max(0, dateChangePriceInfo.new_total_price - dateChangePriceInfo.amount_paid - dcEffectiveAdditional).toLocaleString()}</span>
                                     </div>
                                   )}
@@ -1360,26 +1360,26 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                               </div>
                               {dateChangePriceInfo.deposit_available && dcEffectiveAdditional > 0 && (
                                 <div className="space-y-1.5">
-                                  <p className="text-xs font-medium text-earth-700">{t("dcPaymentOptionTitle")}</p>
+                                  <p className="text-xs font-medium text-ink-2">{t("dcPaymentOptionTitle")}</p>
                                   <div className="grid grid-cols-2 gap-2">
                                     <button type="button" onClick={() => { setDcPaymentOption("deposit"); setDateChangeSlipFile(null); setDateChangeSlipPreview(null); setDcPhoneSlipReceived(false); }}
-                                      className={`rounded-xl border p-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${dcPaymentOption === "deposit" ? "border-brand bg-brand-50" : "border-earth-200 hover:border-earth-300"}`}>
-                                      <p className="font-bold text-earth-900">{t("paymentDeposit")}</p>
-                                      <p className="font-semibold tabular-nums text-earth-800">฿{Math.max(0, dateChangePriceInfo.new_deposit - dateChangePriceInfo.amount_paid).toLocaleString()}</p>
-                                      <p className="mt-0.5 text-xs text-earth-600">{t("dcDepositDesc", { balance: Math.max(0, dateChangePriceInfo.new_total_price - dateChangePriceInfo.amount_paid - Math.max(0, dateChangePriceInfo.new_deposit - dateChangePriceInfo.amount_paid)).toLocaleString() })}</p>
+                                      className={`rounded-xl border p-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine ${dcPaymentOption === "deposit" ? "border-pine bg-pine-mist" : "border-line hover:border-line-strong"}`}>
+                                      <p className="font-bold text-ink">{t("paymentDeposit")}</p>
+                                      <p className="font-semibold tabular-nums text-ink">฿{Math.max(0, dateChangePriceInfo.new_deposit - dateChangePriceInfo.amount_paid).toLocaleString()}</p>
+                                      <p className="mt-0.5 text-xs text-ink-2">{t("dcDepositDesc", { balance: Math.max(0, dateChangePriceInfo.new_total_price - dateChangePriceInfo.amount_paid - Math.max(0, dateChangePriceInfo.new_deposit - dateChangePriceInfo.amount_paid)).toLocaleString() })}</p>
                                     </button>
                                     <button type="button" onClick={() => { setDcPaymentOption("full"); setDateChangeSlipFile(null); setDateChangeSlipPreview(null); setDcPhoneSlipReceived(false); }}
-                                      className={`rounded-xl border p-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand ${dcPaymentOption === "full" ? "border-brand bg-brand-50" : "border-earth-200 hover:border-earth-300"}`}>
-                                      <p className="font-bold text-earth-900">{t("paymentFull")}</p>
-                                      <p className="font-semibold tabular-nums text-earth-800">฿{dateChangePriceInfo.full_outstanding.toLocaleString()}</p>
-                                      <p className="mt-0.5 text-xs text-earth-600">{t("dcFullDesc")}</p>
+                                      className={`rounded-xl border p-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine ${dcPaymentOption === "full" ? "border-pine bg-pine-mist" : "border-line hover:border-line-strong"}`}>
+                                      <p className="font-bold text-ink">{t("paymentFull")}</p>
+                                      <p className="font-semibold tabular-nums text-ink">฿{dateChangePriceInfo.full_outstanding.toLocaleString()}</p>
+                                      <p className="mt-0.5 text-xs text-ink-2">{t("dcFullDesc")}</p>
                                     </button>
                                   </div>
                                 </div>
                               )}
                               {dcEffectiveAdditional === 0 && dateChangePriceInfo.price_difference >= 0 && (
-                                <div className="rounded-xl bg-brand-50 p-3">
-                                  <p className="text-xs text-brand">{t("dcNoPaymentNeeded")}</p>
+                                <div className="rounded-xl bg-pine-mist p-3">
+                                  <p className="text-xs text-pine">{t("dcNoPaymentNeeded")}</p>
                                 </div>
                               )}
                             </div>
@@ -1391,7 +1391,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                                 type="checkbox"
                                 checked={noRefundConfirmed}
                                 onChange={(e) => setNoRefundConfirmed(e.target.checked)}
-                                className="mt-0.5 h-5 w-5 shrink-0 accent-brand"
+                                className="mt-0.5 h-5 w-5 shrink-0 accent-pine"
                               />
                               <span>{t("noRefundWarning", { amount: Math.abs(dateChangePriceInfo.price_difference).toLocaleString() })}</span>
                             </label>
@@ -1449,23 +1449,23 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                                 <>
                                   <div className="flex flex-col items-center gap-2">
                                     {paymentDisplay === "bank" && bankName && bankAccountNumber && bankAccountName ? (
-                                      <div className="w-full rounded-xl bg-earth-50 p-3 space-y-1.5">
+                                      <div className="w-full rounded-xl bg-mist p-3 space-y-1.5">
                                         <div className="flex justify-between text-sm">
-                                          <span className="text-earth-600">{t("bankTransferTitle")}</span>
-                                          <span className="font-medium text-earth-900">{bankName}</span>
+                                          <span className="text-ink-2">{t("bankTransferTitle")}</span>
+                                          <span className="font-medium text-ink">{bankName}</span>
                                         </div>
                                         <div className="flex justify-between text-sm">
-                                          <span className="text-earth-600">{t("bankAccountNo")}</span>
-                                          <span className="font-mono font-medium text-earth-900">{bankAccountNumber}</span>
+                                          <span className="text-ink-2">{t("bankAccountNo")}</span>
+                                          <span className="font-mono font-medium text-ink">{bankAccountNumber}</span>
                                         </div>
                                         <div className="flex justify-between text-sm">
-                                          <span className="text-earth-600">{t("bankAccountHolderName")}</span>
-                                          <span className="font-medium text-earth-900">{bankAccountName}</span>
+                                          <span className="text-ink-2">{t("bankAccountHolderName")}</span>
+                                          <span className="font-medium text-ink">{bankAccountName}</span>
                                         </div>
                                       </div>
                                     ) : (
                                       <>
-                                        <div ref={dcQrRef} className="rounded-xl border border-earth-200 bg-white p-3">
+                                        <div ref={dcQrRef} className="rounded-xl border border-line bg-white p-3">
                                           <QRCodeSVG
                                             value={generatePayload(promptpayId, { amount: dcEffectiveAdditional })}
                                             size={160}
@@ -1498,7 +1498,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                                               };
                                               img.src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(svgData)));
                                             }}
-                                            className="inline-flex h-11 items-center gap-1.5 rounded-full border border-earth-200 bg-white px-4 text-sm font-medium text-earth-800 hover:bg-earth-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                                            className="inline-flex h-11 items-center gap-1.5 rounded-full border border-line bg-white px-4 text-sm font-medium text-ink hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
                                           >
                                             <Download className="h-4 w-4" aria-hidden="true" />{t("saveQrImage")}
                                           </button>
@@ -1508,7 +1508,7 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                                   </div>
                                   <Button
                                     variant="outline"
-                                    className="h-11 w-full rounded-full border-earth-200"
+                                    className="h-11 w-full rounded-full border-line"
                                     onClick={() => dateChangeFileRef.current?.click()}
                                   >
                                     <Upload className="mr-1.5 h-3.5 w-3.5" />
@@ -1517,16 +1517,16 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                                   {!isMobile && (
                                     <>
                                       <div className="relative flex items-center gap-3 py-1">
-                                        <div className="flex-1 border-t border-earth-200" />
-                                        <span className="text-xs font-medium text-earth-600">{t("orUploadFromPhone")}</span>
-                                        <div className="flex-1 border-t border-earth-200" />
+                                        <div className="flex-1 border-t border-line" />
+                                        <span className="text-xs font-medium text-ink-2">{t("orUploadFromPhone")}</span>
+                                        <div className="flex-1 border-t border-line" />
                                       </div>
-                                      <div className="rounded-xl bg-earth-50 p-3 text-center">
-                                        <p className="mb-2 text-xs text-earth-600">{t("scanToUpload")}</p>
+                                      <div className="rounded-xl bg-mist p-3 text-center">
+                                        <p className="mb-2 text-xs text-ink-2">{t("scanToUpload")}</p>
                                         <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-lg border bg-white p-1">
                                           <QRCodeSVG value={`${typeof window !== "undefined" ? window.location.origin : ""}/upload-slip/${dcUploadSessionId}`} size={80} level="M" />
                                         </div>
-                                        <div className="mt-2 flex items-center justify-center gap-1.5 text-xs text-earth-600">
+                                        <div className="mt-2 flex items-center justify-center gap-1.5 text-xs text-ink-2">
                                           <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />{t("waitingForPhoneUpload")}
                                         </div>
                                       </div>
@@ -1540,14 +1540,14 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
                           <div className="flex flex-col-reverse gap-2 sm:flex-row">
                             <Button
                               variant="outline"
-                              className="h-11 flex-1 rounded-full border-earth-200"
+                              className="h-11 flex-1 rounded-full border-line"
                               onClick={resetDateChangeState}
                               disabled={submittingDateChange}
                             >
                               {t("cancelDateChange")}
                             </Button>
                             <Button
-                              className="h-11 flex-1 rounded-full bg-brand text-white hover:bg-brand-hover"
+                              className="h-11 flex-1 rounded-full bg-pine text-white hover:bg-pine-hover"
                               onClick={() => handleDateChangeSubmit(booking)}
                               disabled={submittingDateChange || dcPreviewLoading || !isDcRangeValid || (dateChangePriceInfo !== null && dcEffectiveAdditional > 0 && !dateChangeSlipFile && !dcPhoneSlipReceived) || (dateChangePriceInfo !== null && dcEffectiveAdditional === 0 && dateChangePriceInfo.price_difference < 0 && !noRefundConfirmed)}
                             >
@@ -1581,12 +1581,12 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
             <DialogTitle className="text-center">
               {dcUnavailableModal === "blocked" ? t("dcBlockedTitle") : t("dcUnavailableTitle")}
             </DialogTitle>
-            <DialogDescription className="text-center">
+            <DialogDescription className="text-center text-ink-2">
               {dcUnavailableModal === "blocked" ? t("dcBlockedDesc") : t("dcUnavailableDesc")}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button className="w-full bg-brand text-white hover:bg-brand-hover" onClick={handleDcUnavailableClose}>
+            <Button className="w-full bg-pine text-white hover:bg-pine-hover" onClick={handleDcUnavailableClose}>
               {t("dcChooseDifferentDates")}
             </Button>
           </DialogFooter>

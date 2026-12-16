@@ -75,7 +75,7 @@ function InteractiveStars({
             onMouseLeave={onLeave}
           >
             <Star
-              className={filled ? "fill-brand text-brand" : "fill-transparent text-earth-200"}
+              className={filled ? "fill-pine text-pine" : "fill-transparent text-line"}
               style={{ width: size, height: size }}
             />
           </button>
@@ -210,14 +210,14 @@ export function ReviewFormInline({
   };
 
   return (
-    <div className="rounded-2xl border border-earth-200 bg-white p-4 shadow-sm md:p-6">
+    <div className="rounded-2xl border border-line bg-white p-4 shadow-sm md:p-6">
       <div className="space-y-6">
         {/* Overall rating */}
         <div className="space-y-1.5">
-          <Label className="text-sm font-medium text-earth-900">{t("ratingLabel")}</Label>
+          <Label className="text-sm font-medium text-ink">{t("ratingLabel")}</Label>
           <div className="flex items-center gap-2">
             <InteractiveStars value={overallRating} hover={overallHover} onSelect={setOverallRating} onHover={setOverallHover} onLeave={() => setOverallHover(0)} size={28} />
-            {overallRating === 0 && <span className="text-xs text-earth-500">{t("tapToRate")}</span>}
+            {overallRating === 0 && <span className="text-xs text-ink-3">{t("tapToRate")}</span>}
           </div>
         </div>
 
@@ -226,7 +226,7 @@ export function ReviewFormInline({
           {RATING_CATEGORIES.map((cat) => (
             <div key={cat.key} className="flex items-center justify-between">
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-earth-900">{t(CATEGORY_I18N_MAP[cat.key].label)}</p>
+                <p className="text-sm font-medium text-ink">{t(CATEGORY_I18N_MAP[cat.key].label)}</p>
               </div>
               <InteractiveStars
                 value={categoryRatings[cat.key]}
@@ -242,34 +242,34 @@ export function ReviewFormInline({
 
         {/* Comment */}
         <div className="space-y-1.5">
-          <Label className="text-sm font-medium text-earth-900">{t("commentLabel")}</Label>
+          <Label className="text-sm font-medium text-ink">{t("commentLabel")}</Label>
           <Textarea
             placeholder={t("commentPlaceholder")}
             value={comment}
             onChange={(e) => setComment(e.target.value)}
             rows={3}
             maxLength={1000}
-            className="!rounded-xl !border-line-strong hover:!border-ink-2"
+            className="!rounded-xl !border-line-strong placeholder:text-ink-3 hover:!border-ink-2"
           />
         </div>
 
         {/* Photos */}
         <div className="space-y-2">
           <div>
-            <Label className="text-sm font-medium text-earth-900">{t("photosLabel")}</Label>
-            <p className="text-xs text-earth-500">{t("photosHint")}</p>
+            <Label className="text-sm font-medium text-ink">{t("photosLabel")}</Label>
+            <p className="text-xs text-ink-3">{t("photosHint")}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {photos.map((photo, i) => (
-              <div key={i} className="relative h-20 w-20 rounded-lg overflow-hidden border border-earth-200">
+              <div key={i} className="relative h-20 w-20 rounded-lg overflow-hidden border border-line">
                 <img src={photo.preview} alt="" aria-hidden="true" className="h-full w-full object-cover" />
-                <button type="button" aria-label={tc("removeImage")} onClick={() => removePhoto(i)} className="absolute right-0.5 top-0.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-earth-900/60 text-white transition-colors hover:bg-earth-900/80">
+                <button type="button" aria-label={tc("removeImage")} onClick={() => removePhoto(i)} className="absolute right-0.5 top-0.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-ink/60 text-white transition-colors hover:bg-ink/80">
                   <X className="h-3 w-3" />
                 </button>
               </div>
             ))}
             {photos.length < MAX_REVIEW_PHOTOS && (
-              <button type="button" aria-label={t("addPhoto")} onClick={() => fileInputRef.current?.click()} className="flex h-20 w-20 cursor-pointer items-center justify-center rounded-lg border-2 border-dashed border-earth-200 text-earth-400 transition-colors hover:border-earth-400 hover:text-earth-600">
+              <button type="button" aria-label={t("addPhoto")} onClick={() => fileInputRef.current?.click()} className="flex h-20 w-20 cursor-pointer items-center justify-center rounded-lg border-2 border-dashed border-line text-ink-3 transition-colors hover:border-line-strong hover:text-ink-2">
                 <ImagePlus className="h-6 w-6" />
               </button>
             )}
@@ -280,8 +280,8 @@ export function ReviewFormInline({
         {/* Impression tags */}
         <div className="space-y-2">
           <div>
-            <Label className="text-sm font-medium text-earth-900">{t("impressionTagsLabel")}</Label>
-            <p className="text-xs text-earth-500">{t("impressionTagsHint")}</p>
+            <Label className="text-sm font-medium text-ink">{t("impressionTagsLabel")}</Label>
+            <p className="text-xs text-ink-3">{t("impressionTagsHint")}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {IMPRESSION_TAGS.map((tag) => {
@@ -293,8 +293,8 @@ export function ReviewFormInline({
                   onClick={() => toggleTag(tag)}
                   className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
                     selected
-                      ? "bg-brand text-white"
-                      : "bg-earth-100 text-earth-600 hover:bg-earth-200"
+                      ? "bg-pine text-white"
+                      : "bg-mist-2 text-ink-2 hover:bg-line"
                   }`}
                 >
                   {selected && <Sparkles className="h-3 w-3" />}
@@ -307,7 +307,7 @@ export function ReviewFormInline({
 
         {/* Would return */}
         <div className="space-y-2">
-          <Label className="text-sm font-medium text-earth-900">{t("wouldReturnLabel")}</Label>
+          <Label className="text-sm font-medium text-ink">{t("wouldReturnLabel")}</Label>
           <div className="flex gap-2">
             {WOULD_RETURN_OPTIONS.map((option) => {
               const selected = wouldReturn === option;
@@ -319,8 +319,8 @@ export function ReviewFormInline({
                   onClick={() => setWouldReturn(selected ? null : option)}
                   className={`flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 px-3 py-2.5 text-sm font-medium transition-colors ${
                     selected
-                      ? "border-brand bg-brand-50 text-brand"
-                      : "border-earth-200 text-earth-500 hover:border-earth-400"
+                      ? "border-pine bg-pine-mist text-pine"
+                      : "border-line text-ink-3 hover:border-line-strong"
                   }`}
                 >
                   <Icon className="h-4 w-4" />
@@ -333,19 +333,19 @@ export function ReviewFormInline({
 
         {/* Stay highlight */}
         <div className="space-y-1.5">
-          <Label className="text-sm font-medium text-earth-900">{t("stayHighlightLabel")}</Label>
+          <Label className="text-sm font-medium text-ink">{t("stayHighlightLabel")}</Label>
           <Input
             placeholder={t("stayHighlightPlaceholder")}
             value={stayHighlight}
             onChange={(e) => setStayHighlight(e.target.value)}
             maxLength={200}
-            className="!h-12 rounded-xl !border-line-strong hover:!border-ink-2"
+            className="!h-12 rounded-xl !border-line-strong placeholder:text-ink-3 hover:!border-ink-2"
           />
         </div>
 
         {/* Submit */}
         <Button
-          className="h-12 w-full cursor-pointer rounded-xl bg-brand text-white hover:bg-brand-hover"
+          className="h-12 w-full cursor-pointer rounded-xl bg-pine text-white hover:bg-pine-hover"
           disabled={!isValid || submitting}
           onClick={handleSubmit}
         >

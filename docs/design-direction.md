@@ -414,6 +414,14 @@ From earlier sessions with the owner:
   headings on /book are not tracked; the grid card has no shadow at rest;
   dialog descriptions are Ink 2; the AI panel's notes are 14px; the popular
   tag is amber-100/amber-800; "EN" over the hero photo is full white.
+- **Mist Ridge on the pages /book links to (2026-12-16, /book critique F32,
+  owner approved all four pieces):** `/[slug]/change-booking`,
+  `/[slug]/check-in-out` and `/[slug]/reviews` (shells, lookup form, booking
+  card, change-dates and cancel flows, check-in/out steps, review form) take
+  the /book phase-2a mapping: earth to ink/line/mist, brand to pine; amber
+  and red stay for status. Colours only: button sizes stay (owner). Fields
+  get Ink 3 placeholders and dialog descriptions Ink 2. The shared
+  `ui/calendar` is untouched (the dashboard uses it too).
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".
