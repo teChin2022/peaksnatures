@@ -12,6 +12,7 @@ import {
   Loader2,
   Users,
   Info,
+  ShieldAlert,
 } from "lucide-react";
 import {
   Dialog,
@@ -173,6 +174,23 @@ export function QuickBookingDialog({
   useEffect(() => {
     if (open && roomIdsKey) void reloadAvailability();
   }, [open, roomIdsKey, reloadAvailability]);
+
+  // The server's own block check (the one the route applies), asked on opening so a blocked
+  // host is not left to fill the form for a 403. Fails open: the route still refuses.
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    fetch("/api/host/profile")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((p: { bookingBlocked?: boolean | null } | null) => {
+        if (live) setBlocked(p?.bookingBlocked === true);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [open]);
 
   // Reset form when dialog opens
   useEffect(() => {
@@ -384,6 +402,15 @@ export function QuickBookingDialog({
           <DialogDescription>{t("quickBookingDesc")}</DialogDescription>
         </DialogHeader>
 
+        {blocked ? (
+          <div id="qb-blocked" role="alert" className="flex items-start gap-3 rounded-xl bg-red-50 p-4">
+            <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-red-600" aria-hidden="true" />
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-red-800">{t("qbBlockedTitle")}</p>
+              <p className="text-sm text-red-700">{th("blocked")}</p>
+            </div>
+          </div>
+        ) : (
         <div className="space-y-4 pt-2">
           {/* House first: its taken nights then grey out in both date pickers */}
           <div className="space-y-1.5">
@@ -768,6 +795,7 @@ export function QuickBookingDialog({
             </p>
           )}
         </div>
+        )}
       </DialogContent>
     </Dialog>
 

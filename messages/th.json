@@ -889,6 +889,7 @@
     "qbDiscardKeep": "กรอกต่อ",
     "qbPerNight": "คืน",
     "qbNotChosen": "ยังไม่ได้เลือก",
+    "qbBlockedTitle": "บันทึกการจองไม่ได้ชั่วคราว",
     "changeBookingPriceOnly": "เปลี่ยนราคาได้พร้อมกับการเปลี่ยนบ้านพักหรือวันที่เท่านั้น",
     "bookingRecordedFrom": "บันทึกเองจาก {source}",
     "changeBookingButton": "เปลี่ยนบ้านพัก / วันที่",

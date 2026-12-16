@@ -89,6 +89,8 @@ beforeEach(() => {
   h.pathname = "/dashboard";
   h.createClient.mockReset();
   h.createClient.mockReturnValue(availability());
+  // The dialog asks /api/host/profile whether bookings are paused; by default nothing answers.
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, json: async () => ({}) }));
   // Pickers open on the current month: pin it to March 2027.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2027, 2, 1, 9));
@@ -133,7 +135,7 @@ describe("QuickBookingDialog: a refused booking", () => {
     await submitAndGet({ status: 201, body: {} }, "08123");
     expect(document.getElementById("qb-phone-error")?.textContent).toBe("qbPhoneInvalid");
     expect(document.getElementById("qb-phone")?.getAttribute("aria-invalid")).toBe("true");
-    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === "/api/bookings/quick")).toEqual([]);
     expect(h.toastError).not.toHaveBeenCalled();
   });
 });
@@ -160,7 +162,6 @@ describe("QuickBookingDialog: taken nights", () => {
   });
 
   it("says so, and holds back the booking, when the dates carried in run over a taken night", async () => {
-    vi.stubGlobal("fetch", vi.fn());
     await render({ checkIn: new Date(2027, 2, 9), checkOut: new Date(2027, 2, 11) });
     expect(datesError()?.textContent).toBe("qbHouseNotFree");
     type("qb-name", "สมชาย ใจดี");
@@ -357,5 +358,34 @@ describe("QuickBookingDialog: P3", () => {
     await render({ checkIn: new Date(2027, 2, 1) });
     expect(document.getElementById("qb-checkin")!.getAttribute("aria-label")).toMatch(/^checkInLabel: \S/);
     expect(document.getElementById("qb-checkout")!.getAttribute("aria-label")).toBe("checkOutLabel: qbNotChosen");
+  });
+});
+
+// Critique 2026-12-16 F31: a blocked host learns it on opening, not after filling the form.
+describe("QuickBookingDialog: blocked host", () => {
+  const profile = (body: unknown) =>
+    vi.fn((url: string) =>
+      Promise.resolve(url === "/api/host/profile" ? { ok: true, json: async () => body } : { ok: false, json: async () => ({}) }),
+    );
+
+  it("says why in place of the form when bookings are paused", async () => {
+    vi.stubGlobal("fetch", profile({ id: "host-1", role: "owner", bookingBlocked: true }));
+    await render();
+    expect(document.getElementById("qb-blocked")?.textContent).toContain("hostErrors.blocked");
+    expect(document.getElementById("qb-name")).toBeNull();
+    expect(createButton()).toBeUndefined();
+  });
+
+  it("shows the form when the host is not blocked, or the check fails", async () => {
+    vi.stubGlobal("fetch", profile({ id: "host-1", role: "owner", bookingBlocked: false }));
+    await render();
+    expect(document.getElementById("qb-blocked")).toBeNull();
+    expect(document.getElementById("qb-name")).not.toBeNull();
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    await render();
+    expect(document.getElementById("qb-name")).not.toBeNull();
   });
 });

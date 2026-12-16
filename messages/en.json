@@ -889,6 +889,7 @@
     "qbDiscardKeep": "Keep editing",
     "qbPerNight": "night",
     "qbNotChosen": "not chosen",
+    "qbBlockedTitle": "Recording bookings is paused",
     "changeBookingPriceOnly": "The price can only change together with the house or dates.",
     "bookingRecordedFrom": "Recorded by you from {source}",
     "changeBookingButton": "Change House / Date",

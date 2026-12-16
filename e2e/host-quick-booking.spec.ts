@@ -178,3 +178,19 @@ test("bookings: a booking the host recorded shows where it came from, not 'no sl
   await expect(dialog).toContainText(D.bookingRecordedFrom.replace("{source}", D.sourceAgoda));
   await expect(dialog).not.toContainText(D.noSlip);
 });
+
+test("quick booking: a blocked host is told on opening, with no form to fill", async ({ page }) => {
+  // The server's answer says bookings are paused; everything else is the host's real profile.
+  await page.route(/\/api\/host\/profile$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json().catch(() => null);
+    return route.fulfill({ response, json: { ...(body ?? {}), bookingBlocked: true } });
+  });
+  await openDashboard(page, "/dashboard/bookings");
+  await page.getByRole("button", { name: D.quickBooking }).first().click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("alert")).toContainText(D.qbBlockedTitle);
+  await expect(dialog.locator("#qb-name")).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: D.createBooking })).toHaveCount(0);
+});
