@@ -148,6 +148,8 @@ export default function DashboardPage() {
   const [hostProfile, setHostProfile] = useState<HostProfile | null>(null);
   const [profileLoaded, setProfileLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
+  // Bumped after a recorded booking: refetch without a reload, so its toast stays.
+  const [reloadKey, setReloadKey] = useState(0);
   // Failures used to look like data: an endless skeleton, or a dashboard of zeros.
   const [loadError, setLoadError] = useState(false);
   const [noHomestay, setNoHomestay] = useState(false);
@@ -417,7 +419,7 @@ export default function DashboardPage() {
 
     return () => ctrl.abort();
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [reloadKey]);
 
   const SOURCE_KEYS: Record<string, string> = {
     direct: "sourceWeb",
@@ -527,7 +529,7 @@ export default function DashboardPage() {
             {homestayId && quickBookingRooms.length > 0 && (
               <Button
                 size="sm"
-                className="rounded-full bg-brand text-white hover:brightness-90"
+                className="h-11 rounded-full bg-brand text-white hover:brightness-90 sm:h-10"
                 onClick={() => setQuickBookingOpen(true)}
               >
                 <Zap className="mr-1.5 h-4 w-4" />
@@ -542,7 +544,7 @@ export default function DashboardPage() {
               onOpenChange={setQuickBookingOpen}
               homestayId={homestayId}
               rooms={quickBookingRooms}
-              onSuccess={() => window.location.reload()}
+              onSuccess={() => setReloadKey((k) => k + 1)}
             />
           )}
 

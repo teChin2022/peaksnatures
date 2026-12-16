@@ -6,6 +6,7 @@ import {
   getFullyBookedForRoom,
   getStayNightKeys,
   makeStayDisabledMatcher,
+  unavailableNightsForRoom,
 } from "@/lib/booking-dates";
 
 const d = (day: number) => new Date(2026, 0, day); // January 2026, local
@@ -124,6 +125,26 @@ describe("getFullyBookedForRoom", () => {
 
   it("returns an empty set when there are no bookings", () => {
     expect(getFullyBookedForRoom("room-a", 1, []).size).toBe(0);
+  });
+});
+
+describe("unavailableNightsForRoom", () => {
+  const booked = [
+    { room_id: "a", check_in: key(10), check_out: key(12) },
+    { room_id: "b", check_in: key(20), check_out: key(21) },
+  ];
+  const blocked = [
+    { room_id: "a", date: key(15) },
+    { room_id: "b", date: key(16) },
+    { room_id: null, date: key(18) },
+  ];
+
+  it("takes the house's full nights, its own closed days and the homestay's closed days", () => {
+    expect([...unavailableNightsForRoom("a", 1, booked, blocked)].sort()).toEqual([key(10), key(11), key(15), key(18)]);
+  });
+
+  it("leaves a night with a free unit open", () => {
+    expect(unavailableNightsForRoom("a", 2, booked, [])).toEqual(new Set());
   });
 });
 

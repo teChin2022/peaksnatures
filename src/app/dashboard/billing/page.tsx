@@ -89,7 +89,7 @@ const PLAN_LABEL_KEYS: Record<string, string> = {
 
 // Commission is charged per booking channel, each at its own rate.
 const GUEST_BOOKING = { en: "guest booking", th: "ลูกค้าจองผ่านเว็บ" };
-const QUICK_BOOKING = { en: "quick booking", th: "จองด่วน" };
+const QUICK_BOOKING = { en: "other-channel booking", th: "จองจากช่องทางอื่น" };
 
 const PLANS = [
   {

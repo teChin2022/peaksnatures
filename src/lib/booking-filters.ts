@@ -45,7 +45,7 @@ function uuidBound(hex: string, pad: "0" | "f"): string {
 
 /**
  * The search box as one `.or()` filter, or null when it is too short to run.
- * Name, email and phone match anywhere. A run of hex digits also matches a
+ * Name, email, phone and notes (where hosts keep an OTA reference) match anywhere. A run of hex digits also matches a
  * booking or cart code by prefix: `id` is a uuid, which ilike cannot read, so
  * it is a range. Phones are stored as bare digits, so "081-234-5678" and
  * "+66 81 234 5678" are searched as 0812345678.
@@ -54,7 +54,7 @@ export function searchOrFilter(raw: string): string | null {
   const text = raw.replace(RESERVED, " ").replace(/\s+/g, " ").trim();
   if (text.length < SEARCH_MIN_CHARS) return null;
 
-  const parts = [`guest_name.ilike.%${text}%`, `guest_email.ilike.%${text}%`, `guest_phone.ilike.%${text}%`];
+  const parts = [`guest_name.ilike.%${text}%`, `guest_email.ilike.%${text}%`, `guest_phone.ilike.%${text}%`, `notes.ilike.%${text}%`];
 
   if (/^[\d\s+\-.]+$/.test(text)) {
     let digits = text.replace(/\D/g, "");

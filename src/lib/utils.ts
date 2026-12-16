@@ -43,6 +43,22 @@ export function isValidPhone(value: string): boolean {
 }
 
 /**
+ * A phone a host types for a booking from another channel, where guests are
+ * often foreign: an optional leading + and 8–15 digits (E.164 length). Guest
+ * checkout keeps the Thai 10-digit rule above.
+ */
+export const INTL_PHONE_RE = /^\+?\d{8,15}$/;
+
+export function sanitizeIntlPhoneInput(value: string): string {
+  const plus = value.trimStart().startsWith("+") ? "+" : "";
+  return plus + value.replace(/\D/g, "").slice(0, 15);
+}
+
+export function isValidIntlPhone(value: string): boolean {
+  return INTL_PHONE_RE.test(value);
+}
+
+/**
  * Add-friend link for whatever a host typed as their LINE ID. Hosts paste full
  * links as often as IDs, so a link is kept as-is rather than nested inside
  * another; an official account (@id) uses LINE's OA path, a personal ID `~`.

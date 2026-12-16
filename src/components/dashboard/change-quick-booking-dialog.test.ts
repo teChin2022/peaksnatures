@@ -85,9 +85,11 @@ describe("ChangeQuickBookingDialog", () => {
     expect(hint()).toContain("paymentFull");
     expect(save().disabled).toBe(true);
 
-    // A new price alone is not a house/date change.
+    // A new price alone is not a house/date change, and the dialog says so (critique F18).
+    expect(document.body.textContent).not.toContain("changeBookingPriceOnly");
     typePrice("4500");
     expect(save().disabled).toBe(true);
+    expect(document.body.textContent).toContain("changeBookingPriceOnly");
   });
 
   it("shows what the guest still owes at a higher price, and posts the change", async () => {

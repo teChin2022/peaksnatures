@@ -95,6 +95,23 @@ export function getFullyBookedForRoom(
 }
 
 /**
+ * Nights (yyyy-MM-dd) a house cannot take one more stay: every unit booked, or
+ * closed for that house or for the whole homestay.
+ */
+export function unavailableNightsForRoom(
+  roomId: string,
+  roomQuantity: number,
+  bookedRanges: BookedRange[],
+  blockedDates: BlockedLike[],
+): Set<string> {
+  const nights = getFullyBookedForRoom(roomId, roomQuantity, bookedRanges);
+  for (const d of blockedDates) {
+    if (d.room_id === null || d.room_id === roomId) nights.add(d.date);
+  }
+  return nights;
+}
+
+/**
  * Units of a room free on EVERY night of a stay — how many a guest can still
  * book for those dates. 0 when any night is blocked for the room or the whole
  * homestay; the full quantity when no nights are given (no dates picked yet).

@@ -223,7 +223,7 @@ export async function POST(req: NextRequest) {
     const optionIds = data.selected_options.map((o) => o.id);
     const tierIds = data.guest_pricing_ids ?? [];
     const [{ data: roomRow, error: roomError }, { data: seasonRows }, { data: specialRows }, { data: dbOptions }, { data: tierRows }] = await Promise.all([
-      supabase.from("rooms").select("price_per_night").eq("id", data.room_id).single(),
+      supabase.from("rooms").select("price_per_night, homestay_id").eq("id", data.room_id).single(),
       supabase.from("room_seasonal_prices").select("*").eq("room_id", data.room_id),
       supabase.from("room_special_prices").select("*").eq("room_id", data.room_id).eq("is_active", true),
       optionIds.length > 0
@@ -232,14 +232,15 @@ export async function POST(req: NextRequest) {
       supabase.from("room_guest_pricing").select("id, adults, children, detail, surcharge, sort_order").eq("room_id", data.room_id).eq("is_active", true),
     ]);
 
-    if (roomError || !roomRow) {
+    const room = roomRow as unknown as { price_per_night: number; homestay_id: string } | null;
+    // create_booking_atomic looks the house up by id alone and house ids are
+    // public, so tie the house to this homestay here.
+    if (roomError || !room || room.homestay_id !== data.homestay_id) {
       return NextResponse.json(
         { error: "Room not found" },
         { status: 404 }
       );
     }
-
-    const room = roomRow as unknown as { price_per_night: number };
     const checkIn = new Date(data.check_in);
     const checkOut = new Date(data.check_out);
     const nights = Math.round((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24));
