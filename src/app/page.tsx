@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { isHostBlocked } from "@/lib/plan-expiry";
 import { isHostApproved } from "@/lib/public-host";
 import { landingStats } from "@/lib/landing-stats";
@@ -8,7 +8,7 @@ import { billingTodayStr } from "@/lib/billing-dates";
 import { homestayPrice } from "@/lib/room-rates";
 import { homestayCapacity } from "@/lib/homestay-capacity";
 import type { Room, RoomSeasonalPrice } from "@/types/database";
-import { getLandingRows } from "./landing-data";
+import { getLandingRows, localizeLandingHomestays } from "./landing-data";
 import { LandingNavbar } from "@/components/landing/navbar";
 import { LandingContent } from "@/components/landing/landing-content";
 import { LandingFooter } from "@/components/landing/footer";
@@ -109,7 +109,10 @@ export default async function Home() {
     reviews: reviewData,
   });
 
-  const homestayData = activeHomestays.map((h) => {
+  const locale = (await getLocale()) === "en" ? "en" : "th";
+  const localizedHomestays = await localizeLandingHomestays(activeHomestays, locale);
+
+  const homestayData = localizedHomestays.map((h) => {
     const count = reviewCountMap.get(h.id) || 0;
     const sum = reviewSumMap.get(h.id) || 0;
     return {
