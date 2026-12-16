@@ -323,3 +323,39 @@ describe("QuickBookingDialog: round 3", () => {
     expect(platform.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
+
+// Critique 2026-12-16 P3.
+describe("QuickBookingDialog: P3", () => {
+  it("cannot be closed while the booking is being saved (F28)", async () => {
+    await render();
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    type("qb-name", "Jane Doe");
+    type("qb-phone", "0812345678");
+    await act(async () => createButton().click());
+    act(() => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(h.onOpenChange).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain("qbDiscardTitle");
+  });
+
+  it("announces a paid amount above the agreed price (F23)", async () => {
+    await render();
+    type("qb-agreed", "1000");
+    type("qb-paid", "1500");
+    const hint = document.getElementById("qb-paid-hint")!;
+    expect(hint.getAttribute("role")).toBe("alert");
+    expect(hint.textContent).toBe("errorPaidExceedsAgreed");
+  });
+
+  it("says a house the host no longer has is not in the account (F29)", async () => {
+    await submitAndGet({ status: 404, body: { error: "ROOM_NOT_FOUND" } });
+    expect(h.toastError).toHaveBeenCalledWith("hostErrors.houseNotFound", { id: "qb-error" });
+  });
+
+  it("names the chosen date on each date button (F30)", async () => {
+    await render({ checkIn: new Date(2027, 2, 1) });
+    expect(document.getElementById("qb-checkin")!.getAttribute("aria-label")).toMatch(/^checkInLabel: \S/);
+    expect(document.getElementById("qb-checkout")!.getAttribute("aria-label")).toBe("checkOutLabel: qbNotChosen");
+  });
+});

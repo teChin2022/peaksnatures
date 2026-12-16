@@ -1,5 +1,5 @@
 /** Why a host-side booking route refused, as a `hostErrors` message key. */
-export type HostErrorKey = "blocked" | "invalidStatus" | "alreadyCheckedIn" | "forbidden" | "stale";
+export type HostErrorKey = "blocked" | "invalidStatus" | "alreadyCheckedIn" | "forbidden" | "houseNotFound" | "stale";
 
 /**
  * The booking routes answer with a code (`HOST_BLOCKED`, `INVALID_STATUS`…) or
@@ -14,6 +14,8 @@ export function hostErrorKey(body: { error?: unknown; message?: unknown } | null
   if (error === "INVALID_STATUS") return "invalidStatus";
   if (error === "ALREADY_CHECKED_IN") return "alreadyCheckedIn";
   if (error === "Forbidden") return "forbidden";
+  // Before "stale": "Homestay not found or not owned by host" is not a booking someone else handled.
+  if (error === "ROOM_NOT_FOUND" || /not owned by host/i.test(error)) return "houseNotFound";
   if (/not found|already processed/i.test(error)) return "stale";
   return null;
 }

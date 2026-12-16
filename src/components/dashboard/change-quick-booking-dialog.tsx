@@ -135,7 +135,7 @@ export function ChangeQuickBookingDialog({
   return (
     <Dialog open={open} onOpenChange={(o) => !saving && onOpenChange(o)}>
       <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
+        <DialogHeader className="text-left">
           <DialogTitle>{t("changeBookingTitle")}</DialogTitle>
           <DialogDescription>{t("changeBookingDesc")}</DialogDescription>
         </DialogHeader>
@@ -150,7 +150,7 @@ export function ChangeQuickBookingDialog({
               <SelectContent>
                 {rooms.map((r) => (
                   <SelectItem key={r.id} value={r.id}>
-                    {r.name} — ฿{r.price_per_night.toLocaleString()}/{locale === "th" ? "คืน" : "night"}
+                    {r.name} — ฿{r.price_per_night.toLocaleString()}/{t("qbPerNight")}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -162,7 +162,7 @@ export function ChangeQuickBookingDialog({
               <Label htmlFor="cb-checkin">{t("checkInLabel")}</Label>
               <Popover open={checkInOpen} onOpenChange={setCheckInOpen}>
                 <PopoverTrigger asChild>
-                  <Button id="cb-checkin" variant="outline" className="w-full justify-start border-input text-left font-normal">
+                  <Button id="cb-checkin" aria-label={`${t("checkInLabel")}: ${checkIn ? fmtDate(checkIn, "d MMM yyyy", locale) : t("qbNotChosen")}`} variant="outline" className="w-full justify-start border-input text-left font-normal">
                     <CalendarIcon className="mr-2 h-4 w-4 text-earth-600" />
                     {checkIn ? fmtDate(checkIn, "d MMM yyyy", locale) : <span className="text-earth-600">—</span>}
                   </Button>
@@ -190,7 +190,7 @@ export function ChangeQuickBookingDialog({
               <Label htmlFor="cb-checkout">{t("checkOutLabel")}</Label>
               <Popover open={checkOutOpen} onOpenChange={setCheckOutOpen}>
                 <PopoverTrigger asChild>
-                  <Button id="cb-checkout" variant="outline" className="w-full justify-start border-input text-left font-normal">
+                  <Button id="cb-checkout" aria-label={`${t("checkOutLabel")}: ${checkOut ? fmtDate(checkOut, "d MMM yyyy", locale) : t("qbNotChosen")}`} variant="outline" className="w-full justify-start border-input text-left font-normal">
                     <CalendarIcon className="mr-2 h-4 w-4 text-earth-600" />
                     {checkOut ? fmtDate(checkOut, "d MMM yyyy", locale) : <span className="text-earth-600">—</span>}
                   </Button>

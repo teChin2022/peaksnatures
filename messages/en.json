@@ -887,6 +887,8 @@
     "qbDiscardDesc": "The booking details you entered will be lost.",
     "qbDiscardConfirm": "Close without saving",
     "qbDiscardKeep": "Keep editing",
+    "qbPerNight": "night",
+    "qbNotChosen": "not chosen",
     "changeBookingPriceOnly": "The price can only change together with the house or dates.",
     "bookingRecordedFrom": "Recorded by you from {source}",
     "changeBookingButton": "Change House / Date",
@@ -898,7 +900,7 @@
     "changeBookingSuccess": "Booking changed",
     "changeBookingFailed": "Could not change the booking",
     "changeBookingPendingExists": "The guest has already asked for a date change. Approve or reject it first.",
-    "nightsCount": "{count} nights",
+    "nightsCount": "{count, plural, one {# night} other {# nights}}",
     "overview": "Overview",
     "insights": "Insights",
     "totalBookings": "Total Bookings",
@@ -2607,6 +2609,7 @@
     "invalidStatus": "This booking has changed status. Refresh the page and try again.",
     "alreadyCheckedIn": "This guest has already checked in.",
     "forbidden": "This account can’t do that.",
+    "houseNotFound": "This house isn't in your account. Refresh the page and try again.",
     "stale": "This item is gone; someone may have handled it already. Refresh the page and try again."
   }
 }

@@ -10,7 +10,6 @@ import { fmtDate } from "@/lib/format-date";
 import {
   CalendarIcon,
   Loader2,
-  Zap,
   Users,
   Info,
 } from "lucide-react";
@@ -278,7 +277,8 @@ export function QuickBookingDialog({
   // Typed input a tap outside or Esc would throw away; carried-in house and dates don't count.
   const dirty = !!(guestName.trim() || guestPhone || guestEmail.trim() || notes.trim() || totalPrice || bookingSource);
   const requestOpenChange = (next: boolean) => {
-    if (!next && dirty && !saving) setDiscardOpen(true);
+    if (!next && saving) return; // the booking may already be written: wait for the answer
+    if (!next && dirty) setDiscardOpen(true);
     else onOpenChange(next);
   };
 
@@ -379,11 +379,8 @@ export function QuickBookingDialog({
     <>
     <Dialog open={open} onOpenChange={requestOpenChange}>
       <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Zap className="h-5 w-5 text-brand" />
-            {t("quickBooking")}
-          </DialogTitle>
+        <DialogHeader className="text-left">
+          <DialogTitle>{t("quickBooking")}</DialogTitle>
           <DialogDescription>{t("quickBookingDesc")}</DialogDescription>
         </DialogHeader>
 
@@ -406,7 +403,7 @@ export function QuickBookingDialog({
                   const full = isFull(r.id);
                   return (
                     <SelectItem key={r.id} value={r.id} disabled={full && r.id !== roomId}>
-                      {r.name} — ฿{r.price_per_night.toLocaleString()}/{locale === "th" ? "คืน" : "night"}
+                      {r.name} — ฿{r.price_per_night.toLocaleString()}/{t("qbPerNight")}
                       {full && ` · ${t("qbHouseFull")}`}
                     </SelectItem>
                   );
@@ -424,6 +421,7 @@ export function QuickBookingDialog({
                   <Button
                     id="qb-checkin"
                     variant="outline"
+                    aria-label={`${t("checkInLabel")}: ${checkIn ? fmtDate(checkIn, "d MMM yyyy", locale) : t("qbNotChosen")}`}
                     className="h-11 w-full justify-start border-input text-left font-normal"
                     aria-describedby={datesMessage ? "qb-dates-error" : undefined}
                   >
@@ -472,6 +470,7 @@ export function QuickBookingDialog({
                   <Button
                     id="qb-checkout"
                     variant="outline"
+                    aria-label={`${t("checkOutLabel")}: ${checkOut ? fmtDate(checkOut, "d MMM yyyy", locale) : t("qbNotChosen")}`}
                     className="h-11 w-full justify-start border-input text-left font-normal"
                     aria-describedby={datesMessage ? "qb-dates-error" : undefined}
                   >
@@ -658,6 +657,7 @@ export function QuickBookingDialog({
                 <Input
                   id="qb-agreed"
                   type="number"
+                  inputMode="numeric"
                   min={0}
                   value={totalPrice}
                   onChange={(e) => handleAgreedChange(e.target.value)}
@@ -673,6 +673,7 @@ export function QuickBookingDialog({
                 <Input
                   id="qb-paid"
                   type="number"
+                  inputMode="numeric"
                   min={0}
                   value={amountPaid}
                   onChange={(e) => handlePaidChange(e.target.value)}
@@ -680,12 +681,12 @@ export function QuickBookingDialog({
                   disabled={agreedNum <= 0}
                   aria-invalid={paidOver}
                   aria-describedby="qb-paid-hint"
-                  className={`h-11 pl-7 ${paidOver ? "border-red-500 focus-visible:ring-red-500" : ""}`}
+                  className="h-11 pl-7"
                 />
               </div>
               {/* Error takes the slot when invalid, otherwise the live balance */}
               {paidOver ? (
-                <p id="qb-paid-hint" className="text-xs font-medium text-red-600">
+                <p id="qb-paid-hint" role="alert" className="text-xs font-medium text-destructive">
                   {t("errorPaidExceedsAgreed")}
                 </p>
               ) : agreedNum > 0 ? (
@@ -751,10 +752,7 @@ export function QuickBookingDialog({
                 {t("creating")}
               </>
             ) : (
-              <>
-                <Zap className="mr-2 h-4 w-4" />
-                {t("createBooking")}
-              </>
+              t("createBooking")
             )}
           </Button>
           {missing.length > 0 && (

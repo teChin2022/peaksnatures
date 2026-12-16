@@ -1545,7 +1545,7 @@ export default function BookingsPage() {
                             )}
                             <p className="text-xs text-earth-600">
                               ID: {(booking.group_id ?? booking.id).slice(0, 8)}… ·{" "}
-                              {booking.guest_email} ·{" "}
+                              {booking.guest_email && <>{booking.guest_email} ·{" "}</>}
                               <a href={`tel:${booking.guest_phone}`} className="underline-offset-4 hover:underline">
                                 {booking.guest_phone}
                               </a>
