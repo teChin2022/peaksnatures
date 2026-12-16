@@ -40,6 +40,7 @@ import {
   ImageIcon,
   ShieldCheck,
   ShieldAlert,
+  StickyNote,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -88,6 +89,7 @@ interface BookingRow {
 interface FullBookingRow extends BookingRow {
   guest_email: string;
   guest_phone: string;
+  notes?: string | null;
   guest_province: string | null;
   easyslip_verified: boolean;
   payment_slip_url: string | null;
@@ -215,7 +217,7 @@ export default function CalendarPage() {
         const { data } = await supabase
           .from("bookings")
           .select(
-            "id, homestay_id, room_id, guest_name, guest_email, guest_phone, guest_province, check_in, check_out, num_guests, total_price, discount_amount, amount_paid, payment_type, status, easyslip_verified, payment_slip_url, selected_options, checked_in_at, checked_out_at, cancelled_by, cancel_reason, created_at, booking_source"
+            "id, homestay_id, room_id, guest_name, guest_email, guest_phone, guest_province, check_in, check_out, num_guests, total_price, discount_amount, amount_paid, payment_type, status, easyslip_verified, payment_slip_url, selected_options, checked_in_at, checked_out_at, cancelled_by, cancel_reason, created_at, booking_source, notes"
           )
           .eq("id", id)
           .single();
@@ -1435,6 +1437,13 @@ export default function CalendarPage() {
                             <div className="flex items-center gap-2">
                               <MapPin className="h-4 w-4 text-earth-600" />
                               <span className="text-earth-700">{getProvinceLabel(fb.guest_province, locale)}</span>
+                            </div>
+                          )}
+                          {fb.notes && (
+                            <div className="flex items-start gap-2">
+                              <StickyNote className="mt-0.5 h-4 w-4 shrink-0 text-earth-600" aria-hidden />
+                              <span className="sr-only">{tDash("bookingNotes")}:</span>
+                              <span className="whitespace-pre-wrap break-words text-earth-700">{fb.notes}</span>
                             </div>
                           )}
 

@@ -228,6 +228,22 @@ describe("POST /api/bookings/quick", () => {
       expect(result).toMatchObject({ error: "Invalid booking data" });
     });
 
+    // Critique 2026-12-16 F2: OTA guests are often foreign; the host form takes + and 8–15 digits.
+    it("accepts a foreign phone number", async () => {
+      const supabase = mockClient();
+      expect((await post(body({ guest_phone: "+447700900123" }))).status).toBe(201);
+      expect(supabase.rpc).toHaveBeenCalledWith(
+        "create_booking_atomic",
+        expect.objectContaining({ p_guest_phone: "+447700900123" }),
+      );
+    });
+
+    it.each(["12345", "081-234-5678", "+44 7700 900123", "abcdefghij"])("refuses the phone %s", async (phone) => {
+      const supabase = mockClient();
+      expect((await post(body({ guest_phone: phone }))).status).toBe(400);
+      expect(supabase.rpc).not.toHaveBeenCalled();
+    });
+
     it("accepts an empty email, since a walk-in guest may not give one", async () => {
       expect((await post(body({ guest_email: "" }))).status).toBe(201);
     });

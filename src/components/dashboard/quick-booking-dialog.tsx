@@ -37,7 +37,7 @@ import {
 } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { toast } from "sonner";
-import { isValidEmail, isValidPhone, sanitizePhoneInput } from "@/lib/utils";
+import { isValidEmail, isValidIntlPhone, sanitizeIntlPhoneInput } from "@/lib/utils";
 import { hostErrorKey } from "@/lib/host-error";
 import { createClient } from "@/lib/supabase/client";
 import { billingTodayStr } from "@/lib/billing-dates";
@@ -55,6 +55,8 @@ interface Room {
   name: string;
   price_per_night: number;
   max_guests: number;
+  /** Set when the host's houses span several homestays: the booking files under the house's own. */
+  homestay_id?: string;
 }
 
 interface QuickBookingDialogProps {
@@ -71,7 +73,7 @@ interface QuickBookingDialogProps {
 
 interface Availability {
   booked: { room_id: string | null; check_in: string; check_out: string }[];
-  blocked: { room_id: string | null; date: string }[];
+  blocked: { homestay_id: string; room_id: string | null; date: string }[];
   quantity: Record<string, number>;
 }
 
@@ -82,7 +84,7 @@ type DatesError = "DATES_UNAVAILABLE" | "DATES_BLOCKED" | "DATES_HELD";
  * availability route is cached for 60s). Null when a read fails: the route
  * still checks the dates on submit.
  */
-async function fetchAvailability(homestayId: string, roomIds: string[]): Promise<Availability | null> {
+async function fetchAvailability(homestayIds: string[], roomIds: string[]): Promise<Availability | null> {
   const supabase = createClient();
   const today = billingTodayStr();
   const [booked, blocked, rooms] = await Promise.all([
@@ -92,7 +94,7 @@ async function fetchAvailability(homestayId: string, roomIds: string[]): Promise
       .in("room_id", roomIds)
       .in("status", ["pending", "confirmed", "verified"])
       .gte("check_out", today),
-    supabase.from("blocked_dates").select("room_id, date").eq("homestay_id", homestayId).gte("date", today),
+    supabase.from("blocked_dates").select("homestay_id, room_id, date").in("homestay_id", homestayIds).gte("date", today),
     supabase.from("rooms").select("id, quantity").in("id", roomIds),
   ]);
   if (booked.error || blocked.error || rooms.error) return null;
@@ -105,12 +107,12 @@ async function fetchAvailability(homestayId: string, roomIds: string[]): Promise
 }
 
 const BOOKING_SOURCES = [
+  { value: "walk_in", labelKey: "sourceWalkIn" },
+  { value: "phone", labelKey: "sourcePhone" },
   { value: "booking_com", labelKey: "sourceBookingCom" },
   { value: "agoda", labelKey: "sourceAgoda" },
   { value: "airbnb", labelKey: "sourceAirbnb" },
   { value: "trip_com", labelKey: "sourceTripCom" },
-  { value: "walk_in", labelKey: "sourceWalkIn" },
-  { value: "phone", labelKey: "sourcePhone" },
   { value: "other", labelKey: "sourceOther" },
 ] as const;
 
@@ -150,14 +152,16 @@ export function QuickBookingDialog({
   const [emailError, setEmailError] = useState("");
   const [datesError, setDatesError] = useState<DatesError | null>(null);
 
+  const homestayOf = (id: string) => rooms.find((r) => r.id === id)?.homestay_id ?? homestayId;
   const roomIdsKey = rooms.map((r) => r.id).join(",");
+  const homestayIdsKey = [...new Set(rooms.map((r) => r.homestay_id ?? homestayId))].join(",");
   const reloadAvailability = useCallback(
     () =>
-      fetchAvailability(homestayId, roomIdsKey.split(",")).then(
+      fetchAvailability(homestayIdsKey.split(","), roomIdsKey.split(",")).then(
         (a) => setAvailability(a ?? "failed"),
         () => setAvailability("failed"),
       ),
-    [homestayId, roomIdsKey],
+    [homestayIdsKey, roomIdsKey],
   );
   useEffect(() => {
     if (open && roomIdsKey) void reloadAvailability();
@@ -172,7 +176,7 @@ export function QuickBookingDialog({
       setRoomId(defaultRoomId ?? (rooms.length === 1 ? rooms[0].id : ""));
       setCheckIn(defaultCheckIn);
       setCheckOut(defaultCheckOut);
-      setNumGuests("");
+      setNumGuests("2");
       setTotalPrice("");
       setAmountPaid("");
       setPaidTouched(false);
@@ -190,21 +194,33 @@ export function QuickBookingDialog({
       : 0;
 
   const avail = availability && availability !== "failed" ? availability : null;
+  // A homestay-wide block closes only that homestay's houses.
+  const blockedFor = (id: string) => avail?.blocked.filter((b) => b.homestay_id === homestayOf(id)) ?? [];
+  const roomHomestay = roomId ? homestayOf(roomId) : homestayId;
   // Nights the chosen house can't take: greyed in both pickers.
   const unavailable = useMemo(
     () =>
       roomId && avail
-        ? unavailableNightsForRoom(roomId, avail.quantity[roomId] ?? 1, avail.booked, avail.blocked)
+        ? unavailableNightsForRoom(
+            roomId,
+            avail.quantity[roomId] ?? 1,
+            avail.booked,
+            avail.blocked.filter((b) => b.homestay_id === roomHomestay),
+          )
         : new Set<string>(),
-    [roomId, avail],
+    [roomId, avail, roomHomestay],
   );
   const stayNights = checkIn && checkOut ? getStayNightKeys(checkIn, checkOut) : [];
   const isFull = (id: string) =>
     !!avail && stayNights.length > 0 &&
-    freeUnitsForStay(id, avail.quantity[id] ?? 1, stayNights, avail.booked, avail.blocked) === 0;
+    freeUnitsForStay(id, avail.quantity[id] ?? 1, stayNights, avail.booked, blockedFor(id)) === 0;
   // A stay that runs over a taken night, e.g. dates carried in from the calendar.
   const conflictNight = roomId && checkIn && checkOut ? firstUnavailableNight(unavailable, checkIn, checkOut) : null;
-  const houseName = rooms.find((r) => r.id === roomId)?.name ?? "";
+  const room = rooms.find((r) => r.id === roomId);
+  const houseName = room?.name ?? "";
+  const guestsNum = parseInt(numGuests, 10);
+  const guestsInvalid = !(guestsNum >= 1);
+  const guestsOver = !!room && room.max_guests > 0 && guestsNum > room.max_guests;
   const isTaken = (date: Date) => unavailable.has(format(date, "yyyy-MM-dd"));
 
   const agreedNum = totalPrice ? parseInt(totalPrice, 10) || 0 : 0;
@@ -239,13 +255,14 @@ export function QuickBookingDialog({
     checkOut &&
     nights > 0 &&
     !conflictNight &&
+    !guestsInvalid &&
     !paidOver;
 
   const handleSubmit = async () => {
     if (!canSubmit || !checkIn || !checkOut) return;
-    const badPhone = !isValidPhone(guestPhone);
+    const badPhone = !isValidIntlPhone(guestPhone);
     const badEmail = !!guestEmail.trim() && !isValidEmail(guestEmail);
-    setPhoneError(badPhone ? t("errorInvalidPhone") : "");
+    setPhoneError(badPhone ? t("qbPhoneInvalid") : "");
     setEmailError(badEmail ? t("errorInvalidEmail") : "");
     if (badPhone || badEmail) {
       document.getElementById(badPhone ? "qb-phone" : "qb-email")?.focus();
@@ -262,14 +279,14 @@ export function QuickBookingDialog({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          homestay_id: homestayId,
+          homestay_id: homestayOf(roomId),
           room_id: roomId,
           guest_name: guestName.trim(),
           guest_email: guestEmail.trim() || undefined,
           guest_phone: guestPhone.trim(),
           check_in: format(checkIn, "yyyy-MM-dd"),
           check_out: format(checkOut, "yyyy-MM-dd"),
-          num_guests: numGuests ? parseInt(numGuests, 10) : 2,
+          num_guests: guestsNum,
           total_price: totalPrice ? parseInt(totalPrice, 10) : 0,
           amount_paid: amountPaid ? parseInt(amountPaid, 10) : 0,
           booking_source: bookingSource || "other",
@@ -470,8 +487,8 @@ export function QuickBookingDialog({
             <p className="-mt-2 text-xs text-earth-700">{t("qbAvailabilityFailed")}</p>
           )}
 
-          {/* Name + Phone row — the two required identity fields */}
-          <div className="grid grid-cols-2 gap-3">
+          {/* Name + Phone — stacked on phones, where a foreign number needs the full width */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="qb-name">{t("guestNameLabel")}</Label>
               <Input
@@ -486,11 +503,11 @@ export function QuickBookingDialog({
               <Input
                 id="qb-phone"
                 type="tel"
-                inputMode="numeric"
-                maxLength={10}
+                inputMode="tel"
+                maxLength={16}
                 value={guestPhone}
                 onChange={(e) => {
-                  setGuestPhone(sanitizePhoneInput(e.target.value));
+                  setGuestPhone(sanitizeIntlPhoneInput(e.target.value));
                   setPhoneError("");
                 }}
                 placeholder={t("guestPhonePlaceholder")}
@@ -505,63 +522,81 @@ export function QuickBookingDialog({
             </div>
           </div>
 
-          {/* Email + Platform row — both optional metadata */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="qb-email">{t("guestEmailLabel")}</Label>
-              <Input
-                id="qb-email"
-                type="email"
-                value={guestEmail}
-                onChange={(e) => {
-                  setGuestEmail(e.target.value);
-                  setEmailError("");
-                }}
-                placeholder={t("guestEmailPlaceholder")}
-                aria-invalid={!!emailError}
-                aria-describedby={emailError ? "qb-email-error" : undefined}
-              />
-              {emailError && (
-                <p id="qb-email-error" role="alert" className="text-xs font-medium text-destructive">
-                  {emailError}
-                </p>
-              )}
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="qb-source">{t("bookingSourceLabel")}</Label>
-              <Select value={bookingSource} onValueChange={setBookingSource}>
-                <SelectTrigger id="qb-source" className="w-full">
-                  <SelectValue placeholder={t("bookingSourcePlaceholder")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {BOOKING_SOURCES.map((src) => (
-                    <SelectItem key={src.value} value={src.value}>
-                      {t(src.labelKey)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+          {/* Email: optional */}
+          <div className="space-y-1.5">
+            <Label htmlFor="qb-email">{t("guestEmailLabel")}</Label>
+            <Input
+              id="qb-email"
+              type="email"
+              value={guestEmail}
+              onChange={(e) => {
+                setGuestEmail(e.target.value);
+                setEmailError("");
+              }}
+              placeholder={t("guestEmailPlaceholder")}
+              aria-invalid={!!emailError}
+              aria-describedby={emailError ? "qb-email-error" : undefined}
+            />
+            {emailError && (
+              <p id="qb-email-error" role="alert" className="text-xs font-medium text-destructive">
+                {emailError}
+              </p>
+            )}
+          </div>
+
+          {/* Platform: optional, one tap; tapping the chosen one clears it */}
+          <div className="space-y-1.5">
+            <p id="qb-source-label" className="text-sm font-medium leading-none">{t("bookingSourceLabel")}</p>
+            <div role="group" aria-labelledby="qb-source-label" className="flex flex-wrap gap-2">
+              {BOOKING_SOURCES.map((src) => (
+                <button
+                  key={src.value}
+                  type="button"
+                  aria-pressed={bookingSource === src.value}
+                  onClick={() => setBookingSource(bookingSource === src.value ? "" : src.value)}
+                  className={`min-h-9 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
+                    bookingSource === src.value
+                      ? "border-brand bg-brand text-white"
+                      : "border-earth-300 text-earth-800 hover:border-earth-400"
+                  }`}
+                >
+                  {t(src.labelKey)}
+                </button>
+              ))}
             </div>
           </div>
 
           {/* Guests: how many people in the house */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="qb-guests">{t("numGuestsLabel")} ({locale === "th" ? "ไม่บังคับ" : "optional"})</Label>
+              <Label htmlFor="qb-guests">{t("numGuestsLabel")}</Label>
               <div className="relative">
                 <Users className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-earth-600 pointer-events-none" />
                 <Input
                   id="qb-guests"
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   value={numGuests}
                   onChange={(e) => setNumGuests(e.target.value)}
-                  placeholder="2"
+                  aria-invalid={guestsInvalid}
+                  aria-describedby="qb-guests-hint"
                   className="pl-9"
                 />
               </div>
             </div>
           </div>
+          {guestsInvalid ? (
+            <p id="qb-guests-hint" role="alert" className="-mt-2 text-xs font-medium text-destructive">
+              {t("qbGuestsMin")}
+            </p>
+          ) : room && room.max_guests > 0 ? (
+            <p id="qb-guests-hint" className={`-mt-2 text-xs ${guestsOver ? "font-medium text-amber-800" : "text-earth-700"}`}>
+              {guestsOver
+                ? t("qbGuestsOver", { max: room.max_guests })
+                : t("qbGuestsMax", { max: room.max_guests })}
+            </p>
+          ) : null}
 
           {/* Agreed Price + Amount Paid row — the balance rides under the paid field */}
           <div className="grid grid-cols-2 gap-3">
@@ -614,6 +649,26 @@ export function QuickBookingDialog({
               ) : null}
             </div>
           </div>
+
+          {/* The house's usual price, one tap away; a blank price is saved at ฿0 */}
+          {(room && nights > 0) || agreedNum <= 0 ? (
+            <div className="-mt-2 space-y-1 text-xs">
+              {room && nights > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleAgreedChange(String(room.price_per_night * nights))}
+                  className="text-left font-medium text-brand underline underline-offset-2"
+                >
+                  {t("qbUseBasePrice", {
+                    total: (room.price_per_night * nights).toLocaleString(),
+                    rate: room.price_per_night.toLocaleString(),
+                    nights,
+                  })}
+                </button>
+              )}
+              {agreedNum <= 0 && <p className="text-earth-700">{t("qbBlankPriceZero")}</p>}
+            </div>
+          ) : null}
 
           {/* Notes */}
           <div className="space-y-1.5">

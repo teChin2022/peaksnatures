@@ -125,3 +125,28 @@ test("calendar: nights selected there open the quick booking with those dates", 
   await expect(dialog.locator("#qb-checkin")).toContainText(new RegExp(`^${pair!.d} `));
   await expect(dialog.locator("#qb-checkout")).toContainText(new RegExp(`^${pair!.d + 2} `));
 });
+
+test("bookings: an OTA reference kept in the notes shows in the detail and is searched", async ({ page }) => {
+  const REF = "AGD-884213";
+  // Every row read carries the reference in its notes, as a host would have typed it.
+  await page.route(/\/rest\/v1\/bookings\?select=\*/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json().catch(() => null);
+    if (!Array.isArray(body)) return route.fulfill({ response });
+    return route.fulfill({ response, json: body.map((row) => ({ ...row, notes: `Agoda ${REF}` })) });
+  });
+  await openDashboard(page, "/dashboard/bookings?tab=all");
+
+  const panel = page.locator("[role=tabpanel][data-state=active]");
+  const details = panel.getByRole("button", { name: D.viewDetails }).first();
+  await details.waitFor({ timeout: 20_000 }).catch(() => {});
+  test.skip((await details.count()) === 0, "The test host has no booking at all.");
+  await details.click();
+  await expect(page.getByRole("dialog")).toContainText(`Agoda ${REF}`);
+  await page.keyboard.press("Escape");
+
+  const searched = page.waitForRequest((r) => r.url().includes("/rest/v1/bookings") && decodeURIComponent(r.url()).includes(`notes.ilike.%${REF}%`));
+  await page.getByPlaceholder(D.searchGuestPlaceholder).fill(REF);
+  await searched;
+});

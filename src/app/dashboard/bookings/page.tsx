@@ -27,6 +27,7 @@ import {
   MessageCircle,
   SlidersHorizontal,
   X,
+  StickyNote,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -90,6 +91,7 @@ interface BookingRow {
   guest_name: string;
   guest_email: string;
   guest_phone: string;
+  notes?: string | null;
   check_in: string;
   check_out: string;
   num_guests: number;
@@ -1735,6 +1737,13 @@ export default function BookingsPage() {
                   <div className="flex items-center gap-2">
                     <MapPin className="h-4 w-4 text-earth-600" />
                     <span className="text-earth-700">{getProvinceLabel(detail.guest_province, locale)}</span>
+                  </div>
+                )}
+                {detail.notes && (
+                  <div className="flex items-start gap-2">
+                    <StickyNote className="mt-0.5 h-4 w-4 shrink-0 text-earth-600" aria-hidden />
+                    <span className="sr-only">{t("bookingNotes")}:</span>
+                    <span className="whitespace-pre-wrap break-words text-earth-700">{detail.notes}</span>
                   </div>
                 )}
                 <div className="border-t border-earth-200 pt-2 mt-2 space-y-1">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cn, getInitials, hasThai, isValidEmail, isValidPhone, lineUrl, sanitizePhoneInput } from "@/lib/utils";
+import { cn, getInitials, hasThai, isValidEmail, isValidIntlPhone, isValidPhone, lineUrl, sanitizeIntlPhoneInput, sanitizePhoneInput } from "@/lib/utils";
 
 describe("cn", () => {
   it("joins class names", () => {
@@ -62,6 +62,29 @@ describe("isValidEmail", () => {
     for (const value of ["a@b", "@b.co", "a@", "plainstring", "a b@c.co", "a@b .co", ""]) {
       expect(isValidEmail(value)).toBe(false);
     }
+  });
+});
+
+describe("sanitizeIntlPhoneInput", () => {
+  it("keeps one leading + and the digits, up to 15 of them", () => {
+    expect(sanitizeIntlPhoneInput("+44 7700-900123")).toBe("+447700900123");
+    expect(sanitizeIntlPhoneInput("081-234-5678")).toBe("0812345678");
+    expect(sanitizeIntlPhoneInput("1+2")).toBe("12");
+    expect(sanitizeIntlPhoneInput("+1234567890123456789")).toBe("+123456789012345");
+  });
+});
+
+describe("isValidIntlPhone", () => {
+  it("takes a Thai or a foreign number", () => {
+    expect(isValidIntlPhone("0812345678")).toBe(true);
+    expect(isValidIntlPhone("+447700900123")).toBe(true);
+    expect(isValidIntlPhone("12345678")).toBe(true);
+  });
+  it("refuses too short, too long or anything but digits after the +", () => {
+    expect(isValidIntlPhone("1234567")).toBe(false);
+    expect(isValidIntlPhone("+1234567890123456")).toBe(false);
+    expect(isValidIntlPhone("081-234-5678")).toBe(false);
+    expect(isValidIntlPhone("")).toBe(false);
   });
 });
 

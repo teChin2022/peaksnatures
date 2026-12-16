@@ -27,15 +27,20 @@ describe("searchOrFilter", () => {
     expect(searchOrFilter("  ab ")).toBeNull();
   });
 
-  it("matches name, email and phone", () => {
+  it("matches name, email, phone and notes", () => {
     expect(searchOrFilter("สมชาย")).toBe(
-      "guest_name.ilike.%สมชาย%,guest_email.ilike.%สมชาย%,guest_phone.ilike.%สมชาย%",
+      "guest_name.ilike.%สมชาย%,guest_email.ilike.%สมชาย%,guest_phone.ilike.%สมชาย%,notes.ilike.%สมชาย%",
     );
+  });
+
+  // Critique 2026-12-16 F3: a host files an OTA booking with its reference in Notes.
+  it("finds an OTA reference kept in the notes", () => {
+    expect(searchOrFilter("AGD-884213")).toContain("notes.ilike.%AGD-884213%");
   });
 
   it("strips characters that would break the or=(…) syntax", () => {
     expect(searchOrFilter("สมชาย (ต้น), 100%")).toBe(
-      "guest_name.ilike.%สมชาย ต้น 100%,guest_email.ilike.%สมชาย ต้น 100%,guest_phone.ilike.%สมชาย ต้น 100%",
+      "guest_name.ilike.%สมชาย ต้น 100%,guest_email.ilike.%สมชาย ต้น 100%,guest_phone.ilike.%สมชาย ต้น 100%,notes.ilike.%สมชาย ต้น 100%",
     );
   });
 

@@ -28,7 +28,7 @@ function availability(over: Record<string, QueryResponse> = {}) {
   return createSupabaseMock({
     tables: {
       bookings: { data: [{ room_id: "room-a", check_in: "2027-03-10", check_out: "2027-03-12" }] },
-      blocked_dates: { data: [{ room_id: null, date: "2027-03-20" }] },
+      blocked_dates: { data: [{ homestay_id: "hs-1", room_id: null, date: "2027-03-20" }] },
       rooms: { data: [{ id: "room-a", quantity: 1 }] },
       ...over,
     },
@@ -47,14 +47,17 @@ function type(id: string, value: string) {
   });
 }
 
-async function render(dates: { checkIn?: Date; checkOut?: Date } = { checkIn: new Date(2027, 2, 1), checkOut: new Date(2027, 2, 3) }) {
+async function render(
+  dates: { checkIn?: Date; checkOut?: Date } = { checkIn: new Date(2027, 2, 1), checkOut: new Date(2027, 2, 3) },
+  rooms: Parameters<typeof QuickBookingDialog>[0]["rooms"] = ROOMS,
+) {
   await act(async () =>
     root.render(
       createElement(QuickBookingDialog, {
         open: true,
         onOpenChange: vi.fn(),
         homestayId: "hs-1",
-        rooms: ROOMS,
+        rooms,
         defaultCheckIn: dates.checkIn,
         defaultCheckOut: dates.checkOut,
       }),
@@ -123,7 +126,7 @@ describe("QuickBookingDialog: a refused booking", () => {
 
   it("marks a bad phone number on its field and sends nothing", async () => {
     await submitAndGet({ status: 201, body: {} }, "08123");
-    expect(document.getElementById("qb-phone-error")?.textContent).toBe("errorInvalidPhone");
+    expect(document.getElementById("qb-phone-error")?.textContent).toBe("qbPhoneInvalid");
     expect(document.getElementById("qb-phone")?.getAttribute("aria-invalid")).toBe("true");
     expect(vi.mocked(fetch)).not.toHaveBeenCalled();
     expect(h.toastError).not.toHaveBeenCalled();
@@ -167,5 +170,79 @@ describe("QuickBookingDialog: taken nights", () => {
     type("qb-name", "สมชาย ใจดี");
     type("qb-phone", "0812345678");
     expect(createButton().disabled).toBe(false);
+  });
+});
+
+// Critique 2026-12-16 round 2: what the dialog sends.
+describe("QuickBookingDialog: what is recorded", () => {
+  const sent = () => JSON.parse((vi.mocked(fetch).mock.calls[0][1] as { body: string }).body);
+  const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === text)!;
+  async function fill(phone = "0812345678") {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({}) }));
+    type("qb-name", "Jane Doe");
+    type("qb-phone", phone);
+  }
+
+  it("takes a foreign phone number as typed, + included (F2)", async () => {
+    await render();
+    await fill("+44 7700-900123");
+    await act(async () => createButton().click());
+    expect(sent().guest_phone).toBe("+447700900123");
+  });
+
+  it("files the booking under the chosen house's own homestay (F4)", async () => {
+    await render(undefined, [{ id: "room-a", name: "บ้านริมน้ำ", price_per_night: 1500, max_guests: 4, homestay_id: "hs-2" }]);
+    await fill();
+    await act(async () => createButton().click());
+    expect(sent().homestay_id).toBe("hs-2");
+  });
+
+  it("does not grey a house for another homestay's closed day (F4)", async () => {
+    await render({}, [{ id: "room-a", name: "บ้านริมน้ำ", price_per_night: 1500, max_guests: 4, homestay_id: "hs-2" }]);
+    await act(async () => (document.getElementById("qb-checkin") as HTMLButtonElement).click());
+    const cell = document.querySelector('[data-day="2027-03-20"]');
+    expect(cell).not.toBeNull();
+    expect(cell?.querySelector("button[disabled]")).toBeNull();
+  });
+
+  it("sends 2 guests unless changed, refuses fewer than 1, and only warns above the house's maximum (F16)", async () => {
+    await render();
+    await fill();
+    expect(document.getElementById("qb-guests-hint")?.textContent).toBe("qbGuestsMax");
+    type("qb-guests", "0");
+    expect(document.getElementById("qb-guests-hint")?.textContent).toBe("qbGuestsMin");
+    expect(createButton().disabled).toBe(true);
+    type("qb-guests", "6");
+    expect(document.getElementById("qb-guests-hint")?.textContent).toBe("qbGuestsOver");
+    expect(createButton().disabled).toBe(false);
+    type("qb-guests", "2");
+    await act(async () => createButton().click());
+    expect(sent().num_guests).toBe(2);
+  });
+
+  it("fills the agreed price from the house's usual rate in one tap, and says a blank price is ฿0 (F17)", async () => {
+    await render();
+    await fill();
+    expect(document.body.textContent).toContain("qbBlankPriceZero");
+    await act(async () => button("qbUseBasePrice").click());
+    expect((document.getElementById("qb-agreed") as HTMLInputElement).value).toBe("3000");
+    expect(document.body.textContent).not.toContain("qbBlankPriceZero");
+    await act(async () => createButton().click());
+    expect(sent()).toMatchObject({ total_price: 3000, amount_paid: 3000 });
+  });
+
+  it("records the platform tapped, and อื่นๆ once it is tapped off again (F20)", async () => {
+    await render();
+    await fill();
+    await act(async () => button("sourceAgoda").click());
+    expect(button("sourceAgoda").getAttribute("aria-pressed")).toBe("true");
+    await act(async () => createButton().click());
+    expect(sent().booking_source).toBe("agoda");
+
+    vi.mocked(fetch).mockClear();
+    await act(async () => button("sourceAgoda").click());
+    expect(button("sourceAgoda").getAttribute("aria-pressed")).toBe("false");
+    await act(async () => createButton().click());
+    expect(sent().booking_source).toBe("other");
   });
 });

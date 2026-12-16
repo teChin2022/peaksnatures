@@ -5,13 +5,14 @@ import { logEvent, EventType } from "@/lib/history-log";
 import { computeRoomRateTotal } from "@/lib/booking-pricing";
 import { deductCommission } from "@/lib/billing";
 import { getHostAccess } from "@/lib/host-access";
+import { INTL_PHONE_RE } from "@/lib/utils";
 
 const quickBookingSchema = z.object({
   homestay_id: z.string().uuid(),
   room_id: z.string().uuid(),
   guest_name: z.string().min(1, "Name is required"),
   guest_email: z.string().email().optional().or(z.literal("")),
-  guest_phone: z.string().min(1, "Phone is required"),
+  guest_phone: z.string().regex(INTL_PHONE_RE, "Invalid phone"),
   check_in: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format"),
   check_out: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format"),
   num_guests: z.number().int().min(1),
