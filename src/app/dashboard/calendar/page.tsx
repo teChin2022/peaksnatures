@@ -15,6 +15,7 @@ import {
   parseISO,
   isBefore,
   startOfDay,
+  addDays,
 } from "date-fns";
 import Image from "next/image";
 import { createClient } from "@/lib/supabase/client";
@@ -194,6 +195,8 @@ export default function CalendarPage() {
   const [selectedRoomFilter, setSelectedRoomFilter] = useState<string>("all");
   const [actionModalOpen, setActionModalOpen] = useState(false);
   const [quickBookingOpen, setQuickBookingOpen] = useState(false);
+  // Dates and house carried into the quick-booking dialog from a calendar selection.
+  const [quickDefaults, setQuickDefaults] = useState<{ checkIn: Date; checkOut: Date; roomId?: string } | null>(null);
 
   // Slide-in detail pane state
   const [detailView, setDetailView] = useState<"list" | "detail">("list");
@@ -519,6 +522,16 @@ export default function CalendarPage() {
 
   const clearSelection = () => { setSelectedDates(new Set()); setActionModalOpen(false); };
 
+  // Selected nights that form one stay from today on: they can become a booking.
+  const selectedStay = useMemo(() => {
+    const nights = Array.from(selectedDates).sort();
+    if (nights.length === 0 || isBefore(parseISO(nights[0]), startOfDay(new Date()))) return null;
+    for (let i = 1; i < nights.length; i++) {
+      if (format(addDays(parseISO(nights[i - 1]), 1), "yyyy-MM-dd") !== nights[i]) return null;
+    }
+    return { checkIn: parseISO(nights[0]), checkOut: addDays(parseISO(nights[nights.length - 1]), 1) };
+  }, [selectedDates]);
+
   // Determine if selection is all blocked, all unblocked, or mixed
   const selectionType = useMemo(() => {
     if (selectedDates.size === 0) return "none";
@@ -721,7 +734,10 @@ export default function CalendarPage() {
           <Button
             size="sm"
             className="rounded-full bg-brand text-white hover:brightness-90"
-            onClick={() => setQuickBookingOpen(true)}
+            onClick={() => {
+              setQuickDefaults(null);
+              setQuickBookingOpen(true);
+            }}
           >
             <Zap className="mr-1.5 h-4 w-4" />
             {t("quickBooking")}
@@ -735,7 +751,13 @@ export default function CalendarPage() {
           onOpenChange={setQuickBookingOpen}
           homestayId={homestayId}
           rooms={roomsFull}
-          onSuccess={refreshAfterBooking}
+          defaultCheckIn={quickDefaults?.checkIn}
+          defaultCheckOut={quickDefaults?.checkOut}
+          defaultRoomId={quickDefaults?.roomId}
+          onSuccess={() => {
+            if (quickDefaults) clearSelection();
+            refreshAfterBooking();
+          }}
         />
       )}
 
@@ -1036,6 +1058,22 @@ export default function CalendarPage() {
                 <Button size="sm" variant="ghost" onClick={clearSelection}>
                   {t("clearSelection")}
                 </Button>
+                {selectedStay && selectionType !== "blocked" && homestayId && roomsFull.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setQuickDefaults({
+                        ...selectedStay,
+                        roomId: selectedRoomFilter === "all" ? undefined : selectedRoomFilter,
+                      });
+                      setQuickBookingOpen(true);
+                    }}
+                  >
+                    <Zap className="mr-1.5 h-3.5 w-3.5" />
+                    {t("recordStay")}
+                  </Button>
+                )}
                 <Button size="sm" variant={selectionType === "blocked" ? "outline" : "destructive"} onClick={() => setActionModalOpen(true)}>
                   <Ban className="mr-1.5 h-3.5 w-3.5" />
                   {selectionType === "blocked" ? t("unblockDate") : t("blockDate")}

@@ -3,19 +3,37 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn() }));
+const h = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn(), createClient: vi.fn() }));
 vi.mock("next-intl", () => ({
   useTranslations: (ns?: string) => (key: string) => (ns === "hostErrors" ? `hostErrors.${key}` : key),
   useLocale: () => "th",
 }));
 vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, error: h.toastError } }));
+vi.mock("@/lib/supabase/client", () => ({ createClient: h.createClient }));
+vi.mock("next/link", () => ({
+  default: ({ href, children, ...rest }: { href: string; children: unknown }) =>
+    createElement("a", { href, ...rest }, children as never),
+}));
 
 import { QuickBookingDialog } from "./quick-booking-dialog";
+import { createSupabaseMock, type QueryResponse } from "../../../test/helpers/supabase";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 // One house, so the dialog picks it; dates far enough ahead that none is past.
 const ROOMS = [{ id: "room-a", name: "บ้านริมน้ำ", price_per_night: 1500, max_guests: 4 }];
+
+// What the host's session reads back: room-a has 10–11 March 2027 booked and 20 March closed.
+function availability(over: Record<string, QueryResponse> = {}) {
+  return createSupabaseMock({
+    tables: {
+      bookings: { data: [{ room_id: "room-a", check_in: "2027-03-10", check_out: "2027-03-12" }] },
+      blocked_dates: { data: [{ room_id: null, date: "2027-03-20" }] },
+      rooms: { data: [{ id: "room-a", quantity: 1 }] },
+      ...over,
+    },
+  });
+}
 
 let container: HTMLDivElement;
 let root: Root;
@@ -29,8 +47,7 @@ function type(id: string, value: string) {
   });
 }
 
-async function submitAndGet(response: { status: number; body: unknown }) {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: response.status < 400, status: response.status, json: async () => response.body }));
+async function render(dates: { checkIn?: Date; checkOut?: Date } = { checkIn: new Date(2027, 2, 1), checkOut: new Date(2027, 2, 3) }) {
   await act(async () =>
     root.render(
       createElement(QuickBookingDialog, {
@@ -38,15 +55,22 @@ async function submitAndGet(response: { status: number; body: unknown }) {
         onOpenChange: vi.fn(),
         homestayId: "hs-1",
         rooms: ROOMS,
-        defaultCheckIn: new Date(2027, 2, 1),
-        defaultCheckOut: new Date(2027, 2, 3),
+        defaultCheckIn: dates.checkIn,
+        defaultCheckOut: dates.checkOut,
       }),
     ),
   );
+}
+
+const createButton = () => [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("createBooking"))!;
+const datesError = () => document.getElementById("qb-dates-error");
+
+async function submitAndGet(response: { status: number; body: unknown }, phone = "0812345678") {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: response.status < 400, status: response.status, json: async () => response.body }));
+  await render();
   type("qb-name", "สมชาย ใจดี");
-  type("qb-phone", "0812345678");
-  const create = [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("createBooking"))!;
-  await act(async () => create.click());
+  type("qb-phone", phone);
+  await act(async () => createButton().click());
 }
 
 beforeEach(() => {
@@ -55,12 +79,18 @@ beforeEach(() => {
   root = createRoot(container);
   h.toastError.mockReset();
   h.toastSuccess.mockReset();
+  h.createClient.mockReset();
+  h.createClient.mockReturnValue(availability());
+  // Pickers open on the current month: pin it to March 2027.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(2027, 2, 1, 9));
 });
 
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 // 2026-12-02: a host blocked for an unpaid bill filled in the whole form and got "สร้างการจองไม่สำเร็จ".
@@ -76,8 +106,66 @@ describe("QuickBookingDialog: a refused booking", () => {
     expect(h.toastError).toHaveBeenCalledWith("quickBookingError");
   });
 
-  it("still names taken dates", async () => {
+  // Critique 2026-12-16 F6: the toast covered the dialog's X and named no house.
+  it("names the taken house under the dates, not in a toast, and reloads what is taken", async () => {
     await submitAndGet({ status: 409, body: { error: "DATES_UNAVAILABLE" } });
-    expect(h.toastError).toHaveBeenCalledWith("datesUnavailable");
+    expect(datesError()?.textContent).toBe("qbDatesTaken");
+    expect(document.getElementById("qb-checkin")?.getAttribute("aria-describedby")).toBe("qb-dates-error");
+    expect(h.toastError).not.toHaveBeenCalled();
+    expect(h.createClient).toHaveBeenCalledTimes(2);
+  });
+
+  it("links closed dates to the calendar, where the host can open them", async () => {
+    await submitAndGet({ status: 409, body: { error: "DATES_BLOCKED" } });
+    expect(datesError()?.textContent).toContain("qbDatesClosed");
+    expect(datesError()?.querySelector("a")?.getAttribute("href")).toBe("/dashboard/calendar");
+  });
+
+  it("marks a bad phone number on its field and sends nothing", async () => {
+    await submitAndGet({ status: 201, body: {} }, "08123");
+    expect(document.getElementById("qb-phone-error")?.textContent).toBe("errorInvalidPhone");
+    expect(document.getElementById("qb-phone")?.getAttribute("aria-invalid")).toBe("true");
+    expect(vi.mocked(fetch)).not.toHaveBeenCalled();
+    expect(h.toastError).not.toHaveBeenCalled();
+  });
+});
+
+// Critique 2026-12-16 F1: the host picked dates blind and learnt of a clash only on submit.
+describe("QuickBookingDialog: taken nights", () => {
+  async function openCheckIn() {
+    await act(async () => (document.getElementById("qb-checkin") as HTMLButtonElement).click());
+  }
+  const day = (iso: string) => document.querySelector(`[data-day="${iso}"]`);
+  // react-day-picker marks a disabled day on its cell; the button carries `disabled`.
+  const isDisabled = (iso: string) =>
+    day(iso)?.getAttribute("data-disabled") === "true" || !!day(iso)?.querySelector("button[disabled]");
+
+  it("greys the house's booked and closed nights in the check-in picker", async () => {
+    await render({});
+    await openCheckIn();
+    expect(day("2027-03-09")).not.toBeNull();
+    expect(isDisabled("2027-03-09")).toBe(false);
+    expect(isDisabled("2027-03-10")).toBe(true);
+    expect(isDisabled("2027-03-11")).toBe(true);
+    expect(isDisabled("2027-03-12")).toBe(false);
+    expect(isDisabled("2027-03-20")).toBe(true);
+  });
+
+  it("says so, and holds back the booking, when the dates carried in run over a taken night", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    await render({ checkIn: new Date(2027, 2, 9), checkOut: new Date(2027, 2, 11) });
+    expect(datesError()?.textContent).toBe("qbHouseNotFree");
+    type("qb-name", "สมชาย ใจดี");
+    type("qb-phone", "0812345678");
+    expect(createButton().disabled).toBe(true);
+  });
+
+  it("still lets the host book when the taken nights could not be read", async () => {
+    h.createClient.mockReturnValue(availability({ bookings: { error: { message: "boom" } } }));
+    await render();
+    expect(document.body.textContent).toContain("qbAvailabilityFailed");
+    type("qb-name", "สมชาย ใจดี");
+    type("qb-phone", "0812345678");
+    expect(createButton().disabled).toBe(false);
   });
 });

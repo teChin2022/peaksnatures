@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
+import Link from "next/link";
 import { useTranslations, useLocale } from "next-intl";
-import { format, startOfToday, addMonths } from "date-fns";
+import { format, startOfToday, addMonths, parseISO } from "date-fns";
 import { th as thLocale } from "date-fns/locale";
 import { fmtDate } from "@/lib/format-date";
 import {
@@ -38,6 +39,16 @@ import { Calendar } from "@/components/ui/calendar";
 import { toast } from "sonner";
 import { isValidEmail, isValidPhone, sanitizePhoneInput } from "@/lib/utils";
 import { hostErrorKey } from "@/lib/host-error";
+import { createClient } from "@/lib/supabase/client";
+import { billingTodayStr } from "@/lib/billing-dates";
+import {
+  firstUnavailableNight,
+  freeUnitsForStay,
+  getStayNightKeys,
+  makeStayDisabledMatcher,
+  unavailableNightsForRoom,
+} from "@/lib/booking-dates";
+import { BOOKED_DAY_MODIFIER, CalendarLegend, LEGEND_SWATCH } from "@/components/booking/calendar-legend";
 
 interface Room {
   id: string;
@@ -54,6 +65,43 @@ interface QuickBookingDialogProps {
   onSuccess?: () => void;
   defaultCheckIn?: Date;
   defaultCheckOut?: Date;
+  /** Preselects a house, e.g. the one the calendar is filtered to. */
+  defaultRoomId?: string;
+}
+
+interface Availability {
+  booked: { room_id: string | null; check_in: string; check_out: string }[];
+  blocked: { room_id: string | null; date: string }[];
+  quantity: Record<string, number>;
+}
+
+type DatesError = "DATES_UNAVAILABLE" | "DATES_BLOCKED" | "DATES_HELD";
+
+/**
+ * The houses' taken nights, read fresh with the host's own session (the public
+ * availability route is cached for 60s). Null when a read fails: the route
+ * still checks the dates on submit.
+ */
+async function fetchAvailability(homestayId: string, roomIds: string[]): Promise<Availability | null> {
+  const supabase = createClient();
+  const today = billingTodayStr();
+  const [booked, blocked, rooms] = await Promise.all([
+    supabase
+      .from("bookings")
+      .select("room_id, check_in, check_out")
+      .in("room_id", roomIds)
+      .in("status", ["pending", "confirmed", "verified"])
+      .gte("check_out", today),
+    supabase.from("blocked_dates").select("room_id, date").eq("homestay_id", homestayId).gte("date", today),
+    supabase.from("rooms").select("id, quantity").in("id", roomIds),
+  ]);
+  if (booked.error || blocked.error || rooms.error) return null;
+  const quantities = (rooms.data as unknown as { id: string; quantity: number | null }[] | null) ?? [];
+  return {
+    booked: (booked.data as unknown as Availability["booked"] | null) ?? [],
+    blocked: (blocked.data as unknown as Availability["blocked"] | null) ?? [],
+    quantity: Object.fromEntries(quantities.map((r) => [r.id, r.quantity || 1])),
+  };
 }
 
 const BOOKING_SOURCES = [
@@ -74,6 +122,7 @@ export function QuickBookingDialog({
   onSuccess,
   defaultCheckIn,
   defaultCheckOut,
+  defaultRoomId,
 }: QuickBookingDialogProps) {
   const t = useTranslations("dashboard");
   const th = useTranslations("hostErrors");
@@ -95,6 +144,24 @@ export function QuickBookingDialog({
   const [saving, setSaving] = useState(false);
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [checkOutOpen, setCheckOutOpen] = useState(false);
+  // null while loading, "failed" when a read failed
+  const [availability, setAvailability] = useState<Availability | "failed" | null>(null);
+  const [phoneError, setPhoneError] = useState("");
+  const [emailError, setEmailError] = useState("");
+  const [datesError, setDatesError] = useState<DatesError | null>(null);
+
+  const roomIdsKey = rooms.map((r) => r.id).join(",");
+  const reloadAvailability = useCallback(
+    () =>
+      fetchAvailability(homestayId, roomIdsKey.split(",")).then(
+        (a) => setAvailability(a ?? "failed"),
+        () => setAvailability("failed"),
+      ),
+    [homestayId, roomIdsKey],
+  );
+  useEffect(() => {
+    if (open && roomIdsKey) void reloadAvailability();
+  }, [open, roomIdsKey, reloadAvailability]);
 
   // Reset form when dialog opens
   useEffect(() => {
@@ -102,7 +169,7 @@ export function QuickBookingDialog({
       setGuestName("");
       setGuestPhone("");
       setGuestEmail("");
-      setRoomId(rooms.length === 1 ? rooms[0].id : "");
+      setRoomId(defaultRoomId ?? (rooms.length === 1 ? rooms[0].id : ""));
       setCheckIn(defaultCheckIn);
       setCheckOut(defaultCheckOut);
       setNumGuests("");
@@ -111,13 +178,34 @@ export function QuickBookingDialog({
       setPaidTouched(false);
       setBookingSource("");
       setNotes("");
+      setPhoneError("");
+      setEmailError("");
+      setDatesError(null);
     }
-  }, [open, rooms, defaultCheckIn, defaultCheckOut]);
+  }, [open, rooms, defaultCheckIn, defaultCheckOut, defaultRoomId]);
 
   const nights =
     checkIn && checkOut
       ? Math.round((checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60 * 24))
       : 0;
+
+  const avail = availability && availability !== "failed" ? availability : null;
+  // Nights the chosen house can't take: greyed in both pickers.
+  const unavailable = useMemo(
+    () =>
+      roomId && avail
+        ? unavailableNightsForRoom(roomId, avail.quantity[roomId] ?? 1, avail.booked, avail.blocked)
+        : new Set<string>(),
+    [roomId, avail],
+  );
+  const stayNights = checkIn && checkOut ? getStayNightKeys(checkIn, checkOut) : [];
+  const isFull = (id: string) =>
+    !!avail && stayNights.length > 0 &&
+    freeUnitsForStay(id, avail.quantity[id] ?? 1, stayNights, avail.booked, avail.blocked) === 0;
+  // A stay that runs over a taken night, e.g. dates carried in from the calendar.
+  const conflictNight = roomId && checkIn && checkOut ? firstUnavailableNight(unavailable, checkIn, checkOut) : null;
+  const houseName = rooms.find((r) => r.id === roomId)?.name ?? "";
+  const isTaken = (date: Date) => unavailable.has(format(date, "yyyy-MM-dd"));
 
   const agreedNum = totalPrice ? parseInt(totalPrice, 10) || 0 : 0;
   const paidNum = amountPaid ? parseInt(amountPaid, 10) || 0 : 0;
@@ -150,16 +238,17 @@ export function QuickBookingDialog({
     checkIn &&
     checkOut &&
     nights > 0 &&
+    !conflictNight &&
     !paidOver;
 
   const handleSubmit = async () => {
     if (!canSubmit || !checkIn || !checkOut) return;
-    if (!isValidPhone(guestPhone)) {
-      toast.error(t("errorInvalidPhone"));
-      return;
-    }
-    if (guestEmail.trim() && !isValidEmail(guestEmail)) {
-      toast.error(t("errorInvalidEmail"));
+    const badPhone = !isValidPhone(guestPhone);
+    const badEmail = !!guestEmail.trim() && !isValidEmail(guestEmail);
+    setPhoneError(badPhone ? t("errorInvalidPhone") : "");
+    setEmailError(badEmail ? t("errorInvalidEmail") : "");
+    if (badPhone || badEmail) {
+      document.getElementById(badPhone ? "qb-phone" : "qb-email")?.focus();
       return;
     }
     if (paidOver) {
@@ -190,12 +279,10 @@ export function QuickBookingDialog({
 
       if (!res.ok) {
         const err = await res.json();
-        if (err.error === "DATES_UNAVAILABLE") {
-          toast.error(t("datesUnavailable"));
-        } else if (err.error === "DATES_BLOCKED") {
-          toast.error(t("datesBlocked"));
-        } else if (err.error === "DATES_HELD") {
-          toast.error(t("datesHeld"));
+        if (err.error === "DATES_UNAVAILABLE" || err.error === "DATES_BLOCKED" || err.error === "DATES_HELD") {
+          // Said under the dates, and the pickers catch up with what was taken.
+          setDatesError(err.error);
+          void reloadAvailability();
         } else {
           // A host blocked for an unpaid bill learns why, not "could not create the booking".
           const hostKey = hostErrorKey(err);
@@ -215,6 +302,29 @@ export function QuickBookingDialog({
     }
   };
 
+  const datesMessage = conflictNight
+    ? t("qbHouseNotFree", { house: houseName, date: fmtDate(parseISO(conflictNight), "d MMM yyyy", locale) })
+    : datesError === "DATES_UNAVAILABLE"
+      ? t("qbDatesTaken", { house: houseName })
+      : datesError === "DATES_BLOCKED"
+        ? t("qbDatesClosed", { house: houseName })
+        : datesError === "DATES_HELD"
+          ? t("qbDatesHeld", { house: houseName })
+          : "";
+
+  const pickerLegend = (
+    <div className="border-t px-3 py-2">
+      {roomId ? (
+        <CalendarLegend
+          className="justify-start"
+          items={[{ swatch: LEGEND_SWATCH.full, label: t("qbLegendTaken") }]}
+        />
+      ) : (
+        <p className="text-xs text-earth-700">{t("qbPickHouseFirst")}</p>
+      )}
+    </div>
+  );
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
@@ -227,6 +337,139 @@ export function QuickBookingDialog({
         </DialogHeader>
 
         <div className="space-y-4 pt-2">
+          {/* House first: its taken nights then grey out in both date pickers */}
+          <div className="space-y-1.5">
+            <Label htmlFor="qb-room">{t("selectRoomLabel")}</Label>
+            <Select
+              value={roomId}
+              onValueChange={(v) => {
+                setRoomId(v);
+                setDatesError(null);
+              }}
+            >
+              <SelectTrigger id="qb-room" className="w-full">
+                <SelectValue placeholder={t("selectRoomPlaceholder")} />
+              </SelectTrigger>
+              <SelectContent>
+                {rooms.map((r) => {
+                  const full = isFull(r.id);
+                  return (
+                    <SelectItem key={r.id} value={r.id} disabled={full && r.id !== roomId}>
+                      {r.name} — ฿{r.price_per_night.toLocaleString()}/{locale === "th" ? "คืน" : "night"}
+                      {full && ` · ${t("qbHouseFull")}`}
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          </div>
+
+          {/* Check-in / Check-out */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="qb-checkin">{t("checkInLabel")}</Label>
+              <Popover open={checkInOpen} onOpenChange={setCheckInOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    id="qb-checkin"
+                    variant="outline"
+                    className="w-full justify-start text-left font-normal"
+                    aria-describedby={datesMessage ? "qb-dates-error" : undefined}
+                  >
+                    <CalendarIcon className="mr-2 h-4 w-4 text-earth-600" />
+                    {checkIn ? fmtDate(checkIn, "d MMM yyyy", locale) : <span className="text-earth-600">—</span>}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                  <Calendar
+                    mode="single"
+                    selected={checkIn}
+                    onSelect={(d) => {
+                      setCheckIn(d);
+                      setCheckInOpen(false);
+                      setDatesError(null);
+                      if (d && checkOut && (d >= checkOut || firstUnavailableNight(unavailable, d, checkOut))) {
+                        setCheckOut(undefined);
+                      }
+                    }}
+                    locale={locale === "th" ? thLocale : undefined}
+                    captionLayout="dropdown"
+                    startMonth={startOfToday()}
+                    endMonth={addMonths(startOfToday(), 24)}
+                    disabled={[{ before: startOfToday() }, makeStayDisabledMatcher(unavailable, null)]}
+                    modifiers={{ booked: isTaken }}
+                    modifiersClassNames={{ booked: BOOKED_DAY_MODIFIER }}
+                  />
+                  {pickerLegend}
+                </PopoverContent>
+              </Popover>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="qb-checkout">{t("checkOutLabel")}</Label>
+              <Popover open={checkOutOpen} onOpenChange={setCheckOutOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    id="qb-checkout"
+                    variant="outline"
+                    className="w-full justify-start text-left font-normal"
+                    aria-describedby={datesMessage ? "qb-dates-error" : undefined}
+                  >
+                    <CalendarIcon className="mr-2 h-4 w-4 text-earth-600" />
+                    {checkOut ? fmtDate(checkOut, "d MMM yyyy", locale) : <span className="text-earth-600">—</span>}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                  <Calendar
+                    mode="single"
+                    selected={checkOut}
+                    onSelect={(d) => {
+                      setCheckOut(d);
+                      setCheckOutOpen(false);
+                      setDatesError(null);
+                    }}
+                    locale={locale === "th" ? thLocale : undefined}
+                    captionLayout="dropdown"
+                    startMonth={startOfToday()}
+                    endMonth={addMonths(startOfToday(), 24)}
+                    // A taken night can still be the check-out: the guest leaves that morning.
+                    disabled={[
+                      (date) => (checkIn ? date <= checkIn : date <= startOfToday()),
+                      makeStayDisabledMatcher(unavailable, checkIn ?? null),
+                    ]}
+                    modifiers={{ booked: isTaken }}
+                    modifiersClassNames={{ booked: BOOKED_DAY_MODIFIER }}
+                  />
+                  {pickerLegend}
+                </PopoverContent>
+              </Popover>
+            </div>
+          </div>
+          {nights > 0 && (
+            <p className="text-xs text-brand font-medium -mt-2">
+              {t("nightsCount", { count: nights })}
+            </p>
+          )}
+          {datesMessage && (
+            <p id="qb-dates-error" role="alert" className="-mt-2 text-xs font-medium text-destructive">
+              {datesMessage}
+              {datesError === "DATES_BLOCKED" && (
+                <>
+                  {" "}
+                  <Link
+                    href="/dashboard/calendar"
+                    className="underline underline-offset-2"
+                    onClick={() => onOpenChange(false)}
+                  >
+                    {t("qbOpenCalendar")}
+                  </Link>
+                </>
+              )}
+            </p>
+          )}
+          {availability === "failed" && (
+            <p className="-mt-2 text-xs text-earth-700">{t("qbAvailabilityFailed")}</p>
+          )}
+
           {/* Name + Phone row — the two required identity fields */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
@@ -246,9 +489,19 @@ export function QuickBookingDialog({
                 inputMode="numeric"
                 maxLength={10}
                 value={guestPhone}
-                onChange={(e) => setGuestPhone(sanitizePhoneInput(e.target.value))}
+                onChange={(e) => {
+                  setGuestPhone(sanitizePhoneInput(e.target.value));
+                  setPhoneError("");
+                }}
                 placeholder={t("guestPhonePlaceholder")}
+                aria-invalid={!!phoneError}
+                aria-describedby={phoneError ? "qb-phone-error" : undefined}
               />
+              {phoneError && (
+                <p id="qb-phone-error" role="alert" className="text-xs font-medium text-destructive">
+                  {phoneError}
+                </p>
+              )}
             </div>
           </div>
 
@@ -260,9 +513,19 @@ export function QuickBookingDialog({
                 id="qb-email"
                 type="email"
                 value={guestEmail}
-                onChange={(e) => setGuestEmail(e.target.value)}
+                onChange={(e) => {
+                  setGuestEmail(e.target.value);
+                  setEmailError("");
+                }}
                 placeholder={t("guestEmailPlaceholder")}
+                aria-invalid={!!emailError}
+                aria-describedby={emailError ? "qb-email-error" : undefined}
               />
+              {emailError && (
+                <p id="qb-email-error" role="alert" className="text-xs font-medium text-destructive">
+                  {emailError}
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="qb-source">{t("bookingSourceLabel")}</Label>
@@ -281,97 +544,8 @@ export function QuickBookingDialog({
             </div>
           </div>
 
-          {/* Check-in / Check-out */}
+          {/* Guests: how many people in the house */}
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="qb-checkin">{t("checkInLabel")}</Label>
-              <Popover open={checkInOpen} onOpenChange={setCheckInOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    id="qb-checkin"
-                    variant="outline"
-                    className="w-full justify-start text-left font-normal"
-                  >
-                    <CalendarIcon className="mr-2 h-4 w-4 text-earth-600" />
-                    {checkIn ? fmtDate(checkIn, "d MMM yyyy", locale) : <span className="text-earth-600">—</span>}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
-                  <Calendar
-                    mode="single"
-                    selected={checkIn}
-                    onSelect={(d) => {
-                      setCheckIn(d);
-                      setCheckInOpen(false);
-                      if (d && checkOut && d >= checkOut) {
-                        setCheckOut(undefined);
-                      }
-                    }}
-                    locale={locale === "th" ? thLocale : undefined}
-                    captionLayout="dropdown"
-                    startMonth={startOfToday()}
-                    endMonth={addMonths(startOfToday(), 24)}
-                    disabled={(date) => date < new Date(new Date().setHours(0, 0, 0, 0))}
-                  />
-                </PopoverContent>
-              </Popover>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="qb-checkout">{t("checkOutLabel")}</Label>
-              <Popover open={checkOutOpen} onOpenChange={setCheckOutOpen}>
-                <PopoverTrigger asChild>
-                  <Button
-                    id="qb-checkout"
-                    variant="outline"
-                    className="w-full justify-start text-left font-normal"
-                  >
-                    <CalendarIcon className="mr-2 h-4 w-4 text-earth-600" />
-                    {checkOut ? fmtDate(checkOut, "d MMM yyyy", locale) : <span className="text-earth-600">—</span>}
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
-                  <Calendar
-                    mode="single"
-                    selected={checkOut}
-                    onSelect={(d) => {
-                      setCheckOut(d);
-                      setCheckOutOpen(false);
-                    }}
-                    locale={locale === "th" ? thLocale : undefined}
-                    captionLayout="dropdown"
-                    startMonth={startOfToday()}
-                    endMonth={addMonths(startOfToday(), 24)}
-                    disabled={(date) =>
-                      checkIn ? date <= checkIn : date <= new Date(new Date().setHours(0, 0, 0, 0))
-                    }
-                  />
-                </PopoverContent>
-              </Popover>
-            </div>
-          </div>
-          {nights > 0 && (
-            <p className="text-xs text-brand font-medium -mt-2">
-              {t("nightsCount", { count: nights })}
-            </p>
-          )}
-
-          {/* House + Guests row — which unit, and how many people in it */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="qb-room">{t("selectRoomLabel")}</Label>
-              <Select value={roomId} onValueChange={setRoomId}>
-                <SelectTrigger id="qb-room" className="w-full">
-                  <SelectValue placeholder={t("selectRoomPlaceholder")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {rooms.map((r) => (
-                    <SelectItem key={r.id} value={r.id}>
-                      {r.name} — ฿{r.price_per_night.toLocaleString()}/{locale === "th" ? "คืน" : "night"}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
             <div className="space-y-1.5">
               <Label htmlFor="qb-guests">{t("numGuestsLabel")} ({locale === "th" ? "ไม่บังคับ" : "optional"})</Label>
               <div className="relative">
