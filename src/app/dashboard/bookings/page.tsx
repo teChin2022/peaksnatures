@@ -237,6 +237,9 @@ const statusConfig: Record<
 
 export default function BookingsPage() {
   const t = useTranslations("dashboard");
+  // "booking_com" → t("sourceBookingCom"): the platform a host-entered booking came from.
+  const sourceLabel = (source: string) =>
+    t(`source${source.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("")}` as Parameters<typeof t>[0]);
   const th = useTranslations("hostErrors");
   const te = useTranslations("errorPage");
   const tc = useTranslations("common");
@@ -1254,7 +1257,7 @@ export default function BookingsPage() {
         {firstHomestayId && quickBookingRooms.length > 0 && (
           <Button
             size="sm"
-            className="rounded-full bg-brand text-white hover:brightness-90"
+            className="h-11 rounded-full bg-brand text-white hover:brightness-90 sm:h-10"
             onClick={() => setQuickBookingOpen(true)}
           >
             <Zap className="mr-1.5 h-4 w-4" />
@@ -1462,7 +1465,7 @@ export default function BookingsPage() {
                                   className="bg-earth-50 text-earth-700"
                                 >
                                   <Zap className="mr-1 h-3 w-3" />
-                                  {t(`source${booking.booking_source.split("_").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join("")}` as Parameters<typeof t>[0])}
+                                  {sourceLabel(booking.booking_source)}
                                 </Badge>
                               )}
                               {isQuickPending(booking) && (
@@ -1697,6 +1700,11 @@ export default function BookingsPage() {
                   <MessageCircle className="mt-0.5 h-4 w-4 shrink-0" />
                   {t("quickPendingHint")}
                 </div>
+              ) : detail.booking_source && detail.booking_source !== "guest" ? (
+                <p className="flex items-center gap-2 text-sm text-earth-700">
+                  <Zap className="h-4 w-4 text-earth-600" aria-hidden="true" />
+                  {t("bookingRecordedFrom", { source: sourceLabel(detail.booking_source) })}
+                </p>
               ) : (
                 <div className="flex items-center gap-2 rounded-lg border border-dashed border-earth-200 p-4 text-sm text-earth-600">
                   <ImageIcon className="h-5 w-5" />
@@ -1723,10 +1731,12 @@ export default function BookingsPage() {
                   <User className="h-4 w-4 text-earth-600" />
                   <span className="font-medium text-earth-900">{detail.guest_name}</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <Mail className="h-4 w-4 text-earth-600" />
-                  <span className="text-earth-700">{detail.guest_email}</span>
-                </div>
+                {detail.guest_email && (
+                  <div className="flex items-center gap-2">
+                    <Mail className="h-4 w-4 text-earth-600" />
+                    <span className="text-earth-700">{detail.guest_email}</span>
+                  </div>
+                )}
                 <div className="flex items-center gap-2">
                   <Phone className="h-4 w-4 text-earth-600" />
                   <a href={`tel:${detail.guest_phone}`} className="text-earth-700 underline-offset-4 hover:underline">

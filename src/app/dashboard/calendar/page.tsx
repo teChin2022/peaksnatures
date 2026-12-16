@@ -735,7 +735,7 @@ export default function CalendarPage() {
         {homestayId && roomsFull.length > 0 && (
           <Button
             size="sm"
-            className="rounded-full bg-brand text-white hover:brightness-90"
+            className="h-11 rounded-full bg-brand text-white hover:brightness-90 sm:h-10"
             onClick={() => {
               setQuickDefaults(null);
               setQuickBookingOpen(true);
@@ -1425,10 +1425,12 @@ export default function CalendarPage() {
                             <User className="h-4 w-4 text-earth-600" />
                             <span className="font-medium text-earth-900">{fb.guest_name}</span>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <Mail className="h-4 w-4 text-earth-600" />
-                            <span className="text-earth-700 break-all">{fb.guest_email}</span>
-                          </div>
+                          {fb.guest_email && (
+                            <div className="flex items-center gap-2">
+                              <Mail className="h-4 w-4 text-earth-600" />
+                              <span className="text-earth-700 break-all">{fb.guest_email}</span>
+                            </div>
+                          )}
                           <div className="flex items-center gap-2">
                             <Phone className="h-4 w-4 text-earth-600" />
                             <span className="text-earth-700">{fb.guest_phone}</span>

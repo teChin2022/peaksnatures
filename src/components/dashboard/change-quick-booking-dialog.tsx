@@ -89,6 +89,8 @@ export function ChangeQuickBookingDialog({
   const priceValid = price !== "" && Number.isInteger(priceNum) && priceNum >= 0;
   const balance = priceValid ? Math.max(0, priceNum - booking.amount_paid) : 0;
   const canSubmit = Boolean(roomId && nights > 0 && changed && priceValid);
+  // The route moves a booking; it does not reprice one that stays put.
+  const priceOnly = !changed && priceValid && priceNum !== booking.total_price;
 
   const today = new Date(new Date().setHours(0, 0, 0, 0));
 
@@ -160,7 +162,7 @@ export function ChangeQuickBookingDialog({
               <Label htmlFor="cb-checkin">{t("checkInLabel")}</Label>
               <Popover open={checkInOpen} onOpenChange={setCheckInOpen}>
                 <PopoverTrigger asChild>
-                  <Button id="cb-checkin" variant="outline" className="w-full justify-start text-left font-normal">
+                  <Button id="cb-checkin" variant="outline" className="w-full justify-start border-input text-left font-normal">
                     <CalendarIcon className="mr-2 h-4 w-4 text-earth-600" />
                     {checkIn ? fmtDate(checkIn, "d MMM yyyy", locale) : <span className="text-earth-600">—</span>}
                   </Button>
@@ -188,7 +190,7 @@ export function ChangeQuickBookingDialog({
               <Label htmlFor="cb-checkout">{t("checkOutLabel")}</Label>
               <Popover open={checkOutOpen} onOpenChange={setCheckOutOpen}>
                 <PopoverTrigger asChild>
-                  <Button id="cb-checkout" variant="outline" className="w-full justify-start text-left font-normal">
+                  <Button id="cb-checkout" variant="outline" className="w-full justify-start border-input text-left font-normal">
                     <CalendarIcon className="mr-2 h-4 w-4 text-earth-600" />
                     {checkOut ? fmtDate(checkOut, "d MMM yyyy", locale) : <span className="text-earth-600">—</span>}
                   </Button>
@@ -242,6 +244,9 @@ export function ChangeQuickBookingDialog({
                 </>
               )}
             </p>
+            {priceOnly && (
+              <p className="text-xs font-medium text-amber-800">{t("changeBookingPriceOnly")}</p>
+            )}
           </div>
 
           <p role="note" className="flex items-start gap-2 rounded-xl bg-earth-100 p-3 text-sm text-earth-800">

@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
 import { format, startOfToday, addMonths, parseISO } from "date-fns";
 import { th as thLocale } from "date-fns/locale";
@@ -11,6 +12,7 @@ import {
   Loader2,
   Zap,
   Users,
+  Info,
 } from "lucide-react";
 import {
   Dialog,
@@ -18,6 +20,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
+  DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -129,6 +132,8 @@ export function QuickBookingDialog({
   const t = useTranslations("dashboard");
   const th = useTranslations("hostErrors");
   const locale = useLocale();
+  const router = useRouter();
+  const pathname = usePathname();
 
 
   const [guestName, setGuestName] = useState("");
@@ -151,6 +156,9 @@ export function QuickBookingDialog({
   const [phoneError, setPhoneError] = useState("");
   const [emailError, setEmailError] = useState("");
   const [datesError, setDatesError] = useState<DatesError | null>(null);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  // Set when a check-in pick should carry straight on to the check-out picker.
+  const openCheckOutNext = useRef(false);
 
   const homestayOf = (id: string) => rooms.find((r) => r.id === id)?.homestay_id ?? homestayId;
   const roomIdsKey = rooms.map((r) => r.id).join(",");
@@ -185,6 +193,7 @@ export function QuickBookingDialog({
       setPhoneError("");
       setEmailError("");
       setDatesError(null);
+      setDiscardOpen(false);
     }
   }, [open, rooms, defaultCheckIn, defaultCheckOut, defaultRoomId]);
 
@@ -257,6 +266,21 @@ export function QuickBookingDialog({
     !conflictNight &&
     !guestsInvalid &&
     !paidOver;
+  // Why the button is greyed, when it is only a field left empty.
+  const missing = [
+    !roomId && t("selectRoomLabel"),
+    !checkIn && t("checkInLabel"),
+    !checkOut && t("checkOutLabel"),
+    !guestName.trim() && t("guestNameLabel"),
+    !guestPhone.trim() && t("guestPhoneLabel"),
+  ].filter((f): f is string => !!f);
+
+  // Typed input a tap outside or Esc would throw away; carried-in house and dates don't count.
+  const dirty = !!(guestName.trim() || guestPhone || guestEmail.trim() || notes.trim() || totalPrice || bookingSource);
+  const requestOpenChange = (next: boolean) => {
+    if (!next && dirty && !saving) setDiscardOpen(true);
+    else onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
     if (!canSubmit || !checkIn || !checkOut) return;
@@ -269,7 +293,7 @@ export function QuickBookingDialog({
       return;
     }
     if (paidOver) {
-      toast.error(t("errorPaidExceedsAgreed"));
+      toast.error(t("errorPaidExceedsAgreed"), { id: "qb-error" });
       return;
     }
     setSaving(true);
@@ -303,17 +327,26 @@ export function QuickBookingDialog({
         } else {
           // A host blocked for an unpaid bill learns why, not "could not create the booking".
           const hostKey = hostErrorKey(err);
-          toast.error(hostKey ? th(hostKey) : t("quickBookingError"));
+          toast.error(hostKey ? th(hostKey) : t("quickBookingError"), { id: "qb-error" });
         }
         setSaving(false);
         return;
       }
 
-      toast.success(t("quickBookingSuccess"));
+      const saved = (await res.json().catch(() => null)) as { booking?: { id?: string } } | null;
+      const bookingId = saved?.booking?.id;
+      toast.dismiss("qb-error");
+      toast.success(t("qbSaved", { name: guestName.trim(), house: houseName }), {
+        // The bookings page reads ?booking= on mount only; there the new booking tops the refreshed list.
+        action:
+          bookingId && pathname !== "/dashboard/bookings"
+            ? { label: t("qbViewBooking"), onClick: () => router.push(`/dashboard/bookings?booking=${bookingId}`) }
+            : undefined,
+      });
       onOpenChange(false);
       onSuccess?.();
     } catch {
-      toast.error(t("quickBookingError"));
+      toast.error(t("quickBookingError"), { id: "qb-error" });
     } finally {
       setSaving(false);
     }
@@ -343,7 +376,8 @@ export function QuickBookingDialog({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <>
+    <Dialog open={open} onOpenChange={requestOpenChange}>
       <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -364,7 +398,7 @@ export function QuickBookingDialog({
                 setDatesError(null);
               }}
             >
-              <SelectTrigger id="qb-room" className="w-full">
+              <SelectTrigger id="qb-room" aria-required className="w-full data-[size=default]:h-11">
                 <SelectValue placeholder={t("selectRoomPlaceholder")} />
               </SelectTrigger>
               <SelectContent>
@@ -390,24 +424,34 @@ export function QuickBookingDialog({
                   <Button
                     id="qb-checkin"
                     variant="outline"
-                    className="w-full justify-start text-left font-normal"
+                    className="h-11 w-full justify-start border-input text-left font-normal"
                     aria-describedby={datesMessage ? "qb-dates-error" : undefined}
                   >
                     <CalendarIcon className="mr-2 h-4 w-4 text-earth-600" />
                     {checkIn ? fmtDate(checkIn, "d MMM yyyy", locale) : <span className="text-earth-600">—</span>}
                   </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-auto p-0" align="start">
+                <PopoverContent
+                  className="w-auto p-0"
+                  align="start"
+                  onCloseAutoFocus={(e) => {
+                    if (!openCheckOutNext.current) return;
+                    openCheckOutNext.current = false;
+                    e.preventDefault();
+                    setCheckOutOpen(true);
+                  }}
+                >
                   <Calendar
                     mode="single"
                     selected={checkIn}
+                    defaultMonth={checkIn}
                     onSelect={(d) => {
                       setCheckIn(d);
                       setCheckInOpen(false);
                       setDatesError(null);
-                      if (d && checkOut && (d >= checkOut || firstUnavailableNight(unavailable, d, checkOut))) {
-                        setCheckOut(undefined);
-                      }
+                      const keepsCheckOut = !!(d && checkOut && d < checkOut && !firstUnavailableNight(unavailable, d, checkOut));
+                      if (!keepsCheckOut) setCheckOut(undefined);
+                      openCheckOutNext.current = !!d && !keepsCheckOut;
                     }}
                     locale={locale === "th" ? thLocale : undefined}
                     captionLayout="dropdown"
@@ -428,7 +472,7 @@ export function QuickBookingDialog({
                   <Button
                     id="qb-checkout"
                     variant="outline"
-                    className="w-full justify-start text-left font-normal"
+                    className="h-11 w-full justify-start border-input text-left font-normal"
                     aria-describedby={datesMessage ? "qb-dates-error" : undefined}
                   >
                     <CalendarIcon className="mr-2 h-4 w-4 text-earth-600" />
@@ -439,6 +483,7 @@ export function QuickBookingDialog({
                   <Calendar
                     mode="single"
                     selected={checkOut}
+                    defaultMonth={checkOut ?? checkIn}
                     onSelect={(d) => {
                       setCheckOut(d);
                       setCheckOutOpen(false);
@@ -487,12 +532,36 @@ export function QuickBookingDialog({
             <p className="-mt-2 text-xs text-earth-700">{t("qbAvailabilityFailed")}</p>
           )}
 
+          {/* Platform: optional, one tap; tapping the chosen one clears it */}
+          <div className="space-y-1.5">
+            <p id="qb-source-label" className="text-sm font-medium leading-none">{t("bookingSourceLabel")}</p>
+            <div role="group" aria-labelledby="qb-source-label" className="flex flex-wrap gap-2">
+              {BOOKING_SOURCES.map((src) => (
+                <button
+                  key={src.value}
+                  type="button"
+                  aria-pressed={bookingSource === src.value}
+                  onClick={() => setBookingSource(bookingSource === src.value ? "" : src.value)}
+                  className={`min-h-11 sm:min-h-9 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
+                    bookingSource === src.value
+                      ? "border-brand bg-brand text-white"
+                      : "border-earth-300 text-earth-800 hover:border-earth-400"
+                  }`}
+                >
+                  {t(src.labelKey)}
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Name + Phone — stacked on phones, where a foreign number needs the full width */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="qb-name">{t("guestNameLabel")}</Label>
               <Input
                 id="qb-name"
+                aria-required
+                className="h-11"
                 value={guestName}
                 onChange={(e) => setGuestName(e.target.value)}
                 placeholder={t("guestNamePlaceholder")}
@@ -502,6 +571,8 @@ export function QuickBookingDialog({
               <Label htmlFor="qb-phone">{t("guestPhoneLabel")}</Label>
               <Input
                 id="qb-phone"
+                aria-required
+                className="h-11"
                 type="tel"
                 inputMode="tel"
                 maxLength={16}
@@ -527,6 +598,7 @@ export function QuickBookingDialog({
             <Label htmlFor="qb-email">{t("guestEmailLabel")}</Label>
             <Input
               id="qb-email"
+              className="h-11"
               type="email"
               value={guestEmail}
               onChange={(e) => {
@@ -544,28 +616,6 @@ export function QuickBookingDialog({
             )}
           </div>
 
-          {/* Platform: optional, one tap; tapping the chosen one clears it */}
-          <div className="space-y-1.5">
-            <p id="qb-source-label" className="text-sm font-medium leading-none">{t("bookingSourceLabel")}</p>
-            <div role="group" aria-labelledby="qb-source-label" className="flex flex-wrap gap-2">
-              {BOOKING_SOURCES.map((src) => (
-                <button
-                  key={src.value}
-                  type="button"
-                  aria-pressed={bookingSource === src.value}
-                  onClick={() => setBookingSource(bookingSource === src.value ? "" : src.value)}
-                  className={`min-h-9 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
-                    bookingSource === src.value
-                      ? "border-brand bg-brand text-white"
-                      : "border-earth-300 text-earth-800 hover:border-earth-400"
-                  }`}
-                >
-                  {t(src.labelKey)}
-                </button>
-              ))}
-            </div>
-          </div>
-
           {/* Guests: how many people in the house */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
@@ -579,9 +629,10 @@ export function QuickBookingDialog({
                   min={1}
                   value={numGuests}
                   onChange={(e) => setNumGuests(e.target.value)}
+                  aria-required
                   aria-invalid={guestsInvalid}
                   aria-describedby="qb-guests-hint"
-                  className="pl-9"
+                  className="h-11 pl-9"
                 />
               </div>
             </div>
@@ -611,7 +662,7 @@ export function QuickBookingDialog({
                   value={totalPrice}
                   onChange={(e) => handleAgreedChange(e.target.value)}
                   placeholder={t("totalPricePlaceholder")}
-                  className="pl-7"
+                  className="h-11 pl-7"
                 />
               </div>
             </div>
@@ -629,7 +680,7 @@ export function QuickBookingDialog({
                   disabled={agreedNum <= 0}
                   aria-invalid={paidOver}
                   aria-describedby="qb-paid-hint"
-                  className={`pl-7 ${paidOver ? "border-red-500 focus-visible:ring-red-500" : ""}`}
+                  className={`h-11 pl-7 ${paidOver ? "border-red-500 focus-visible:ring-red-500" : ""}`}
                 />
               </div>
               {/* Error takes the slot when invalid, otherwise the live balance */}
@@ -682,11 +733,17 @@ export function QuickBookingDialog({
             />
           </div>
 
+          <p role="note" className="flex items-start gap-2 rounded-xl bg-earth-100 p-3 text-sm text-earth-800">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-earth-600" aria-hidden="true" />
+            {t("qbConfirmNote")}
+          </p>
+
           {/* Submit */}
           <Button
-            className="w-full"
+            className="h-12 w-full rounded-full"
             onClick={handleSubmit}
             disabled={!canSubmit || saving}
+            aria-describedby={missing.length ? "qb-missing" : undefined}
           >
             {saving ? (
               <>
@@ -700,8 +757,43 @@ export function QuickBookingDialog({
               </>
             )}
           </Button>
+          {missing.length > 0 && (
+            <p id="qb-missing" className="-mt-2 text-center text-xs text-earth-700">
+              {t("qbMissing")}{" "}
+              {/* Thai has no spaces: keep each field name whole when the line wraps */}
+              {missing.map((field, i) => (
+                <span key={field}>
+                  {i > 0 && " · "}
+                  <span className="whitespace-nowrap">{field}</span>
+                </span>
+              ))}
+            </p>
+          )}
         </div>
       </DialogContent>
     </Dialog>
+
+    {/* A tap outside or Esc with details typed in asks first */}
+    <Dialog open={discardOpen} onOpenChange={(o) => !o && setDiscardOpen(false)}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{t("qbDiscardTitle")}</DialogTitle>
+          <DialogDescription className="text-sm text-earth-700">{t("qbDiscardDesc")}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter className="flex gap-2 sm:justify-end">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setDiscardOpen(false);
+              onOpenChange(false);
+            }}
+          >
+            {t("qbDiscardConfirm")}
+          </Button>
+          <Button onClick={() => setDiscardOpen(false)}>{t("qbDiscardKeep")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }

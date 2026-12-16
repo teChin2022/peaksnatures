@@ -3,12 +3,13 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn(), createClient: vi.fn() }));
+const h = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn(), toastDismiss: vi.fn(), createClient: vi.fn(), onOpenChange: vi.fn(), push: vi.fn(), pathname: "/dashboard" }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }), usePathname: () => h.pathname }));
 vi.mock("next-intl", () => ({
   useTranslations: (ns?: string) => (key: string) => (ns === "hostErrors" ? `hostErrors.${key}` : key),
   useLocale: () => "th",
 }));
-vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, error: h.toastError } }));
+vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, error: h.toastError, dismiss: h.toastDismiss } }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: h.createClient }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: unknown }) =>
@@ -55,7 +56,7 @@ async function render(
     root.render(
       createElement(QuickBookingDialog, {
         open: true,
-        onOpenChange: vi.fn(),
+        onOpenChange: h.onOpenChange,
         homestayId: "hs-1",
         rooms,
         defaultCheckIn: dates.checkIn,
@@ -82,6 +83,10 @@ beforeEach(() => {
   root = createRoot(container);
   h.toastError.mockReset();
   h.toastSuccess.mockReset();
+  h.toastDismiss.mockReset();
+  h.onOpenChange.mockReset();
+  h.push.mockReset();
+  h.pathname = "/dashboard";
   h.createClient.mockReset();
   h.createClient.mockReturnValue(availability());
   // Pickers open on the current month: pin it to March 2027.
@@ -101,12 +106,12 @@ describe("QuickBookingDialog: a refused booking", () => {
   it("says bookings are paused for an unpaid bill, and where the owner pays it", async () => {
     await submitAndGet({ status: 403, body: { error: "Your account is temporarily blocked. Please settle billing to continue." } });
     expect(vi.mocked(fetch)).toHaveBeenCalledWith("/api/bookings/quick", expect.objectContaining({ method: "POST" }));
-    expect(h.toastError).toHaveBeenCalledWith("hostErrors.blocked");
+    expect(h.toastError).toHaveBeenCalledWith("hostErrors.blocked", { id: "qb-error" });
   });
 
   it("keeps the general message for a reason it can't name", async () => {
     await submitAndGet({ status: 500, body: { error: "Internal server error" } });
-    expect(h.toastError).toHaveBeenCalledWith("quickBookingError");
+    expect(h.toastError).toHaveBeenCalledWith("quickBookingError", { id: "qb-error" });
   });
 
   // Critique 2026-12-16 F6: the toast covered the dialog's X and named no house.
@@ -244,5 +249,77 @@ describe("QuickBookingDialog: what is recorded", () => {
     expect(button("sourceAgoda").getAttribute("aria-pressed")).toBe("false");
     await act(async () => createButton().click());
     expect(sent().booking_source).toBe("other");
+  });
+});
+
+// Critique 2026-12-16 round 3.
+describe("QuickBookingDialog: round 3", () => {
+  const press = (key: string) =>
+    act(() => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    });
+
+  it("names the fields still empty under the greyed button (F7)", async () => {
+    await render();
+    const missing = () => document.getElementById("qb-missing")?.textContent;
+    expect(missing()).toBe("qbMissing guestNameLabel · guestPhoneLabel");
+    expect(createButton().getAttribute("aria-describedby")).toBe("qb-missing");
+    type("qb-name", "Jane Doe");
+    type("qb-phone", "0812345678");
+    expect(missing()).toBeUndefined();
+    expect(createButton().disabled).toBe(false);
+  });
+
+  it("asks before Esc throws typed details away, and closes at once when nothing was typed (F9)", async () => {
+    await render();
+    press("Escape");
+    expect(h.onOpenChange).toHaveBeenCalledWith(false);
+
+    h.onOpenChange.mockReset();
+    type("qb-name", "Jane Doe");
+    press("Escape");
+    expect(h.onOpenChange).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("qbDiscardTitle");
+    const discard = [...document.querySelectorAll("button")].find((b) => b.textContent === "qbDiscardConfirm")!;
+    await act(async () => discard.click());
+    expect(h.onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("names the saved booking, links to it, and clears an earlier error (F11)", async () => {
+    await render();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ booking: { id: "bk-9" } }) }));
+    type("qb-name", "Jane Doe");
+    type("qb-phone", "0812345678");
+    await act(async () => createButton().click());
+    expect(h.toastDismiss).toHaveBeenCalledWith("qb-error");
+    const [message, options] = h.toastSuccess.mock.calls[0];
+    expect(message).toBe("qbSaved");
+    expect(options.action.label).toBe("qbViewBooking");
+    options.action.onClick();
+    expect(h.push).toHaveBeenCalledWith("/dashboard/bookings?booking=bk-9");
+    expect(h.onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it("offers no link from the bookings page itself, where the list already shows it", async () => {
+    h.pathname = "/dashboard/bookings";
+    await render();
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 201, json: async () => ({ booking: { id: "bk-9" } }) }));
+    type("qb-name", "Jane Doe");
+    type("qb-phone", "0812345678");
+    await act(async () => createButton().click());
+    expect(h.toastSuccess.mock.calls[0][1].action).toBeUndefined();
+  });
+
+  it("opens the check-out picker on the check-in's month (F21)", async () => {
+    await render({ checkIn: new Date(2027, 4, 10) });
+    await act(async () => (document.getElementById("qb-checkout") as HTMLButtonElement).click());
+    expect(document.querySelector('[data-day="2027-05-11"]')).not.toBeNull();
+  });
+
+  it("asks for the platform before the guest, as an OTA confirmation reads (F12)", async () => {
+    await render();
+    const platform = document.querySelector('[aria-labelledby="qb-source-label"]')!;
+    const name = document.getElementById("qb-name")!;
+    expect(platform.compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

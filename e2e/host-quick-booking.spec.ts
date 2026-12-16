@@ -58,9 +58,12 @@ test("quick booking: the house's taken night is greyed, and a clash is named und
   await expect(picker.getByText(D.qbLegendTaken)).toBeVisible();
   await expect(picker.locator(`[data-day="${today}"] button`)).toBeDisabled();
   const free = picker.locator("[data-day] button:not([disabled])").first();
+  const checkInDay = await free.locator("..").getAttribute("data-day");
   await free.click();
-  await dialog.locator("#qb-checkout").click();
-  await page.locator("[data-radix-popper-content-wrapper]").last().locator("[data-day] button:not([disabled])").first().click();
+  // Critique F21: the check-out picker follows on its own, on the check-in's month.
+  const checkOutPicker = page.locator("[data-radix-popper-content-wrapper]").last();
+  await expect(checkOutPicker.locator(`[data-day="${checkInDay}"]`)).toBeVisible();
+  await checkOutPicker.locator("[data-day] button:not([disabled])").first().click();
 
   await dialog.locator("#qb-name").fill("E2E ทดสอบ");
   await dialog.locator("#qb-phone").fill("0812345678");
@@ -86,8 +89,9 @@ test("quick booking: dates picked first mark a house with no room left as full",
   const dialog = page.getByRole("dialog");
   test.skip((await dialog.locator("#qb-room").textContent())?.includes("฿") ?? false, "one house only: it is preselected");
 
+  // The check-out picker opens by itself after a check-in pick (critique F21).
   const pick = async (trigger: string, day: string) => {
-    await dialog.locator(trigger).click();
+    if (trigger === "#qb-checkin") await dialog.locator(trigger).click();
     const picker = page.locator("[data-radix-popper-content-wrapper]").last();
     // The night may sit in next month's page.
     if (!(await picker.locator(`[data-day="${day}"] button`).count())) await picker.getByRole("button", { name: /next/i }).click();
@@ -149,4 +153,28 @@ test("bookings: an OTA reference kept in the notes shows in the detail and is se
   const searched = page.waitForRequest((r) => r.url().includes("/rest/v1/bookings") && decodeURIComponent(r.url()).includes(`notes.ilike.%${REF}%`));
   await page.getByPlaceholder(D.searchGuestPlaceholder).fill(REF);
   await searched;
+});
+
+test("bookings: a booking the host recorded shows where it came from, not 'no slip' or an empty email", async ({ page }) => {
+  // Every row read is turned into an Agoda booking the host typed in, with no email and no slip.
+  await page.route(/\/rest\/v1\/bookings\?select=\*/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json().catch(() => null);
+    if (!Array.isArray(body)) return route.fulfill({ response });
+    return route.fulfill({
+      response,
+      json: body.map((row) => ({ ...row, booking_source: "agoda", guest_email: "", payment_slip_url: null, group_id: null })),
+    });
+  });
+  await openDashboard(page, "/dashboard/bookings?tab=all");
+
+  const panel = page.locator("[role=tabpanel][data-state=active]");
+  const details = panel.getByRole("button", { name: D.viewDetails }).first();
+  await details.waitFor({ timeout: 20_000 }).catch(() => {});
+  test.skip((await details.count()) === 0, "The test host has no booking at all.");
+  await details.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(D.bookingRecordedFrom.replace("{source}", D.sourceAgoda));
+  await expect(dialog).not.toContainText(D.noSlip);
 });
