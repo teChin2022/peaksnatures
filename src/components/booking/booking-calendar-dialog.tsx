@@ -17,6 +17,7 @@ import {
 } from "@/lib/booking-dates";
 import { useBookingCart } from "@/components/booking/booking-cart-context";
 import { BOOKED_DAY_MODIFIER, CalendarLegend, LEGEND_SWATCH } from "@/components/booking/calendar-legend";
+import { PILL_PRIMARY, PILL_SECONDARY } from "@/components/booking/pill-classes";
 
 /**
  * Shared date-range picker dialog for the homestay page. Reads/writes the one
@@ -280,13 +281,13 @@ export function BookingCalendarPanel({
         <div className="flex gap-2">
           {dateRange?.from ? (
             <Button
-              className="rounded-full border border-line-strong bg-white px-5 py-3.5 h-auto text-sm font-bold text-ink shadow-none hover:bg-mist focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+              className={PILL_SECONDARY}
               onClick={handleClear}
             >
               {t("clearDates")}
             </Button>
           ) : null}
-          <Button className="flex-1 rounded-full bg-pine px-6 py-3.5 h-auto text-sm font-bold text-white hover:bg-pine-hover focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2" onClick={handleDone}>
+          <Button className={`flex-1 ${PILL_PRIMARY}`} onClick={handleDone}>
             {tc("done")}
           </Button>
         </div>

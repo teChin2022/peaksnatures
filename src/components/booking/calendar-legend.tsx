@@ -10,7 +10,8 @@ import { cn } from "@/lib/utils";
  */
 export const LEGEND_SWATCH = {
   free: "bg-white ring-line-strong",
-  partial: "bg-amber-100 ring-amber-300",
+  // The dot matches the availability grid's partly booked days (critique 2026-12-16, F29).
+  partial: "relative bg-amber-100 ring-amber-300 after:absolute after:top-1/2 after:left-1/2 after:size-1 after:-translate-1/2 after:rounded-full after:bg-amber-700",
   full: "bg-red-100 ring-red-300",
 } as const;
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useRef } from "react";
+import { useId, useState, useMemo, useRef } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Minus, Plus, Users, ListPlus } from "lucide-react";
@@ -11,6 +11,7 @@ import { composeTierLabel, hasDefaultPriceTier, resolveGuestPricing } from "@/li
 import { calculateTotalPrice } from "@/lib/calculate-price";
 import { fmtDate } from "@/lib/format-date";
 import { useBookingCart, type CartLine } from "@/components/booking/booking-cart-context";
+import { PILL_PRIMARY, PILL_SECONDARY } from "@/components/booking/pill-classes";
 
 /**
  * Quick-config popup shown when a guest taps "เลือกบ้านพักนี้" on a house card
@@ -76,6 +77,8 @@ export function RoomConfigDialog({
   });
   const [optionIds, setOptionIds] = useState<string[]>(editingLine?.optionIds ?? []);
   const [quantity, setQuantity] = useState(1);
+  // Section titles name their groups, so a stepper reads as "number of guests, increase".
+  const uid = useId();
 
   const options = useMemo(
     () => (room ? catalog.roomOptions.filter((o) => o.room_id === room.id) : []),
@@ -170,8 +173,8 @@ export function RoomConfigDialog({
         {/* Scrollable body */}
         <div className="flex-1 overflow-y-auto px-6 pb-2 space-y-4">
           {/* Guests */}
-          <div className="space-y-2">
-            <label className="text-[13px] font-semibold text-ink-3">{t("numGuests")}</label>
+          <div className="space-y-2" role="group" aria-labelledby={`${uid}-guests`}>
+            <p id={`${uid}-guests`} className="text-[13px] font-semibold text-ink-3">{t("numGuests")}</p>
             {hasBaseTier ? (
               <div className="space-y-2">
                 {tiers.map((tier) => {
@@ -203,7 +206,7 @@ export function RoomConfigDialog({
               </div>
             ) : (
               <div className="flex items-center justify-between p-3 rounded-xl border border-line">
-                <span className="text-sm font-medium text-ink-2">{numGuests} {tc("guests")}</span>
+                <span aria-live="polite" className="text-sm font-medium text-ink-2">{numGuests} {tc("guests")}</span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -227,8 +230,8 @@ export function RoomConfigDialog({
           {/* Guest-composition extras — the tier list when it has no "ใช้ราคาปกติ" row.
               Every row here costs extra by definition, so they stack like add-ons. */}
           {!hasBaseTier && tiers.length > 0 && (
-            <div className="space-y-2">
-              <label className="text-[13px] font-semibold text-ink-3 flex items-center gap-1.5"><Users size={14} /> {t("guestPricing")}</label>
+            <div className="space-y-2" role="group" aria-labelledby={`${uid}-tiers`}>
+              <p id={`${uid}-tiers`} className="text-[13px] font-semibold text-ink-3 flex items-center gap-1.5"><Users size={14} aria-hidden /> {t("guestPricing")}</p>
               {tiers.map((tier) => {
                 const checked = tierIds.includes(tier.id);
                 return (
@@ -249,8 +252,8 @@ export function RoomConfigDialog({
 
           {/* Add-ons */}
           {options.length > 0 && (
-            <div className="space-y-2">
-              <label className="text-[13px] font-semibold text-ink-3 flex items-center gap-1.5"><ListPlus size={14} /> {t("options")}</label>
+            <div className="space-y-2" role="group" aria-labelledby={`${uid}-options`}>
+              <p id={`${uid}-options`} className="text-[13px] font-semibold text-ink-3 flex items-center gap-1.5"><ListPlus size={14} aria-hidden /> {t("options")}</p>
               {options.map((o) => {
                 const checked = optionIds.includes(o.id);
                 return (
@@ -271,10 +274,10 @@ export function RoomConfigDialog({
 
           {/* Quantity — only when adding and more than one of this room is available */}
           {!isEditing && maxQty > 1 && (
-            <div className="space-y-2">
-              <label className="text-[13px] font-semibold text-ink-3">{t("quantity")}</label>
+            <div className="space-y-2" role="group" aria-labelledby={`${uid}-qty`}>
+              <p id={`${uid}-qty`} className="text-[13px] font-semibold text-ink-3">{t("quantity")}</p>
               <div className="flex items-center justify-between p-3 rounded-xl border border-line">
-                <span className="text-sm font-medium text-ink-2">{qty}</span>
+                <span aria-live="polite" className="text-sm font-medium text-ink-2">{qty}</span>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -329,7 +332,7 @@ export function RoomConfigDialog({
             <Button
               disabled={!canAdd}
               onClick={handleSave}
-              className="w-full rounded-full bg-pine px-6 py-3.5 h-auto text-sm font-bold text-white hover:bg-pine-hover disabled:opacity-50"
+              className={`w-full ${PILL_PRIMARY}`}
             >
               {tc("save")}
             </Button>
@@ -338,14 +341,14 @@ export function RoomConfigDialog({
               <Button
                 disabled={!canAdd}
                 onClick={handleBookNow}
-                className="w-full rounded-full bg-pine px-6 py-3.5 h-auto text-sm font-bold text-white hover:bg-pine-hover disabled:opacity-50"
+                className={`w-full ${PILL_PRIMARY}`}
               >
                 {houseCount > 1 ? t("bookNowCount", { count: houseCount }) : tc("bookNow")}
               </Button>
               <Button
                 disabled={!canAdd}
                 onClick={handleChooseMore}
-                className="w-full rounded-full border border-line-strong bg-white px-6 py-3.5 h-auto text-sm font-bold text-ink shadow-none hover:bg-mist disabled:opacity-50"
+                className={`w-full ${PILL_SECONDARY}`}
               >
                 {t("chooseAnotherHouse")}
               </Button>

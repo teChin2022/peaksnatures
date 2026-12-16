@@ -367,6 +367,54 @@ From earlier sessions with the owner:
   Each score is read with its scale ("4.1 จาก 5"); the sr-only text sits in a
   positioned wrapper, or the phone swipe row widens the page (owner).
 
+- **`/book` checkout harden round (2026-12-16, /book critique F1/F2/F4/F9/F28/F31,
+  owner):** while the checkout is open the site header is hidden, and the
+  checkout (and its busy card) starts at the top of the screen. It is
+  `aria-modal`, and the footer leaves the tab order. A slip that passed but
+  whose booking was not saved (a failure, or the house taken first) ends on a
+  "payment received" page with no retry, no new dates, no timer and no Back:
+  the explanation, the transfer reference and the host's Messenger and phone.
+  It promises no refund. A duplicate slip stays on screen, with a host contact
+  line under the alert, and the pending done page has one too. The "save the
+  QR" payment step shows on touch screens (`pointer-fine:hidden`), so iPads
+  keep it.
+- **`/book` clarify round (2026-12-16, /book critique F3/F5/F7/F8/F10/F15/
+  F16/F21/F25/F26/F27/F34/F35, owner's wording):** reopened F10: the rate
+  table's base row is "ราคาปกติ" / "Standard rate", and the season covering
+  today (the one the house card prices by) is tagged "ใช้อยู่ตอนนี้" / "In
+  effect now"; the card keeps "ราคา". Reopened F25: /book's "before you
+  stay" always has the cancellation card; at 0 days it carries the homestay
+  page's "contact the host" line. Houses full for the chosen stay are named
+  under the list, each with "วันว่าง & ราคา". The checkout header leads with
+  dates · nights · house (homestay name in front only from 768px); the same
+  line sits under the amount to transfer, the details form shows the house
+  and the total, and a note under "ยืนยันและชำระ" says the house is held
+  for 10 minutes. The PromptPay name is labelled "เจ้าของที่พัก" (it is the
+  host's profile name, not checked against the account). The calendar's
+  house button says "เลือกบ้านพักนี้", as the card does. The done page's
+  "กลับหน้าที่พัก" opens `/[slug]` and forgets the tab's saved stay.
+- **`/book` layout round (2026-12-16, /book critique F14/F11/F22/F30,
+  owner):** reopened F14: below 768px the month availability grid starts
+  folded under its heading before dates too ("ดูปฏิทินว่างทั้งเดือน" opens
+  it), so the houses follow the date search; from 768px it shows until a full
+  stay is chosen, and a full stay folds it at every width (2026-11-17). The
+  fold is CSS (`max-md:hidden`), so the server HTML is folded. Phone
+  `calendar_view` demand events now count only guests who open the grid. The
+  houses and calendar headings on /book have no entrance: in place from the
+  first paint. A chosen house says "เลือกแล้ว" once (its line and Pine
+  outline), not on the photo. Grid days are 44px on phones (the calendar's
+  padding moves to the card, as in the date picker).
+- **`/book` polish round (2026-12-16, /book critique F6/F12/F13/F17-F20/
+  F23/F24/F29/F33):** once a house is chosen, the other houses' "เลือก
+  บ้านพักนี้" is an outline, so จองเลย is the one filled Pine button (the
+  label stays: one label for one act, F21). Guest dialog buttons share one
+  pill (`pill-classes.ts`: 15px medium, 48px, no shadow, colour transition).
+  Rate-table prices are the serif at 400 with lining figures, like the card.
+  Partly booked grid days carry a small amber dot, in the legend too. Thai
+  headings on /book are not tracked; the grid card has no shadow at rest;
+  dialog descriptions are Ink 2; the AI panel's notes are 14px; the popular
+  tag is amber-100/amber-800; "EN" over the hero photo is full white.
+
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".
 - The brief's colour names for the existing palette.

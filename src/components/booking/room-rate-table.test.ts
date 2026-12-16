@@ -68,6 +68,40 @@ describe("RoomRateTable", () => {
     expect(text.indexOf("early")).toBeLessThan(text.indexOf("late"));
   });
 
+  it("names the base row the standard rate and tags only the season in effect today, the one the house card prices by", () => {
+    const span = (id: string, start: string, end: string, price: number) => ({ ...season(id, start, price), end_date: end });
+    act(() =>
+      root.render(
+        createElement(RoomRateTable, {
+          room,
+          seasonalPrices: [span("high", "2026-02-15", "2026-03-10", 2000), span("later", "2026-04-01", "2026-04-30", 2500)],
+          specialPrices: [],
+        }),
+      ),
+    );
+    expect(container.textContent).toContain("ratePrice");
+    const tags = [...container.querySelectorAll("li")].filter((li) => li.textContent?.includes("seasonNow"));
+    expect(tags).toHaveLength(1);
+    expect(tags[0].textContent).toContain("high");
+  });
+
+  it("tags no season when none covers today", () => {
+    act(() => root.render(createElement(RoomRateTable, { room, seasonalPrices: [season("later", "2026-04-01", 2500)], specialPrices: [] })));
+    expect(container.textContent).not.toContain("seasonNow");
+  });
+
+  it("sets every price in the serif at regular weight with lining figures, as the house card does (critique 2026-12-16, F19)", () => {
+    act(() => root.render(createElement(RoomRateTable, { room, seasonalPrices: [season("s1", "2026-03-01", 1800)], specialPrices: [] })));
+    const prices = [...container.querySelectorAll("span")].filter((s) => /^\+?฿/.test(s.textContent ?? ""));
+    expect(prices).toHaveLength(2);
+    for (const p of prices) {
+      expect(p.className).toMatch(/\bfont-serif\b/);
+      expect(p.className).not.toMatch(/font-bold/);
+      expect(p.className).toMatch(/\blining-nums\b/);
+      expect(p.className).toMatch(/\btabular-nums\b/);
+    }
+  });
+
   it("shows only the base price when there are no other rates", () => {
     act(() => root.render(createElement(RoomRateTable, { room, seasonalPrices: [], specialPrices: [] })));
     expect(container.textContent).not.toContain("seasonalRates");

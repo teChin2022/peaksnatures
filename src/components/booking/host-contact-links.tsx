@@ -14,12 +14,15 @@ export function HostContactLinks({
   facebookUrl,
   hostPhone,
   messengerLabel,
+  lead,
   variant = "buttons",
 }: {
   facebookUrl: string | null | undefined;
   hostPhone: string | null | undefined;
   /** Replaces the default "send your slip" wording on the Messenger button. */
   messengerLabel?: string;
+  /** Replaces the inline line's default "questions? contact the host". */
+  lead?: string;
   /** "inline": one quiet line of text links, for a page whose main action is elsewhere (the payment step). */
   variant?: "buttons" | "inline";
 }) {
@@ -34,7 +37,7 @@ export function HostContactLinks({
       "-my-3 inline-flex min-h-11 items-center rounded-sm font-medium text-pine underline underline-offset-4 hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2";
     return (
       <p className="px-2 text-center text-[13px] leading-relaxed text-ink-2">
-        {t("hostContactQuestion")}{" "}
+        {lead ?? t("hostContactQuestion")}{" "}
         {contact && (
           <a href={contact.href} target="_blank" rel="noopener noreferrer" className={link}>
             {contact.kind === "messenger" ? t("hostContactMessengerShort") : t("hostContactPageShort")}

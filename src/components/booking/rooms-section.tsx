@@ -13,7 +13,6 @@ import { Users, CalendarSearch, ChevronLeft, ChevronRight, X, Sparkles, Wrench, 
 import { roomCtaState } from "@/components/booking/room-cta-state";
 
 import { useTranslations, useLocale } from "next-intl";
-import { motion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { useBookingCartOptional, type CartLine } from "@/components/booking/booking-cart-context";
@@ -197,20 +196,15 @@ export function RoomsSection({ rooms, seasonalPrices = EMPTY_SEASONAL_PRICES, sp
   return (
     <section id="rooms-section" className="py-14 md:py-20">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="overflow-hidden pt-2 -mt-2">
-          <motion.h2
-            // Checkout's Back lands here (booking-section), so it can take focus.
-            id="rooms-heading"
-            tabIndex={-1}
-            initial={{ y: "100%" }}
-            whileInView={{ y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.7, ease: [0.33, 1, 0.68, 1] }}
-            className="scroll-mt-24 text-2xl md:text-3xl font-serif text-ink tracking-tight outline-none"
-          >
-            {t("title")}
-          </motion.h2>
-        </div>
+        {/* In place from the first paint: a task page starts visible (DESIGN.md; critique 2026-12-16, F11). */}
+        <h2
+          // Checkout's Back lands here (booking-section), so it can take focus.
+          id="rooms-heading"
+          tabIndex={-1}
+          className="scroll-mt-24 text-2xl md:text-3xl font-serif text-ink outline-none"
+        >
+          {t("title")}
+        </h2>
         <StayLine />
         {promo && <PromoLinkBanner promo={promo} className="mt-4 max-w-xl" />}
 
@@ -314,6 +308,7 @@ export function SingleRoomHero({
   datesChosen,
   remaining = 0,
   inCart = 0,
+  stayStarted = false,
   stay,
 }: {
   room: Room;
@@ -333,6 +328,8 @@ export function SingleRoomHero({
   remaining?: number;
   /** Units of this house the guest has chosen for these dates. */
   inCart?: number;
+  /** Some house is already chosen for these dates, so จองเลย is on screen. */
+  stayStarted?: boolean;
   /** The whole stay's price at the normal rate, once a full stay is chosen. */
   stay?: { total: number; nights: number };
 }) {
@@ -444,15 +441,13 @@ export function SingleRoomHero({
           {/* Click area for lightbox */}
           <button type="button" className="absolute inset-0 z-[1] cursor-pointer" onClick={onLightbox} aria-label={tg("showAll")} />
 
-          {(isPopular || inCart > 0) && (
+          {/* "Chosen" is said once, by the line under the price and the Pine outline, not on the photo too (critique 2026-12-16, F22). */}
+          {isPopular && (
             <div className="pointer-events-none absolute left-3 top-3 z-20 flex flex-wrap gap-1.5">
-              {isPopular && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#FCEFC7] px-3 py-1 text-xs font-semibold text-[#7A4D00]">
-                  <Sparkles className="h-3 w-3" />
-                  {t("popular")}
-                </span>
-              )}
-              {inCart > 0 && <span className="rounded-full bg-white px-3 py-1 text-xs font-medium text-ink">{t("chosen")}</span>}
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-800">
+                <Sparkles className="h-3 w-3" />
+                {t("popular")}
+              </span>
             </div>
           )}
 
@@ -545,7 +540,8 @@ export function SingleRoomHero({
                 data-room-main
                 disabled={bookingLocked || unavailableForDates || ctaState === "pick-dates"}
                 className={`h-auto min-h-12 gap-2 rounded-full px-5 text-[15px] font-medium shadow-none disabled:cursor-not-allowed disabled:opacity-50 @md:order-2 ${
-                  ctaState === "add-more"
+                  // Once a house is chosen, จองเลย is the one filled Pine button (critique 2026-12-16, F6).
+                  ctaState === "add-more" || stayStarted
                     ? "border border-line-strong bg-white text-ink hover:bg-mist"
                     : "border-0 bg-pine text-white hover:bg-pine-hover"
                 }`}
@@ -706,6 +702,8 @@ function RoomCards({ rooms, seasonsByRoom, specialsByRoom, bookedRanges, blocked
   // Once dates are chosen, only show rooms that are actually available for them
   // (hide rooms fully booked or blocked for the selected range).
   const visibleRooms = datesChosen && cart ? rooms.filter((room) => cart.isRoomAvailableForRange(room)) : rooms;
+  // ...but named below the list, so a house the guest came for does not vanish without a word.
+  const fullRooms = datesChosen && cart ? rooms.filter((room) => room.is_active && !cart.isRoomAvailableForRange(room)) : [];
   const focusIds = datesChosen && focus?.stay === stay ? focus.ids : null;
   // Chosen houses always stay in view, so nothing counted on the bar is ever hidden.
   const shownRooms = focusIds ? visibleRooms.filter((r) => focusIds.includes(r.id) || (cart?.countForRoom(r.id) ?? 0) > 0) : visibleRooms;
@@ -818,6 +816,7 @@ function RoomCards({ rooms, seasonsByRoom, specialsByRoom, bookedRanges, blocked
             datesChosen={datesChosen}
             remaining={cart?.remainingForRoom(room)}
             inCart={datesChosen ? (cart?.countForRoom(room.id) ?? 0) : 0}
+            stayStarted={!!datesChosen && (cart?.lines.length ?? 0) > 0}
             stay={
               datesChosen && from && to
                 ? {
@@ -849,6 +848,26 @@ function RoomCards({ rooms, seasonsByRoom, specialsByRoom, bookedRanges, blocked
         )}
         {focusIds && hiddenRooms.length === 0 && visibleRooms.length > 0 && (
           <p className="text-center text-sm text-ink-2">{t("noOtherHouses")}</p>
+        )}
+        {fullRooms.length > 0 && (
+          <div data-testid="full-houses" className="text-center">
+            <p className="text-sm text-ink-2">{t("fullForDates", { count: fullRooms.length })}</p>
+            <ul className="mt-1">
+              {fullRooms.map((room) => (
+                <li key={room.id} className="flex items-center justify-center gap-3">
+                  <span className="min-w-0 truncate text-[15px] text-ink">{room.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setCalendarRoomId(room.id)}
+                    aria-label={`${t("viewCalendar")} ${room.name}`}
+                    className="inline-flex min-h-11 shrink-0 items-center rounded-sm text-sm font-medium text-pine underline underline-offset-4 hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+                  >
+                    {t("viewCalendar")}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
       </div>
 

@@ -208,6 +208,30 @@ const shownIds = () => [...container.querySelectorAll("[data-room-id]")].map((el
 const picked = (roomId: string | null = null) => act(() => void document.dispatchEvent(new CustomEvent("dates-picked", { detail: { roomId } })));
 const choose = (lineId: string, roomId: string) => act(() => cart.addLine({ lineId, roomId, numGuests: 2, tierIds: [], optionIds: [] }));
 
+describe("the popular tag", () => {
+  it("takes its colours from the palette tokens, not hard-coded hexes (critique 2026-12-16, F24)", () => {
+    act(() => root.render(createElement(RoomsSection, { rooms: [house("a")], popularRoomIds: new Set(["a"]) })));
+    const tag = [...container.querySelectorAll("span")].find((s) => s.textContent === "popular")!;
+    expect(tag.className).toMatch(/\bbg-amber-100\b/);
+    expect(tag.className).toMatch(/\btext-amber-800\b/);
+    expect(tag.className).not.toContain("[#");
+  });
+});
+
+describe("the houses heading", () => {
+  it("is in place from the first paint, with no entrance waiting for a scroll", () => {
+    renderList([house("a")]);
+    const heading = container.querySelector("#rooms-heading")!;
+    expect(heading.tagName).toBe("H2");
+    expect(heading.getAttribute("style")).toBeNull();
+  });
+
+  it("is not letter-spaced: Thai is never tracked (critique 2026-12-16, F12)", () => {
+    renderList([house("a")]);
+    expect(container.querySelector("#rooms-heading")!.className).not.toMatch(/tracking-/);
+  });
+});
+
 describe("the house list after the date picker's Done", () => {
   it("lists every house until a full stay is picked, and after a check-in alone", () => {
     renderList([house("a"), house("b")]);
@@ -253,6 +277,28 @@ describe("the house list after the date picker's Done", () => {
     picked();
     expect(shownIds()).toEqual(["a"]);
     expect(container.textContent).toContain("noOtherHouses");
+  });
+
+  it("names a house that is full for the stay below the list, with its availability one tap away", () => {
+    renderList([house("a"), house("b")], [{ room_id: "a", check_in: "2026-12-20", check_out: "2026-12-22" }]);
+    act(() => cart.setDates(stay));
+    picked();
+    const full = container.querySelector("[data-testid=full-houses]") as HTMLElement;
+    expect(full.textContent).toContain("fullForDates:1");
+    expect(full.textContent).toContain("Baan a");
+    expect(full.textContent).not.toContain("Baan b");
+    const open = full.querySelector("button") as HTMLButtonElement;
+    expect(open.getAttribute("aria-label")).toBe("viewCalendar Baan a");
+    act(() => open.click());
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("Baan a");
+  });
+
+  it("names no full house before a full stay is picked, or when every house is free", () => {
+    renderList([house("a"), house("b")], [{ room_id: "a", check_in: "2026-12-20", check_out: "2026-12-22" }]);
+    expect(container.querySelector("[data-testid=full-houses]")).toBeNull();
+    act(() => cart.setDates({ from: new Date(2026, 11, 24), to: new Date(2026, 11, 26) }));
+    picked();
+    expect(container.querySelector("[data-testid=full-houses]")).toBeNull();
   });
 
   it("shows every house again once the dates are cleared", () => {
@@ -420,7 +466,8 @@ describe("a chosen house on its card", () => {
     choose("l1", "a");
     const cardEl = container.querySelector('[data-room-id="a"]')!;
     expect(cardEl.className).toContain("ring-pine");
-    expect(cardEl.textContent).toContain("chosen");
+    // Said once, by the chosen line: the photo carries no second "chosen" badge (critique 2026-12-16, F22).
+    expect(cardEl.textContent!.split("chosen").length - 1).toBe(1);
     expect(buttonsNamed("selectThisRoom")).toHaveLength(0);
     const edit = vi.fn();
     document.addEventListener("edit-line", edit);
@@ -438,6 +485,17 @@ describe("a chosen house on its card", () => {
     act(() => buttonsNamed("removeRoom")[0].click());
     expect(cart.lines).toHaveLength(0);
     expect(buttonsNamed("selectThisRoom")).toHaveLength(1);
+  });
+
+  it("leaves จองเลย the only filled Pine button: once a house is chosen, another house's select is an outline (critique 2026-12-16, F6)", () => {
+    renderList([house("a"), house("b")]);
+    act(() => cart.setDates(stay));
+    const selectB = () => container.querySelector('[data-room-id="b"] [data-room-main]')!;
+    expect(selectB().className).toMatch(/\bbg-pine\b/);
+    choose("l1", "a");
+    expect(selectB().textContent).toBe("selectThisRoom");
+    expect(selectB().className).not.toMatch(/\bbg-pine\b/);
+    expect(selectB().className).toMatch(/\bborder-line-strong\b/);
   });
 
   it("offers one more unit while the house has units free", () => {

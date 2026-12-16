@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BookingSection } from "@/components/booking/booking-section";
 import { BookingCartProvider, useBookingCart, type CartLine } from "@/components/booking/booking-cart-context";
 import { fmtDate } from "@/lib/format-date";
+import { savedStayKey } from "@/lib/booking-session-store";
 import { toBookingHost } from "@/lib/public-host";
 import { makeHomestay, makeHost, makeRoom } from "../../../test/fixtures/db";
 import type { GuestBookingMode } from "@/types/database";
@@ -740,6 +741,25 @@ describe("the slip-verified booking, after the creation code was shared with qui
     expect(text()).not.toContain("quickPlacedTitle");
   });
 
+  // The host checks these by hand: the end page says who to ask if no email comes.
+  it("points a guest with a pending booking to the host, with the booking code", async () => {
+    responses["POST /api/verify-slip"] = () => json({ verified: false, slip_hash: "hash-2", payment_slip_url: null });
+    await renderForm("normal");
+    await reachPayment();
+    await uploadAndSubmit();
+    await waitForText("confirmedTitlePending");
+    expect(text()).toContain("pendingContactHint");
+    expect(document.body.querySelector('[data-checkout] a[href="https://m.me/ingkhoacamp"]')).toBeTruthy();
+  });
+
+  it("leaves that line off a booking the slip check already confirmed", async () => {
+    await renderForm("normal");
+    await reachPayment();
+    await uploadAndSubmit();
+    await waitForText("confirmedTitle");
+    expect(text()).not.toContain("pendingContactHint");
+  });
+
   // Bangkok Bank slips stay SLIP_PENDING for minutes. Asking the guest to wait and retry ran
   // the 10-minute hold out on guests who had paid, so the host checks these by hand instead.
   it("sends a Bangkok Bank slip EasySlip has not read yet to the host as a pending booking", async () => {
@@ -794,6 +814,82 @@ describe("a refused slip", () => {
     await vi.waitFor(() => expect(alertText()).toBe("errorSlipVerifyFailed"));
     await attach("another.jpg");
     expect(alertText()).toBeNull();
+  });
+
+  // A slip EasySlip has checked once is a duplicate forever: the guest may have paid
+  // for this very booking, so the slip stays to send on, with the host one tap away.
+  it("keeps a used slip on screen and points the guest to the host with it", async () => {
+    responses["POST /api/verify-slip"] = () => json({ duplicate: true }, 409);
+    await renderForm("normal");
+    await reachPayment();
+    await submit();
+    await vi.waitFor(() => expect(alertText()).toBe("errorDuplicateSlip"));
+    expect(document.body.querySelector('[data-checkout] img[alt="slipPreview"]')).toBeTruthy();
+    // The host line under the alert, not only the payment step's own contact line at the bottom.
+    expect(text()).toContain("duplicateSlipContact");
+  });
+});
+
+// ── Paid, but no booking ────────────────────────────────────────────────────
+// The slip passed, then saving the booking failed. Retrying could only meet EasySlip's
+// duplicate flag, and a new QR invites a second transfer, so the guest gets an end page:
+// the money arrived, don't transfer again, send the slip to the host.
+describe("a slip that passed the check but booked nothing", () => {
+  const paidView = () => document.body.querySelector('[data-testid="paid-not-booked"]');
+  async function submitSlip() {
+    await waitForText("waitingForSlip");
+    const input = document.body.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { value: [new File(["x"], "slip.jpg", { type: "image/jpeg" })], configurable: true });
+    await act(async () => void input.dispatchEvent(new Event("change", { bubbles: true })));
+    await vi.waitFor(() => expect((buttonByText("submitBooking") as HTMLButtonElement).disabled).toBe(false));
+    await click(buttonByText("submitBooking"));
+    await vi.waitFor(() => expect(paidView()).toBeTruthy());
+  }
+
+  it("says the payment arrived and not to transfer again when the booking could not be saved", async () => {
+    responses["POST /api/bookings"] = () => json({ error: "boom" }, 500);
+    await renderForm("normal");
+    await reachPayment();
+    await submitSlip();
+
+    expect(paidView()!.textContent).toContain("paidNotBookedTitle");
+    expect(paidView()!.textContent).toContain("paidNotBookedDesc");
+    expect(paidView()!.textContent).toContain("transferRef:TR1");
+    expect(paidView()!.querySelector('a[href="https://m.me/ingkhoacamp"]')).toBeTruthy();
+    expect(h.toastError).not.toHaveBeenCalled();
+    // Nothing on screen invites a second try or a second transfer, and no clock says "pay within".
+    expect(buttonByText("submitBooking")).toBeUndefined();
+    expect(text()).not.toContain("amountToTransfer");
+    expect(document.body.querySelector('[role="timer"]')).toBeNull();
+    expect(document.body.querySelector('[data-checkout] button[aria-label="back"]')).toBeNull();
+  });
+
+  it("says the same when the connection drops while the booking is saved", async () => {
+    responses["POST /api/bookings"] = () => { throw new TypeError("Failed to fetch"); };
+    await renderForm("normal");
+    await reachPayment();
+    await submitSlip();
+    expect(paidView()!.textContent).toContain("paidNotBookedDesc");
+  });
+
+  it("stays on the payment step when the house was taken after the slip passed, instead of sending a paid guest to new dates", async () => {
+    responses["POST /api/bookings"] = () => json({ error: "taken" }, 409);
+    await renderForm("normal");
+    await reachPayment();
+    await submitSlip();
+
+    expect(paidView()!.textContent).toContain("paidNotBookedTakenDesc");
+    expect(checkoutState()).toBe("open");
+    expect(h.toastError).not.toHaveBeenCalledWith("errorDatesUnavailable");
+  });
+
+  it("leaves no reference line when EasySlip returned none", async () => {
+    responses["POST /api/verify-slip"] = () => json({ verified: true, slip_hash: "hash-3", slip_trans_ref: null, payment_slip_url: "pending/y.jpg" });
+    responses["POST /api/bookings"] = () => json({ error: "boom" }, 500);
+    await renderForm("normal");
+    await reachPayment();
+    await submitSlip();
+    expect(paidView()!.textContent).not.toContain("transferRef");
   });
 });
 
@@ -920,6 +1016,31 @@ describe("checkout overlay (steps 2–3)", () => {
     expect(behind.inert).toBe(false);
   });
 
+  // The site header's name link, menu and TH/EN left mid-payment without the leave dialog,
+  // and Tab walked out of the checkout into them and into the footer.
+  it("hides the site header and shuts the footer out while open, and tells assistive tech it is modal", async () => {
+    const page = document.createElement("div");
+    const header = document.createElement("nav");
+    header.dataset.siteHeader = "";
+    const main = document.createElement("main");
+    const footer = document.createElement("footer");
+    page.append(header, main, footer);
+    document.body.append(page);
+    main.append(container);
+    await renderForm("normal");
+    await toDetails();
+    expect(header.hidden).toBe(true);
+    expect(footer.inert).toBe(true);
+    expect(shell().getAttribute("aria-modal")).toBe("true");
+    // Nothing sits above it any more: the checkout starts at the top of the screen.
+    expect(shell().className).toContain("top-0");
+
+    await click(document.body.querySelector('[data-checkout] button[aria-label="back"]'));
+    expect(header.hidden).toBe(false);
+    expect(footer.inert).toBe(false);
+    expect(shell().hasAttribute("aria-modal")).toBe(false);
+  });
+
   it("stays open through the payment step", async () => {
     await renderForm("normal");
     await reachPayment();
@@ -927,7 +1048,7 @@ describe("checkout overlay (steps 2–3)", () => {
     expect(buttonByText("submitBooking")).toBeTruthy();
   });
 
-  it("shows the done page in the overlay once the booking is placed, and closes back to the page", async () => {
+  it("shows the done page in the overlay once the booking is placed; its main link goes to the homestay page and forgets the stay", async () => {
     await renderForm("quick");
     await reachPayment();
     await click(buttonByText("quickSubmit"));
@@ -935,8 +1056,13 @@ describe("checkout overlay (steps 2–3)", () => {
     expect(shell().dataset.checkout).toBe("open");
     expect(text()).toContain("doneNextSteps");
 
-    await click(buttonByText("backToHomestay"));
-    expect(shell().dataset.checkout).toBe("closed");
+    const home = [...document.body.querySelectorAll("a")].find((a) => a.textContent === "backToHomestay")!;
+    expect(home.getAttribute("href")).toBe(`/${HOMESTAY.slug}`);
+    expect(sessionStorage.getItem(savedStayKey(HOMESTAY.id))).not.toBeNull();
+    home.addEventListener("click", (e) => e.preventDefault()); // keep the test document
+    await click(home);
+    // Else /book in this tab would bring back the stay just booked.
+    expect(sessionStorage.getItem(savedStayKey(HOMESTAY.id))).toBeNull();
   });
 });
 
@@ -1012,5 +1138,51 @@ describe("dates in Thai", () => {
     await act(async () => void window.dispatchEvent(new PopStateEvent("popstate")));
     await vi.waitFor(() => expect(document.body.querySelector('[data-testid="leave"]')).not.toBeNull());
     expect(document.body.querySelector('[data-testid="leave"]')!.textContent).toBe(`${fmtDate(day(40), "d MMM", "th")} – ${fmtDate(day(42), "d MMM", "th")}`);
+  });
+});
+
+// ── What the checkout names (clarify round 2026-12-16) ─────────────────────────
+describe("the checkout names the stay", () => {
+  const header = () => document.body.querySelector<HTMLElement>("[data-checkout] p.truncate")!;
+
+  it("leads the header with the dates and nights, then the house; the homestay's name only from tablets up", async () => {
+    await renderForm("normal");
+    await openDetails();
+    const wide = header().querySelector("span.hidden")!;
+    expect(wide.className).toContain("md:inline");
+    expect(wide.textContent).toBe(`${HOMESTAY.name} · `);
+    const phone = header().textContent!.slice(wide.textContent!.length);
+    expect(phone.startsWith(fmtDate(day(40), "d MMM", "th"))).toBe(true);
+    expect(phone.endsWith("2 nights · Pine House")).toBe(true);
+  });
+
+  it("counts the houses when there are several", async () => {
+    await renderForm("normal", [ROOM_A.id, ROOM_B.id]);
+    await openDetails();
+    expect(header().textContent!.endsWith("2 nights · roomsCount:2")).toBe(true);
+  });
+
+  it("shows the house and the total above the guest details, and marks the province optional", async () => {
+    await renderForm("normal");
+    await toDetails();
+    const row = document.body.querySelector('[data-testid="details-stay"]')!;
+    expect(row.textContent).toContain("Pine House");
+    expect(row.textContent).toContain("stayTotal ฿2,000");
+    expect(document.body.querySelector('label[for="bk-province"]')!.textContent).toBe("provinceField");
+  });
+
+  it("says under 'confirm and pay' that pressing it holds the house for 10 minutes", async () => {
+    await renderForm("normal");
+    await toDetails();
+    await fillDetails();
+    await click(buttonByText("continuePayment"));
+    expect(buttonByText("confirmProceed")!.nextElementSibling!.textContent).toBe("holdNote");
+  });
+
+  it("names the stay under the amount to transfer, and the PromptPay name as the host's", async () => {
+    await renderForm("normal");
+    await reachPayment();
+    expect(document.body.querySelector('[data-testid="payment-stay"]')!.textContent!.endsWith("2 nights · Pine House")).toBe(true);
+    expect(text()).toContain(`promptpayHost:${makeHost().name}`);
   });
 });

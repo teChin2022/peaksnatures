@@ -43,6 +43,13 @@ describe("LanguageSwitcherIcon", () => {
     expect(container.textContent).not.toMatch(/\u{1F1F9}|\u{1F1FA}/u);
   });
 
+  it("over the hero photo shows the other language in full white: white/80 fell to 3.7:1 on a light photo (critique 2026-12-16, F33)", () => {
+    render(false);
+    const en = [...button().querySelectorAll("span")].find((s) => s.textContent === "EN")!;
+    expect(en.className).toMatch(/(^|\s)text-white(\s|$)/);
+    expect(en.className).not.toContain("text-white/");
+  });
+
   it("switches to the other language in one tap, no menu", () => {
     render();
     act(() => button().click());

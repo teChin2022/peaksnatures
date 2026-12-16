@@ -7,7 +7,6 @@ import { format, startOfToday, addDays, addMonths } from "date-fns";
 import { th as thLocale } from "date-fns/locale";
 import { type DateRange, type DayButton, type Modifiers } from "react-day-picker";
 import { useTranslations, useLocale } from "next-intl";
-import { motion } from "motion/react";
 import { toast } from "sonner";
 import { ArrowLeft, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -37,6 +36,7 @@ import { useSwipe } from "@/hooks/use-swipe";
 import { DemandEvent } from "@/lib/demand-events";
 import { trackDemandOnce } from "@/lib/demand-track";
 import { cn } from "@/lib/utils";
+import { PILL_PRIMARY } from "@/components/booking/pill-classes";
 import type { Room } from "@/types/database";
 
 /**
@@ -90,10 +90,10 @@ function makeAvailabilityDay(
             : undefined
         }
         className={cn(
-          // 40px, or a seventh of the grid's width (100vw minus the section's
-          // 2×1rem, the card's 2×0.75rem and 2px border, the calendar's own
-          // 2×1rem) below ~370px, where seven 40px days overflow.
-          "relative flex size-[min(2.5rem,calc((100vw_-_5.5rem_-_2px)/7))] items-center justify-center rounded-full text-sm font-medium select-none transition-colors md:size-14 md:text-base",
+          // 44px on a phone, or a seventh of the grid's width (100vw minus the
+          // section's 2×1rem, the card's 2×0.75rem and 2px border; the calendar
+          // has no padding of its own below sm) below ~366px.
+          "relative flex size-[min(2.75rem,calc((100vw_-_3.5rem_-_2px)/7))] items-center justify-center rounded-full text-sm font-medium select-none transition-colors md:size-14 md:text-base",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2",
           isPast && "cursor-not-allowed text-line-strong",
           status && `cursor-pointer ${STATUS_CLASS[status]}`,
@@ -108,6 +108,8 @@ function makeAvailabilityDay(
         )}
       >
         {children}
+        {/* Partly booked is a dot as well as a tint, so it never rests on colour alone (critique 2026-12-16, F29). */}
+        {status === "partial" && <span aria-hidden="true" data-partial-dot className="absolute bottom-1 left-1/2 size-1 -translate-x-1/2 rounded-full bg-amber-700 md:bottom-1.5" />}
       </button>
     );
   };
@@ -296,7 +298,7 @@ function BackHeader({
           {title}
         </DialogTitle>
       </div>
-      <DialogDescription>{description}</DialogDescription>
+      <DialogDescription className="text-ink-2">{description}</DialogDescription>
     </DialogHeader>
   );
 }
@@ -402,7 +404,7 @@ function RoomDayDetail({
           )}
         </div>
         <Button
-          className="h-auto shrink-0 rounded-full bg-pine px-6 py-3.5 text-sm font-bold text-white hover:bg-pine-hover focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+          className={`shrink-0 ${PILL_PRIMARY}`}
           onClick={onBook}
         >
           {t("bookThisHouse")}
@@ -480,7 +482,12 @@ export function AvailabilityCalendarSection({ homestayId }: { homestayId: string
   // Opened for one stay only: new dates fold it again, so the houses come first.
   const stayKey = stay ? `${stay.from.getTime()}-${stay.to.getTime()}` : null;
   const [openForStay, setOpenForStay] = useState<string | null>(null);
-  const collapsed = !!stay && openForStay !== stayKey;
+  const openKey = stayKey ?? "month";
+  const folded = openForStay !== openKey;
+  const collapsed = !!stay && folded;
+  // Phones fold it before dates too (owner, 2026-12-16), so the houses follow the
+  // date search. CSS only (max-md), so the server HTML is already folded.
+  const phoneFolded = !stay && folded;
   const gridId = useId();
 
   const handleDayClick = (date: Date, modifiers: Modifiers) => {
@@ -582,40 +589,30 @@ export function AvailabilityCalendarSection({ homestayId }: { homestayId: string
 
   // Folded: no bottom padding; the houses section's own top padding is the gap.
   return (
-    <section className={collapsed ? "pt-6 md:pt-10" : "py-14 md:py-20"}>
+    <section className={collapsed ? "pt-6 md:pt-10" : phoneFolded ? "pt-6 md:py-20" : "py-14 md:py-20"}>
       <div className="mx-auto max-w-4xl px-4 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <div className="overflow-hidden pt-4 -mt-4">
-            <motion.h2
-              initial={{ y: "100%" }}
-              whileInView={{ y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.7, ease: [0.33, 1, 0.68, 1] }}
-              className="text-2xl md:text-3xl font-serif leading-tight text-ink tracking-tight"
-            >
-              {t("title")}
-            </motion.h2>
-          </div>
-          {stay && (
-            <button
-              type="button"
-              aria-expanded={!collapsed}
-              aria-controls={gridId}
-              onClick={() => setOpenForStay(collapsed ? stayKey : null)}
-              className="-mx-1 inline-flex min-h-11 items-center gap-1 rounded-sm px-1 text-sm font-medium text-pine underline underline-offset-4 hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
-            >
-              {collapsed ? t("showCalendar") : t("hideCalendar")}
-              {collapsed ? <ChevronDown aria-hidden="true" className="size-4" /> : <ChevronUp aria-hidden="true" className="size-4" />}
-            </button>
-          )}
+          {/* In place from the first paint: a task page starts visible (DESIGN.md; critique 2026-12-16, F11). */}
+          <h2 className="text-2xl md:text-3xl font-serif leading-tight text-ink">{t("title")}</h2>
+          {/* Before dates only phones fold the grid, so only phones get the toggle. */}
+          <button
+            type="button"
+            aria-expanded={!folded}
+            aria-controls={gridId}
+            onClick={() => setOpenForStay(folded ? openKey : null)}
+            className={`${stay ? "" : "md:hidden "}-mx-1 inline-flex min-h-11 items-center gap-1 rounded-sm px-1 text-sm font-medium text-pine underline underline-offset-4 hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2`}
+          >
+            {folded ? t("showCalendar") : t("hideCalendar")}
+            {folded ? <ChevronDown aria-hidden="true" className="size-4" /> : <ChevronUp aria-hidden="true" className="size-4" />}
+          </button>
         </div>
-        {!collapsed && <p className="mt-2 text-sm text-ink-3">{t("subtitle")}</p>}
+        {!collapsed && <p className={`mt-2 text-sm text-ink-3${phoneFolded ? " max-md:hidden" : ""}`}>{t("subtitle")}</p>}
 
         <div
           ref={setGridEl}
           id={gridId}
           hidden={collapsed}
-          className="mx-auto mt-6 max-w-3xl rounded-2xl border border-line bg-white p-3 shadow-sm sm:p-6"
+          className={`mx-auto mt-6 max-w-3xl rounded-2xl border border-line bg-white p-3 sm:p-6${phoneFolded ? " max-md:hidden" : ""}`}
         >
           {mounted && !collapsed ? (
             <Calendar
@@ -644,7 +641,8 @@ export function AvailabilityCalendarSection({ homestayId }: { homestayId: string
               onDayClick={handleDayClick}
               numberOfMonths={1}
               components={{ DayButton: DayComponent }}
-              className="w-full"
+              // The card's padding is the margin on a phone, so seven 44px days fit (as the date picker).
+              className="w-full p-0 sm:p-4"
             />
           ) : (
             <div className="h-[22rem] animate-pulse rounded-xl bg-mist md:h-[26rem]" />
@@ -713,7 +711,7 @@ export function AvailabilityCalendarSection({ homestayId }: { homestayId: string
                 <DialogTitle>
                   {selectedDate ? fmtDate(selectedDate, "EEEE d MMMM yyyy", locale) : ""}
                 </DialogTitle>
-                <DialogDescription>
+                <DialogDescription className="text-ink-2">
                   {t("summary", { free: freeUnits, total: totalUnits })}
                 </DialogDescription>
               </DialogHeader>

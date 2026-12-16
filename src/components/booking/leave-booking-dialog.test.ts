@@ -32,6 +32,14 @@ describe("LeaveBookingDialog", () => {
     expect(buttons()).toEqual(["leaveStay", "leaveConfirm"]);
   });
 
+  it("draws its main action as the guest pages' one pill: 15px medium, no shadow (critique 2026-12-16, F20)", () => {
+    act(() => root.render(createElement(LeaveBookingDialog, { open: true, onContinue: () => {}, onLeave: () => {} })));
+    const cls = button("leaveStay").className;
+    expect(cls).toMatch(/text-\[15px\]/);
+    expect(cls).toMatch(/\bfont-medium\b/);
+    expect(cls).not.toMatch(/font-bold|shadow-(xs|sm)|transition-all/);
+  });
+
   it("inside the checkout: going one step back comes first, and is what it runs", () => {
     const onStepBack = vi.fn();
     const onContinue = vi.fn();

@@ -28,8 +28,11 @@ export function RoomRateTable({
   const t = useTranslations("rooms");
   const tc = useTranslations("common");
   const locale = useLocale();
+  const today = billingTodayStr();
   // A season that has ended is not a price the guest can get.
-  const seasons = upcomingSeasons(seasonalPrices, billingTodayStr()).sort((a, b) => a.start_date.localeCompare(b.start_date));
+  const seasons = upcomingSeasons(seasonalPrices, today).sort((a, b) => a.start_date.localeCompare(b.start_date));
+  // The season the house card prices tonight by (cardPrice's rule), so the card's price is findable here.
+  const nowId = seasons.find((s) => s.start_date <= today && today <= s.end_date)?.id;
 
   return (
     <div className={cn("rounded-2xl bg-mist px-5 py-5", className)}>
@@ -40,11 +43,11 @@ export function RoomRateTable({
         <div className="h-px flex-1 bg-line" />
       </div>
 
-      {/* Base price — the anchor. Labelled just "price" here (owner, 2026-11-14); the house cards keep "standard rate". */}
+      {/* Base price — the anchor. "Standard rate" (owner, 2026-12-16): the card's price may be a season's, tagged below. */}
       <div className="flex items-baseline justify-between gap-4">
         <span className="text-sm font-medium text-ink">{t("ratePrice")}</span>
         <div className="flex items-baseline gap-1 tabular-nums">
-          <span className="text-2xl font-bold text-ink">฿{room.price_per_night.toLocaleString()}</span>
+          <span className="font-serif text-2xl text-ink lining-nums tabular-nums">฿{room.price_per_night.toLocaleString()}</span>
           <span className="text-xs text-ink-3">{tc("perNight")}</span>
         </div>
       </div>
@@ -63,7 +66,7 @@ export function RoomRateTable({
                   <div className="mt-0.5 text-xs text-ink-3 tabular-nums">{formatSpecialPriceRule(s, locale)}</div>
                 </div>
                 <div className="flex shrink-0 items-baseline gap-1 tabular-nums">
-                  <span className="text-lg font-bold text-pine">+฿{s.surcharge.toLocaleString()}</span>
+                  <span className="font-serif text-lg text-pine lining-nums tabular-nums">+฿{s.surcharge.toLocaleString()}</span>
                   <span className="text-xs text-ink-3">{tc("perNight")}</span>
                 </div>
               </li>
@@ -82,13 +85,18 @@ export function RoomRateTable({
             {seasons.map((s) => (
               <li key={s.id} className="flex items-baseline justify-between gap-4">
                 <div className="min-w-0 pr-2">
-                  <div className="truncate text-sm font-medium text-ink">{s.name}</div>
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-sm font-medium text-ink">{s.name}</span>
+                    {s.id === nowId && (
+                      <span className="shrink-0 rounded-full bg-pine-mist px-2 py-0.5 text-xs font-semibold text-pine">{t("seasonNow")}</span>
+                    )}
+                  </div>
                   <div className="mt-0.5 text-xs text-ink-3 tabular-nums">
                     {fmtDateStr(s.start_date, "d MMM", locale)} – {fmtDateStr(s.end_date, "d MMM yyyy", locale)}
                   </div>
                 </div>
                 <div className="flex shrink-0 items-baseline gap-1 tabular-nums">
-                  <span className="text-lg font-bold text-pine">฿{s.price_per_night.toLocaleString()}</span>
+                  <span className="font-serif text-lg text-pine lining-nums tabular-nums">฿{s.price_per_night.toLocaleString()}</span>
                   <span className="text-xs text-ink-3">{tc("perNight")}</span>
                 </div>
               </li>

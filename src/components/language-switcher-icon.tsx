@@ -31,7 +31,7 @@ export function LanguageSwitcherIcon({ scrolled }: Props) {
   };
 
   const code = (lang: Locale) => (
-    <span className={lang === current ? "font-semibold" : scrolled ? "text-ink-2" : "text-white/80"}>{lang.toUpperCase()}</span>
+    <span className={lang === current ? "font-semibold" : scrolled ? "text-ink-2" : "text-white"}>{lang.toUpperCase()}</span>
   );
 
   // Focus: Pine on the solid header, white over the hero photo. The name keeps the visible letters, for voice control,

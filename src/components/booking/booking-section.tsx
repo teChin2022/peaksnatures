@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { format, differenceInDays, eachDayOfInterval, subDays, parseISO } from "date-fns";
 import { fmtDate } from "@/lib/format-date";
 import NextImage from "next/image";
+import Link from "next/link";
 import { motion, AnimatePresence, useInView, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -55,6 +56,7 @@ import { HostContactLinks } from "@/components/booking/host-contact-links";
 import { QuickBookingNotice } from "@/components/booking/quick-booking-notice";
 import { allowsNormal, allowsQuick, bookingCode, guestBookingModeOf } from "@/lib/quick-booking";
 import { buildBookingRequest, type BookingSlipFields } from "@/lib/booking-request";
+import { PILL_PRIMARY } from "@/components/booking/pill-classes";
 
 // Only a host who takes quick bookings needs it, so the other guests never load it.
 const Turnstile = dynamic(() => import("@marsidev/react-turnstile").then((m) => m.Turnstile), { ssr: false });
@@ -186,6 +188,8 @@ export function BookingSection({
   const [slipPreview, setSlipPreview] = useState<string | null>(null);
   // Why the slip was refused, shown in the upload card itself (a toast at the top was gone before a phone guest looked up).
   const [slipError, setSlipError] = useState<string | null>(null);
+  // The slip passed but no booking was saved: the guest has paid. `taken` when the house went first.
+  const [paidNotBooked, setPaidNotBooked] = useState<{ taken: boolean; transRef: string | null } | null>(null);
   // The hold ran out on the payment page: the overlay shows the expired page until the guest starts over.
   const [holdExpired, setHoldExpired] = useState(false);
   // A slip is with /api/verify-slip: the overlay shows the "checking your slip" card.
@@ -396,9 +400,10 @@ export function BookingSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Steps 2–3 run full screen, under the site header (z-45: every dialog the steps open sits at
-  // z-50 or above, so none can open behind it). While open, the page behind is locked and taken
-  // out of the tab order; the same card element moves, so no form state, hold or timer remounts.
+  // Steps 2–3 run full screen (z-45: every dialog the steps open sits at z-50 or above, so none
+  // can open behind it). While open, the page behind is locked and taken out of the tab order, and
+  // the site header is hidden: its links left mid-payment without the leave dialog. The same card
+  // element moves, so no form state, hold or timer remounts.
   const checkoutOpen = step !== "dates";
   useEffect(() => {
     const shell = checkoutShellRef.current;
@@ -418,16 +423,25 @@ export function BookingSection({
       }
       if (el.parentElement === main) break;
     }
+    // The footer sits beside <main>, outside the walk above.
+    const footer = main?.parentElement?.querySelector<HTMLElement>(":scope > footer");
+    if (footer && !footer.inert) {
+      footer.inert = true;
+      inerted.push(footer);
+    }
+    const siteHeader = document.querySelector<HTMLElement>("[data-site-header]");
+    if (siteHeader) siteHeader.hidden = true;
     shell.focus({ preventScroll: true });
     return () => {
       root.style.overflow = previousOverflow;
       for (const el of inerted) el.inert = false;
+      if (siteHeader) siteHeader.hidden = false;
     };
   }, [checkoutOpen]);
   // Each page of the overlay (details, review, payment, done, expired) starts at its top.
   useEffect(() => {
     if (checkoutOpen) checkoutShellRef.current?.scrollTo({ top: 0 });
-  }, [step, checkoutOpen, showConfirmModal, showConfirmedModal, holdExpired]);
+  }, [step, checkoutOpen, showConfirmModal, showConfirmedModal, holdExpired, paidNotBooked]);
 
   // Broadcast the current step so MobileBookingBar can hide itself past step 1
   useEffect(() => {
@@ -1007,7 +1021,8 @@ export function BookingSection({
   // Creates the booking(s) for the cart: one house goes to /api/bookings, several
   // to /api/bookings/group. `slip` is what the server is told about payment.
   // True when the booking was created.
-  const createBookingFromCart = async (slip: BookingSlipFields): Promise<boolean> => {
+  /** True once placed; "taken" when the house went first after a slip passed (the guest has paid). */
+  const createBookingFromCart = async (slip: BookingSlipFields): Promise<boolean | "taken"> => {
     if (!dateRange?.from || !dateRange?.to) return false;
     const checkIn = format(dateRange.from, "yyyy-MM-dd");
     const checkOut = format(dateRange.to, "yyyy-MM-dd");
@@ -1051,7 +1066,12 @@ export function BookingSection({
       body: JSON.stringify(request.body),
     });
     if (!res.ok) {
-      if (res.status === 409) { handleCreateConflict(); return false; }
+      if (res.status === 409) {
+        // After a slip passed the guest has paid: never send them back to new dates (and a new QR).
+        if (slip.slip_hash) return "taken";
+        handleCreateConflict();
+        return false;
+      }
       if (slip.quick && (await explainQuickRefusal(res))) return false;
       throw new Error("Failed to create booking");
     }
@@ -1151,8 +1171,9 @@ export function BookingSection({
       }
 
       if (verifyRes.status === 409 && verifyData.duplicate) {
+        // Kept on screen: EasySlip calls any slip it has checked before a duplicate, so this may
+        // be the guest's real payment for this booking, to send on to the host.
         setSlipError(t("errorDuplicateSlip"));
-        handleRemoveSlip();
         setIsSubmitting(false);
         return;
       }
@@ -1192,13 +1213,21 @@ export function BookingSection({
           verifyData.message || "no message",
         );
       }
-      await createBookingFromCart({
-        slip_hash: verifyData.slip_hash,
-        slip_trans_ref: verifyData.slip_trans_ref || null,
-        payment_slip_url: verifyData.payment_slip_url || null,
-        easyslip_response: verifyData.easyslip_response || null,
-        easyslip_verified: isSlipVerified,
-      });
+      // The slip has passed, so the guest has paid. No failure from here may ask for another
+      // slip (EasySlip now calls this one a duplicate) or new dates: it ends on the paid page.
+      let placed: boolean | "taken" = false;
+      try {
+        placed = await createBookingFromCart({
+          slip_hash: verifyData.slip_hash,
+          slip_trans_ref: verifyData.slip_trans_ref || null,
+          payment_slip_url: verifyData.payment_slip_url || null,
+          easyslip_response: verifyData.easyslip_response || null,
+          easyslip_verified: isSlipVerified,
+        });
+      } catch {
+        // A server or network failure: the booking may or may not exist, and the host can tell.
+      }
+      if (placed !== true) setPaidNotBooked({ taken: placed === "taken", transRef: verifyData.slip_trans_ref || null });
     } catch {
       toast.error(t("errorGeneric"));
     } finally {
@@ -1224,11 +1253,11 @@ export function BookingSection({
     setIsSubmitting(true);
     let created = false;
     try {
-      created = await createBookingFromCart({
+      created = (await createBookingFromCart({
         easyslip_verified: false,
         quick: true,
         ...(turnstileToken ? { turnstile_token: turnstileToken } : {}),
-      });
+      })) === true;
     } catch {
       toast.error(t("errorGeneric"));
     } finally {
@@ -1335,8 +1364,8 @@ export function BookingSection({
     : "";
 
   // Where the checkout overlay is, for its header: the back button and the four named steps.
-  const checkoutView = showConfirmedModal ? "done" : holdExpired ? "expired" : step === "payment" ? "pay" : showConfirmModal ? "review" : "details";
-  const checkoutStepIndex = { details: 0, review: 1, pay: 2, expired: 2, done: 3 }[checkoutView];
+  const checkoutView = showConfirmedModal ? "done" : paidNotBooked ? "paid" : holdExpired ? "expired" : step === "payment" ? "pay" : showConfirmModal ? "review" : "details";
+  const checkoutStepIndex = { details: 0, review: 1, pay: 2, paid: 2, expired: 2, done: 3 }[checkoutView];
   const checkoutBack =
     checkoutView === "details"
       ? () => {
@@ -1354,6 +1383,12 @@ export function BookingSection({
           ? () => { releaseHold(); setStep("details"); setShowConfirmModal(true); }
           : null;
   const nightsLabel = `${nights} ${nights > 1 ? tc("nights") : tc("night")}`;
+  // The houses in a few words, for the checkout header, the details form and the payment page: the house's name, or "2 หลัง".
+  const houseLabel = cartLines.length === 1 ? (rooms.find((r) => r.id === cartLines[0].roomId)?.name ?? "") : cartLines.length > 1 ? t("roomsCount", { count: cartLines.length }) : "";
+  // Dates first: a phone's one-line header cuts a long house name, never the dates.
+  const stayLine = [dateRange?.from && dateRange?.to ? `${fmtDate(dateRange.from, "d MMM", locale)} – ${fmtDate(dateRange.to, "d MMM", locale)} · ${nightsLabel}` : "", houseLabel].filter(Boolean).join(" · ");
+  // <nw> in a message keeps a Thai phrase whole, so no word is left alone on the last line.
+  const nw = (chunks: React.ReactNode) => <span className="whitespace-nowrap">{chunks}</span>;
 
   /** The stay (check-in → check-out) and every house in the cart, for the review and done pages. */
   const renderStaySummary = () => (
@@ -1404,6 +1439,7 @@ export function BookingSection({
   const resetBooking = () => {
     setStep("dates");
     setHoldExpired(false);
+    setPaidNotBooked(null);
     setPaymentOption("full");
     setSlipVerified(false);
     setQuickPlaced(false);
@@ -1431,10 +1467,10 @@ export function BookingSection({
   return (
     <>
       {/* Securing the houses (step 2 → 3: one hold request per house, several seconds for a big
-          cart) or checking the slip: a full card over the checkout, under the site header like it. */}
+          cart) or checking the slip: a full card over the whole checkout, its Back button included. */}
       {((isSubmitting && step === "details") || verifyingSlip) && (
         <div
-          className="fixed inset-x-0 top-[69px] bottom-0 z-[80] flex items-start justify-center bg-mist/95 px-4 pt-24"
+          className="fixed inset-x-0 top-0 bottom-0 z-[80] flex items-start justify-center bg-mist/95 px-4 pt-24"
           role="status"
           aria-live="polite"
           aria-busy="true"
@@ -1481,11 +1517,12 @@ export function BookingSection({
               ref={checkoutShellRef}
               data-checkout={checkoutOpen ? "open" : "closed"}
               role={checkoutOpen ? "dialog" : undefined}
+              aria-modal={checkoutOpen ? true : undefined}
               aria-label={checkoutOpen ? t("yourBooking") : undefined}
               tabIndex={checkoutOpen ? -1 : undefined}
               className={
                 checkoutOpen
-                  ? "fixed inset-x-0 top-[69px] bottom-0 z-[45] overflow-x-hidden overflow-y-auto overscroll-contain bg-mist outline-none animate-in fade-in slide-in-from-bottom-4 duration-300 motion-reduce:animate-none"
+                  ? "fixed inset-x-0 top-0 bottom-0 z-[45] overflow-x-hidden overflow-y-auto overscroll-contain bg-mist outline-none animate-in fade-in slide-in-from-bottom-4 duration-300 motion-reduce:animate-none"
                   : rooms.length > 0 ? "hidden" : "mt-6"
               }
             >
@@ -1503,8 +1540,9 @@ export function BookingSection({
                   <div className="min-w-0 flex-1 py-2">
                     <p className="leading-tight font-medium text-ink">{t("bookHouse")}</p>
                     <p className="truncate text-[13px] text-ink-2">
-                      {homestay.name}
-                      {dateRange?.from && dateRange?.to ? ` · ${fmtDate(dateRange.from, "d MMM", locale)} – ${fmtDate(dateRange.to, "d MMM", locale)} · ${nightsLabel}` : ""}
+                      {/* The homestay's name only from tablets up: on a phone the dates and the house need the line. */}
+                      <span className="hidden md:inline">{homestay.name}{stayLine ? " · " : ""}</span>
+                      {stayLine}
                     </p>
                   </div>
                   {/* How to book — opens the step-by-step guide (pulses once on first sight) */}
@@ -1520,7 +1558,7 @@ export function BookingSection({
                     <span className="sr-only sm:not-sr-only">{tt("reopen")}</span>
                     <HelpCircle className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden />
                   </motion.button>
-                  {step === "payment" && !showConfirmedModal && !holdExpired && (
+                  {checkoutView === "pay" && (
                     <HoldCountdown expiresAt={holdExpiresAt} onExpire={handleHoldExpired} />
                   )}
                 </div>
@@ -1611,7 +1649,7 @@ export function BookingSection({
 
                           <button
                             onClick={() => setShowOptions(false)}
-                            className="w-full bg-pine text-white px-10 py-4 rounded-full font-bold text-sm hover:bg-pine-hover transition-all flex items-center justify-center gap-2"
+                            className={`w-full ${PILL_PRIMARY}`}
                           >
                             {tc("done")}
                           </button>
@@ -1627,6 +1665,12 @@ export function BookingSection({
                     <section className={CO_CARD}>
                       <h2 className={CO_H2}>{t("guestInfo")}</h2>
                       <p className={CO_LEAD}>{t("detailsLead")}</p>
+                      <div data-testid="details-stay" className="mt-5 flex items-baseline justify-between gap-4 rounded-2xl bg-mist px-4 py-3">
+                        <span className="min-w-0 text-[15px] text-ink">{houseLabel}</span>
+                        <span className="shrink-0 text-[13px] text-ink-2">
+                          {t("stayTotal")} <span className="font-serif text-lg text-ink lining-nums tabular-nums">฿{totalPrice.toLocaleString()}</span>
+                        </span>
+                      </div>
                       <div className="mt-6 grid gap-x-4 gap-y-5 md:grid-cols-2">
                         <div className="space-y-1.5 md:col-span-2">
                           <label htmlFor="bk-name" className={CO_LABEL}>{t("fullName")} <span className="text-destructive">*</span></label>
@@ -1648,7 +1692,7 @@ export function BookingSection({
                         </div>
 
                         <div className="space-y-1.5 md:col-span-2">
-                          <label htmlFor="bk-province" className={CO_LABEL}>{t("province")}</label>
+                          <label htmlFor="bk-province" className={CO_LABEL}>{t("provinceField")}</label>
                           <Select value={guestProvince} onValueChange={setGuestProvince}>
                             <SelectTrigger id="bk-province" className={`${CO_INPUT} !w-full justify-between`}>
                               <SelectValue placeholder={t("provincePlaceholder")} />
@@ -1829,12 +1873,13 @@ export function BookingSection({
                         {isSubmitting && <Loader2 className="h-4 w-4 animate-spin" />}
                         {t("confirmProceed")} ฿{paymentAmount.toLocaleString()}
                       </button>
+                      <p className="mt-2 text-center text-[13px] text-ink-2">{t.rich("holdNote", { count: cartLines.length, nw })}</p>
                     </section>
                   </motion.div>
                 )}
 
                 {/* ═══ Payment: amount, how to pay, then the slip — one page ═══ */}
-                {step === "payment" && !showConfirmedModal && !holdExpired && (
+                {checkoutView === "pay" && (
                   <motion.div key="step-payment" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
                     {/* The page's heading for screen readers; the amount is its visual headline. */}
                     <h2 className="sr-only">{t("stepPayment")}</h2>
@@ -1850,10 +1895,11 @@ export function BookingSection({
                         {paymentOption === "deposit" && depositAvailable && (
                           <p className="mt-1 text-[13px] text-amber-800">{t("payDepositNote", { amount: (totalPrice - paymentAmount).toLocaleString() })}</p>
                         )}
+                        <p data-testid="payment-stay" className="mt-2 text-[13px] text-ink-2">{stayLine}</p>
                       </div>
 
                       <div className="mt-6 grid gap-5 md:grid-cols-[1fr_260px] md:items-start">
-                        {/* Step 1 (save the QR) only makes sense on a phone; hidden items don't take a number. */}
+                        {/* Step 1 (save the QR) only makes sense on a touch screen, phone or tablet; hidden items don't take a number. */}
                         <ol className="space-y-3 text-[15px] text-ink [counter-reset:how]">
                           {[
                             ...(payByBank ? [] : [{ text: t("payStep1"), phoneOnly: true }, { text: t("payStep2") }]),
@@ -1862,7 +1908,7 @@ export function BookingSection({
                           ].map(({ text, phoneOnly }) => (
                             <li
                               key={text}
-                              className={`items-start gap-3 [counter-increment:how] before:flex before:h-8 before:w-8 before:shrink-0 before:items-center before:justify-center before:rounded-full before:border before:border-ink before:font-serif before:text-sm before:content-[counter(how)] ${phoneOnly ? "flex md:hidden" : "flex"}`}
+                              className={`items-start gap-3 [counter-increment:how] before:flex before:h-8 before:w-8 before:shrink-0 before:items-center before:justify-center before:rounded-full before:border before:border-ink before:font-serif before:text-sm before:content-[counter(how)] ${phoneOnly ? "flex pointer-fine:hidden" : "flex"}`}
                             >
                               <span className="pt-1">{text}</span>
                             </li>
@@ -1886,7 +1932,7 @@ export function BookingSection({
                               <div ref={qrContainerRef} className="mx-auto mt-2 w-fit rounded-xl bg-white p-2">
                                 <QRCodeSVG value={generatePayload(host.promptpay_id, { amount: paymentAmount })} size={180} level="M" />
                               </div>
-                              <p className="mt-2 text-[13px] text-ink-2">{host.name}<br />{t("promptpayId")}: {host.promptpay_id}</p>
+                              <p className="mt-2 text-[13px] text-ink-2">{t("promptpayHost", { name: host.name })}<br />{t("promptpayId")}: {host.promptpay_id}</p>
                               <button type="button" onClick={handleSaveQr} className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full border border-line-strong bg-white px-4 text-sm font-medium text-ink hover:bg-mist">
                                 <Download className="h-4 w-4" />{t("saveQrImage")}
                               </button>
@@ -1899,7 +1945,7 @@ export function BookingSection({
                       {normalEnabled && (
                         <div className="mt-5 flex gap-3 rounded-2xl bg-pine-mist p-4 text-[15px] text-pine-deep">
                           <Info className="mt-0.5 h-5 w-5 shrink-0 text-pine" aria-hidden="true" />
-                          <p className="leading-relaxed" data-testid="bbl-slip-notice">{t("bblSlipNote")}</p>
+                          <p className="leading-relaxed" data-testid="bbl-slip-notice">{t.rich("bblSlipNote", { nw })}</p>
                         </div>
                       )}
 
@@ -1967,6 +2013,11 @@ export function BookingSection({
                         </div>
                         {slipError && (
                           <p role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[15px] leading-relaxed text-red-800">{slipError}</p>
+                        )}
+                        {slipError === t("errorDuplicateSlip") && (
+                          <div className="mt-3">
+                            <HostContactLinks variant="inline" lead={t("duplicateSlipContact")} facebookUrl={homestay.facebook_url} hostPhone={host.phone} />
+                          </div>
                         )}
                         <button onClick={handleSubmitBooking} disabled={isSubmitting || !slipFile} className={`${CO_PRIMARY} mt-5`}>
                           {isSubmitting && verifyingSlip ? (<><Loader2 className="h-4 w-4 animate-spin" />{t("verifying")}</>) : t("submitBooking")}
@@ -2038,6 +2089,12 @@ export function BookingSection({
                       <p className="mt-4 text-[13px] text-ink-2">
                         {t("checkEmailForDetails")} <span className="font-medium break-all text-ink">{guestEmail}</span>
                       </p>
+                      {/* The host checks this slip by hand: say who to ask if no email comes. */}
+                      {!slipVerified && !quickPlaced && (
+                        <div className="mt-4">
+                          <HostContactLinks variant="inline" lead={t("pendingContactHint")} facebookUrl={homestay.facebook_url} hostPhone={host.phone} />
+                        </div>
+                      )}
                     </section>
 
                     <section className={CO_CARD}>
@@ -2074,9 +2131,10 @@ export function BookingSection({
                     </section>
 
                     <div className="grid gap-2.5">
-                      <button type="button" onClick={() => { resetBooking(); window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" }); }} className={CO_PRIMARY}>
+                      {/* To the homestay's page, as it says; the stay just booked is not kept for this tab's next visit to /book. */}
+                      <Link href={`/${homestay.slug}`} onClick={() => forgetSavedStay(homestay.id)} className={CO_PRIMARY}>
                         {t("backToHomestay")}
-                      </button>
+                      </Link>
                       <button type="button" onClick={() => { resetBooking(); setTimeout(() => document.getElementById("rooms-section")?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" }), 50); }}
                         className="flex min-h-12 w-full items-center justify-center rounded-full border border-line-strong bg-white px-6 text-[15px] font-medium text-ink transition-colors hover:bg-mist">
                         {t("bookAnother")}
@@ -2101,6 +2159,27 @@ export function BookingSection({
                       <button type="button" onClick={handleStartOver} className={`${CO_PRIMARY} mt-5`}>
                         {t("chooseDifferentDates")}
                       </button>
+                    </section>
+                  </motion.div>
+                )}
+
+                {/* ═══ The slip passed but no booking was saved: the guest has paid ═══ */}
+                {checkoutView === "paid" && paidNotBooked && (
+                  <motion.div key="step-paid" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                    <section data-testid="paid-not-booked" role="alert" className={`${CO_CARD} text-center`}>
+                      <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-amber-100 text-amber-800" aria-hidden>
+                        <AlertTriangle size={32} />
+                      </div>
+                      <h2 className={CO_H2}>{t("paidNotBookedTitle")}</h2>
+                      <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-left text-[15px] leading-relaxed text-amber-900">
+                        {t.rich(paidNotBooked.taken ? "paidNotBookedTakenDesc" : "paidNotBookedDesc", { nw })}
+                      </p>
+                      {paidNotBooked.transRef && (
+                        <p className="mt-3 text-left text-[15px] break-all text-ink-2">{t("transferRef", { ref: paidNotBooked.transRef })}</p>
+                      )}
+                      <div className="mt-4 text-left">
+                        <HostContactLinks facebookUrl={homestay.facebook_url} hostPhone={host.phone} />
+                      </div>
                     </section>
                   </motion.div>
                 )}
@@ -2142,7 +2221,7 @@ export function BookingSection({
       {/* Bangkok Bank warning: its slips stay pending at EasySlip for minutes, so the booking
           waits for the host. Slip (EasySlip) hosts only; Escape or the backdrop also acknowledge. */}
       <Dialog
-        open={step === "payment" && normalEnabled && !bblAcknowledged && !showConfirmedModal && !holdExpired}
+        open={checkoutView === "pay" && normalEnabled && !bblAcknowledged}
         onOpenChange={(o) => { if (!o) setBblAcknowledged(true); }}
       >
         <DialogContent showCloseButton={false} className="z-70" overlayClassName="z-70" aria-describedby={undefined} data-testid="bbl-ack-dialog">
@@ -2150,7 +2229,7 @@ export function BookingSection({
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-pine-mist">
               <Info className="h-6 w-6 text-pine" aria-hidden="true" />
             </div>
-            <DialogTitle className="text-center text-[15px] font-normal leading-relaxed text-ink">{t("bblSlipNote")}</DialogTitle>
+            <DialogTitle className="text-center text-[15px] font-normal leading-relaxed text-ink">{t.rich("bblSlipNote", { nw })}</DialogTitle>
           </DialogHeader>
           <DialogFooter>
             <Button className="w-full bg-pine text-white hover:bg-pine-hover" onClick={() => setBblAcknowledged(true)}>{t("bblAckButton")}</Button>

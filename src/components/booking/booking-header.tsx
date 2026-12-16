@@ -98,6 +98,8 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
 
   return (
     <nav
+      // /book's checkout hides this while it is open (booking-section): its links would leave mid-payment.
+      data-site-header=""
       // Solid once scrolled (DESIGN.md: no glass, no shadow); the 1px border is there in both states so only its colour changes.
       className={`fixed top-0 left-0 right-0 z-50 border-b transition-colors duration-300 ${
         scrolled ? "border-line bg-white py-3" : "border-transparent bg-transparent py-6"

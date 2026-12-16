@@ -378,7 +378,7 @@ function Assistant({ slug, contact }: { slug: string; contact: GuestAiContact })
           ))}
         </div>
       )}
-      <p className="text-xs leading-relaxed text-ink-3">{t("note")}</p>
+      <p className="text-sm leading-relaxed text-ink-3">{t("note")}</p>
     </div>
   );
 
@@ -627,7 +627,7 @@ function TurnView({
             )}
             {/* Plain text only (security review F-03): never HTML or links from the model. */}
             <p className={stay ? "mt-1.5" : undefined}>{turn.res.reply}</p>
-            {stay && <p className="mt-1.5 text-xs text-ink-3">{t(suggested.length > 0 ? "sourceDates" : "source")}</p>}
+            {stay && <p className="mt-1.5 text-sm text-ink-3">{t(suggested.length > 0 ? "sourceDates" : "source")}</p>}
             {(stay || proposal || turn.res.action) && (
               <div className="mt-3 flex flex-wrap gap-2">
                 {proposal && intent && (
