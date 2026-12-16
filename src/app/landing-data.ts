@@ -1,6 +1,8 @@
 import { unstable_cache } from "next/cache";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { fetchPastDueHostIds } from "@/lib/billing";
+import { localizeStrings } from "@/lib/translation/localize-strings";
+import type { SupportedLocale } from "@/lib/translation/types";
 import type { Homestay } from "@/types/database";
 
 /*
@@ -63,3 +65,24 @@ export async function loadLandingRows() {
  * off the database. A failed read throws so it is never cached.
  */
 export const getLandingRows = unstable_cache(loadLandingRows, ["landing-rows"], { revalidate: 60 });
+
+type CardText = { id: string; name: string; tagline: string | null; location: string };
+
+/**
+ * The cards' host-typed text in the visitor's language. Translated per homestay after the
+ * data cache (which holds Thai only), through the Redis-cached Gemini call; any failure keeps the Thai.
+ * Own namespace: localizeStrings evicts other field sets under the same one.
+ */
+export async function localizeLandingHomestays<T extends CardText>(homestays: T[], locale: SupportedLocale): Promise<T[]> {
+  if (locale === "th") return homestays;
+  return Promise.all(
+    homestays.map(async (h) => {
+      const l = await localizeStrings(
+        `landing:homestay:${h.id}`,
+        { name: h.name, tagline: h.tagline, location: h.location },
+        locale,
+      );
+      return { ...h, name: l.name ?? h.name, tagline: l.tagline ?? h.tagline, location: l.location ?? h.location };
+    }),
+  );
+}
