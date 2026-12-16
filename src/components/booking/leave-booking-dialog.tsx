@@ -12,9 +12,10 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { PILL_PRIMARY, PILL_SECONDARY } from "@/components/booking/pill-classes";
 
-const PRIMARY = "h-12 w-full cursor-pointer rounded-full bg-pine text-[15px] font-bold text-white shadow-sm transition-colors hover:bg-pine-hover";
-const SECONDARY = "h-12 w-full cursor-pointer rounded-full border-line-strong bg-white text-[15px] font-medium text-ink transition-colors hover:bg-mist";
+const PRIMARY = `w-full ${PILL_PRIMARY}`;
+const SECONDARY = `w-full ${PILL_SECONDARY}`;
 
 interface LeaveBookingDialogProps {
   open: boolean;

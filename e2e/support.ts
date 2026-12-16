@@ -262,6 +262,25 @@ export async function reachReview(page: Page, slug: string, options: { houses?: 
 }
 
 /** Picks two consecutive free nights some days ahead, trying later pairs when a house is not free for them. */
+/**
+ * The month availability grid's section, unfolded. Phones fold it before dates
+ * (critique 2026-12-16, F14); its toggle works only once the page hydrates, so
+ * the click is retried until the grid opens. Tablets and desktops show it as is.
+ */
+export async function openMonthGrid(page: Page) {
+  const section = page.locator("section").filter({ has: page.getByRole("heading", { name: T.availability.title }) });
+  const show = section.getByRole("button", { name: T.availability.showCalendar });
+  if (await show.isVisible()) {
+    const hide = section.getByRole("button", { name: T.availability.hideCalendar });
+    await expect(async () => {
+      if (!(await hide.isVisible())) await show.click();
+      await expect(hide).toBeVisible({ timeout: 1000 });
+    }).toPass();
+  }
+  await expect(section.getByRole("button", { name: / — / }).first()).toBeVisible();
+  return section;
+}
+
 export async function chooseDates(page: Page) {
   for (let attempt = 0; attempt < 10; attempt += 1) {
     // The date panel's check-out field: its name is its label and the date, so it is found on a retry too.

@@ -150,6 +150,20 @@ describe("GuestAiAssistant", () => {
     expect(byText("seeHouses")).toBeDefined();
   });
 
+  it("sets its notes at 14px, never 12px Thai running text (critique 2026-12-16, F17)", async () => {
+    h.cart = makeCart(undefined, ["r1"]);
+    await render();
+    await act(async () => byText("title")!.click());
+    const para = (...keys: string[]) => [...document.querySelectorAll("p")].find((p) => keys.includes(p.textContent ?? ""))!;
+    expect(para("note").className).toMatch(/\btext-sm\b/);
+    fetchMock.mockResolvedValueOnce(
+      ok(reply({ intent: { check_in: "2026-11-28", check_out: "2026-11-29", guests: 4, room_ids: ["r1"] } })),
+    );
+    await ask("เสาร์อาทิตย์หน้า 4 คน");
+    await rerender();
+    expect(para("source", "sourceDates").className).toMatch(/\btext-sm\b/);
+  });
+
   it("drops the availability notes once the guest picks other dates", async () => {
     await render();
     await act(async () => byText("title")!.click());

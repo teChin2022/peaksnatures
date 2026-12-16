@@ -99,21 +99,21 @@ export function ReviewSubmission({ homestayId, homestayName, homestaySlug }: Rev
   if (submitted) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-50">
-          <CheckCircle className="h-8 w-8 text-brand" />
+        <div className="flex h-16 w-16 items-center justify-center rounded-full bg-pine-mist">
+          <CheckCircle className="h-8 w-8 text-pine" />
         </div>
-        <h2 className="mt-4 text-xl font-semibold text-earth-900">{t("thankYou")}</h2>
-        <p className="mt-2 max-w-sm text-sm text-earth-500">{t("reviewSubmittedDesc")}</p>
+        <h2 className="mt-4 text-xl font-semibold text-ink">{t("thankYou")}</h2>
+        <p className="mt-2 max-w-sm text-sm text-ink-3">{t("reviewSubmittedDesc")}</p>
         <div className="mt-6 flex gap-3">
           <Button
             variant="outline"
             onClick={handleWriteAnother}
-            className="cursor-pointer border-earth-200 text-earth-700 hover:border-brand hover:text-brand"
+            className="cursor-pointer border-line text-ink-2 hover:border-pine hover:text-pine"
           >
             {t("writeAnother")}
           </Button>
           <Link href={`/${homestaySlug}`}>
-            <Button className="h-11 cursor-pointer rounded-xl bg-brand px-5 text-white hover:bg-brand-hover">
+            <Button className="h-11 cursor-pointer rounded-xl bg-pine px-5 text-white hover:bg-pine-hover">
               {t("backToHomestayBtn", { name: homestayName })}
             </Button>
           </Link>
@@ -127,17 +127,17 @@ export function ReviewSubmission({ homestayId, homestayName, homestaySlug }: Rev
     return (
       <div className="space-y-4">
         {/* Selected booking summary */}
-        <div className="flex flex-col gap-3 rounded-2xl border border-brand/20 bg-brand-50 p-4 md:flex-row md:items-center md:justify-between md:p-5">
+        <div className="flex flex-col gap-3 rounded-2xl border border-pine/20 bg-pine-mist p-4 md:flex-row md:items-center md:justify-between md:p-5">
           <div>
-            <p className="text-sm font-semibold text-earth-900">{selectedBooking.guest_name}</p>
-            <p className="text-xs text-earth-600">
+            <p className="text-sm font-semibold text-ink">{selectedBooking.guest_name}</p>
+            <p className="text-xs text-ink-2">
               {selectedBooking.room_name} · {fmtDateStr(selectedBooking.check_in, "d MMM yyyy", locale)} — {fmtDateStr(selectedBooking.check_out, "d MMM yyyy", locale)}
             </p>
           </div>
           <Button
             variant="ghost"
             size="sm"
-            className="cursor-pointer self-start text-xs text-earth-600 hover:bg-white hover:text-brand md:self-auto"
+            className="cursor-pointer self-start text-xs text-ink-2 hover:bg-white hover:text-pine md:self-auto"
             onClick={() => setSelectedBooking(null)}
           >
             {t("changeBooking")}
@@ -163,11 +163,11 @@ export function ReviewSubmission({ homestayId, homestayName, homestaySlug }: Rev
             Phone AND email, as /api/reviews/lookup requires (src/lib/guest-lookup.ts). */}
         <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <div>
-            <Label htmlFor="reviews-phone" className="block text-sm font-semibold text-earth-700">
+            <Label htmlFor="reviews-phone" className="block text-sm font-semibold text-ink-2">
               {t("phoneLabel")}
             </Label>
             <div className="relative mt-2">
-              <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-earth-500" aria-hidden="true" />
+              <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
               <Input
                 id="reviews-phone"
                 type="tel"
@@ -179,16 +179,16 @@ export function ReviewSubmission({ homestayId, homestayName, homestaySlug }: Rev
                 onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
                 onKeyDown={(e) => e.key === "Enter" && handleLookup()}
                 aria-describedby="reviews-lookup-hint"
-                className="!pl-10 p-3.5 !h-12 rounded-xl !border !border-earth-500 !bg-white hover:!border-earth-700 transition-all text-base md:text-sm font-medium text-earth-900 !shadow-none focus-visible:!ring-2 focus-visible:!ring-brand focus-visible:!ring-offset-2"
+                className="!pl-10 p-3.5 !h-12 rounded-xl !border !border-line-strong !bg-white placeholder:text-ink-3 hover:!border-ink-2 transition-all text-base md:text-sm font-medium text-ink !shadow-none focus-visible:!ring-2 focus-visible:!ring-pine focus-visible:!ring-offset-2"
               />
             </div>
           </div>
           <div>
-            <Label htmlFor="reviews-email" className="block text-sm font-semibold text-earth-700">
+            <Label htmlFor="reviews-email" className="block text-sm font-semibold text-ink-2">
               {t("emailLabel")}
             </Label>
             <div className="relative mt-2">
-              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-earth-500" aria-hidden="true" />
+              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
               <Input
                 id="reviews-email"
                 type="email"
@@ -200,7 +200,7 @@ export function ReviewSubmission({ homestayId, homestayName, homestaySlug }: Rev
                 onChange={(e) => setEmail(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && handleLookup()}
                 aria-describedby="reviews-lookup-hint"
-                className="!pl-10 p-3.5 !h-12 rounded-xl !border !border-earth-500 !bg-white hover:!border-earth-700 transition-all text-base md:text-sm font-medium text-earth-900 !shadow-none focus-visible:!ring-2 focus-visible:!ring-brand focus-visible:!ring-offset-2"
+                className="!pl-10 p-3.5 !h-12 rounded-xl !border !border-line-strong !bg-white placeholder:text-ink-3 hover:!border-ink-2 transition-all text-base md:text-sm font-medium text-ink !shadow-none focus-visible:!ring-2 focus-visible:!ring-pine focus-visible:!ring-offset-2"
               />
             </div>
           </div>
@@ -208,14 +208,14 @@ export function ReviewSubmission({ homestayId, homestayName, homestaySlug }: Rev
             type="button"
             onClick={handleLookup}
             disabled={!canLookup || loading || (!turnstileVerified && !turnstileToken && !turnstileError)}
-            className="inline-flex h-12 w-full shrink-0 items-center justify-center rounded-full bg-brand px-6 text-sm font-semibold text-white transition-colors hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:w-auto sm:min-w-28"
+            className="inline-flex h-12 w-full shrink-0 items-center justify-center rounded-full bg-pine px-6 text-sm font-semibold text-white transition-colors hover:bg-pine-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine sm:w-auto sm:min-w-28"
           >
             {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-label={t("lookupLoading")} /> : t("lookupButton")}
           </button>
         </div>
         <p
           id="reviews-lookup-hint"
-          className="mt-2 text-xs leading-relaxed text-earth-600"
+          className="mt-2 text-xs leading-relaxed text-ink-2"
         >
           {t("noBookingsHint")}
         </p>
@@ -237,14 +237,14 @@ export function ReviewSubmission({ homestayId, homestayName, homestaySlug }: Rev
 
       {/* Results */}
       {bookings !== null && bookings.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-earth-200 bg-white/60 p-6 text-center">
-          <p className="text-sm text-earth-600">{t("noEligibleBookings")}</p>
+        <div className="rounded-2xl border border-dashed border-line bg-white/60 p-6 text-center">
+          <p className="text-sm text-ink-2">{t("noEligibleBookings")}</p>
         </div>
       )}
 
       {bookings !== null && bookings.length > 0 && (
         <div className="space-y-3">
-          <h2 className="text-sm font-semibold text-earth-700">
+          <h2 className="text-sm font-semibold text-ink-2">
             {t("selectBooking")}
           </h2>
           {bookings.map((booking) => (
@@ -252,19 +252,19 @@ export function ReviewSubmission({ homestayId, homestayName, homestaySlug }: Rev
               key={booking.id}
               type="button"
               onClick={() => setSelectedBooking(booking)}
-              className="w-full cursor-pointer rounded-2xl border border-earth-200 bg-white p-5 text-left transition-colors hover:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="w-full cursor-pointer rounded-2xl border border-line bg-white p-5 text-left transition-colors hover:border-pine focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
             >
-              <p className="text-sm font-semibold text-earth-900">{booking.guest_name}</p>
-              <p className="mt-0.5 text-xs text-earth-600">
+              <p className="text-sm font-semibold text-ink">{booking.guest_name}</p>
+              <p className="mt-0.5 text-xs text-ink-2">
                 {t("stayedAt", { room: booking.room_name })}
               </p>
-              <div className="mt-2 flex items-center gap-4 text-xs text-earth-600">
+              <div className="mt-2 flex items-center gap-4 text-xs text-ink-2">
                 <span className="inline-flex items-center gap-1">
-                  <CalendarDays className="h-3 w-3 text-earth-400" aria-hidden="true" />
+                  <CalendarDays className="h-3 w-3 text-ink-3" aria-hidden="true" />
                   {fmtDateStr(booking.check_in, "d MMM", locale)} — {fmtDateStr(booking.check_out, "d MMM", locale)}
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <Users className="h-3 w-3 text-earth-400" aria-hidden="true" />
+                  <Users className="h-3 w-3 text-ink-3" aria-hidden="true" />
                   {booking.num_guests}
                 </span>
               </div>

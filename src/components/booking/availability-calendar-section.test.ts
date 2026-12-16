@@ -139,6 +139,47 @@ describe("AvailabilityCalendarSection: the house detail's photos", () => {
   });
 });
 
+describe("AvailabilityCalendarSection: polish (critique 2026-12-16)", () => {
+  const partialDays = () => days().filter((b) => b.getAttribute("aria-label")!.endsWith(" — legendPartial"));
+
+  it("marks a partly booked day with a dot as well as its tint, so status never rests on colour alone (F29)", () => {
+    const quantity = house.quantity;
+    (house as { quantity: number }).quantity = 2;
+    // One of its two units booked for every night from long ago to long ahead.
+    h.booked = [{ room_id: "r1", check_in: "2000-01-01", check_out: "2100-01-01" }];
+    try {
+      render();
+      expect(partialDays().length).toBeGreaterThan(0);
+      for (const day of partialDays()) expect(day.querySelector("[data-partial-dot]")).not.toBeNull();
+      // The legend's swatch carries the same dot.
+      const swatch = [...container.querySelectorAll("span")].find((s) => s.textContent === "legendPartial")!.firstElementChild!;
+      expect(swatch.className).toContain("after:bg-amber-700");
+    } finally {
+      (house as { quantity: number }).quantity = quantity;
+    }
+  });
+
+  it("puts no dot on a free day", () => {
+    render();
+    expect(partialDays()).toHaveLength(0);
+    expect(container.querySelector("[data-partial-dot]")).toBeNull();
+  });
+
+  it("draws the grid card flat, with no shadow at rest (F23), under an untracked heading (F13)", () => {
+    render();
+    expect(container.querySelector<HTMLElement>("section div[id]")!.className).not.toMatch(/shadow/);
+    expect(container.querySelector("h2")!.className).not.toMatch(/tracking-/);
+  });
+
+  it("describes the day's dialog in Ink 2, not the earth muted grey (F18)", () => {
+    openDay();
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    const description = document.getElementById(dialog.getAttribute("aria-describedby")!)!;
+    expect(description.className).toMatch(/\btext-ink-2\b/);
+    expect(description.className).not.toMatch(/muted-foreground/);
+  });
+});
+
 describe("AvailabilityCalendarSection: the day's house list", () => {
   it("books a free house straight from its row, without opening the details", () => {
     openDay();
@@ -261,13 +302,42 @@ describe("AvailabilityCalendarSection: folding the month grid once the stay is c
   const ahead = (n: number) => new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + n);
   const stayDays = () => days().filter((b) => b.getAttribute("aria-label")?.includes(", legendStay — "));
 
-  it("shows the grid and no toggle while the stay is not complete", () => {
+  it("before a full stay, shows the grid from tablets up and folds it on phones only, behind a phone-only toggle", () => {
     h.dateRange = { from: ahead(3), to: undefined };
     render();
-    expect(button("showCalendar")).toBeUndefined();
+    // Rendered for tablets and desktops; CSS (max-md) folds it on a phone, so the server HTML is folded there too.
     expect(gridBox().hidden).toBe(false);
     expect(days().length).toBeGreaterThan(0);
-    expect(container.textContent).toContain("subtitle");
+    expect(gridBox().className).toContain("max-md:hidden");
+    expect([...container.querySelectorAll("p")].find((p) => p.textContent === "subtitle")!.className).toContain("max-md:hidden");
+    const toggle = button("showCalendar");
+    expect(toggle.className).toContain("md:hidden");
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toggle.getAttribute("aria-controls")).toBe(gridBox().id);
+
+    act(() => toggle.click());
+    expect(button("hideCalendar").getAttribute("aria-expanded")).toBe("true");
+    expect(gridBox().className).not.toContain("max-md:hidden");
+
+    act(() => button("hideCalendar").click());
+    expect(gridBox().className).toContain("max-md:hidden");
+  });
+
+  it("folds at every width once the stay is complete, even after a phone opened it before dates", () => {
+    h.dateRange = { from: ahead(3), to: undefined };
+    render();
+    act(() => button("showCalendar").click());
+    h.dateRange = { from: ahead(3), to: ahead(5) };
+    render();
+    expect(gridBox().hidden).toBe(true);
+    expect(button("showCalendar").className).not.toContain("md:hidden");
+  });
+
+  it("has its heading in place from the first paint, with no entrance waiting for a scroll", () => {
+    render();
+    const heading = container.querySelector("h2")!;
+    expect(heading.textContent).toBe("title");
+    expect(heading.getAttribute("style")).toBeNull();
   });
 
   it("folds the grid behind ดูปฏิทินว่างทั้งเดือน once check-in and check-out are chosen", () => {

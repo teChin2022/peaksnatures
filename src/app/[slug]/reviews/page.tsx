@@ -74,7 +74,7 @@ export default async function ReviewsPage({ params }: PageProps) {
   const tp = await getTranslations("reviewsPage");
 
   return (
-    <div className="flex min-h-screen flex-col bg-earth-50 pb-[env(safe-area-inset-bottom)]">
+    <div className="flex min-h-screen flex-col bg-mist pb-[env(safe-area-inset-bottom)]">
       <Breadcrumbs
         items={[
           { label: SITE_NAME, href: "/" },
@@ -85,12 +85,12 @@ export default async function ReviewsPage({ params }: PageProps) {
       />
 
       {/* Header and title match check-in-out and change-booking. */}
-      <header className="sticky top-0 z-30 border-b border-earth-200 bg-earth-50">
+      <header className="sticky top-0 z-30 border-b border-line bg-mist">
         <div className="mx-auto flex h-14 max-w-2xl items-center px-4">
           <Link
             href={`/${homestay.slug}`}
             aria-label={tp("backToHomestay")}
-            className="-ml-3 inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full px-3 text-sm text-earth-700 transition-colors hover:bg-earth-100 hover:text-earth-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            className="-ml-3 inline-flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full px-3 text-sm text-ink-2 transition-colors hover:bg-mist-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span className="hidden sm:inline">{tp("backToHomestay")}</span>
@@ -101,10 +101,10 @@ export default async function ReviewsPage({ params }: PageProps) {
       <main className="flex-1 px-4 py-10 md:py-14">
         <div className="mx-auto max-w-2xl space-y-8">
           <header className="text-center">
-            <h1 className="font-serif text-3xl font-normal leading-tight text-earth-900 md:text-4xl">
+            <h1 className="font-serif text-3xl font-normal leading-tight text-ink md:text-4xl">
               {tp("title")}
             </h1>
-            <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-earth-600">
+            <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-ink-2">
               {tp("subtitle", { name: homestay.name })}
             </p>
           </header>

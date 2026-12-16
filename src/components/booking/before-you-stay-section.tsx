@@ -10,19 +10,20 @@ interface BeforeYouStayProps {
 
 /**
  * What a guest checks last before booking, at the end of /book: the stay times
- * and the cancellation window, each only when the host set it (no promise the
- * host didn't make). How paying works is not repeated here: the booking card
+ * when the host set them, and how cancelling works. With no window (0 days) it
+ * says what the homestay page says, contact the host, and promises nothing
+ * (owner, 2026-12-16). How paying works is not repeated here: the booking card
  * above already says it, worded for the host's booking mode.
  */
 export async function BeforeYouStaySection({ checkInTime, checkOutTime, cancellationDays }: BeforeYouStayProps) {
   const t = await getTranslations("booking");
+  const tr = await getTranslations("rooms");
 
   const times = [checkInTime && t("checkInTime", { time: checkInTime }), checkOutTime && t("checkOutTime", { time: checkOutTime })].filter(Boolean);
   const items = [
     ...(times.length > 0 ? [{ icon: Clock, title: t("stayTimes"), body: times.join(" · ") }] : []),
-    ...(cancellationDays > 0 ? [{ icon: CalendarX, title: t("cancellationPolicy"), body: t("cancellationPolicyNote", { days: cancellationDays }) }] : []),
+    { icon: CalendarX, title: t("cancellationPolicy"), body: cancellationDays > 0 ? t("cancellationPolicyNote", { days: cancellationDays }) : tr.rich("cancellationNone", { nw: (chunks) => <span className="whitespace-nowrap">{chunks}</span> }) },
   ];
-  if (items.length === 0) return null;
 
   return (
     <section aria-labelledby="before-you-stay" className="py-14 md:py-20">

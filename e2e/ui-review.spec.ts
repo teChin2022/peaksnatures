@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { CHANGE_PREVIEW_SAME_PRICE, T, addHouses, chooseDates, chooseNewStay, expectNoUnexpectedWrites, fillGuestLookup, findBooking, reachPayment, requireSlug, startSession, stubChangeBooking, stubbedBooking, type Session } from "./support";
+import { CHANGE_PREVIEW_SAME_PRICE, T, addHouses, chooseDates, chooseNewStay, expectNoUnexpectedWrites, fillGuestLookup, findBooking, openMonthGrid, reachPayment, reachReview, requireSlug, startSession, stubChangeBooking, stubbedBooking, type Session } from "./support";
 
 /**
  * Evidence for a UI review (peaksnature-ui Mode A), not a regression test.
@@ -187,8 +187,7 @@ test("booking page, availability day", async ({ page, context }, testInfo) => {
   for (const width of widthsFor(testInfo)) {
     if (width) await page.setViewportSize({ width, height: 800 });
     await page.goto(`/${slug}/book`);
-    const section = page.locator("section").filter({ has: page.getByRole("heading", { name: T.availability.title }) });
-    await expect(section.getByRole("button", { name: / — / }).first()).toBeVisible();
+    const section = await openMonthGrid(page);
     // A partly booked day shows both row kinds; fall back to any day with a house free.
     const partial = section.getByRole("button", { name: new RegExp(` — ${T.availability.legendPartial}$`) });
     const free = section.getByRole("button", { name: new RegExp(` — (${T.availability.legendAvailable}|${T.availability.legendPartial})$`) });
@@ -208,7 +207,7 @@ test("booking page, availability house detail", async ({ page, context }, testIn
   for (const width of widthsFor(testInfo)) {
     if (width) await page.setViewportSize({ width, height: 800 });
     await page.goto(`/${slug}/book`);
-    const section = page.locator("section").filter({ has: page.getByRole("heading", { name: T.availability.title }) });
+    const section = await openMonthGrid(page);
     const free = section.getByRole("button", { name: new RegExp(` — (${T.availability.legendAvailable}|${T.availability.legendPartial})$`) });
     await free.first().click();
     const dialog = page.getByRole("dialog");
@@ -318,6 +317,42 @@ test("booking page, guest details", async ({ page, context }, testInfo) => {
   }
 });
 
+test("booking page, review step", async ({ page, context }, testInfo) => {
+  const slug = requireSlug();
+  session = await startSession(page, context, { mode: "normal" });
+  for (const width of widthsFor(testInfo)) {
+    if (width) await page.setViewportSize({ width, height: 800 });
+    await reachReview(page, slug);
+    // The viewport at the button: "confirm and pay" and the hold note under it.
+    await page.getByRole("button", { name: new RegExp(`^${T.booking.confirmProceed}`) }).scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
+    await page.screenshot({ path: join(OUT, `review-view-${page.viewportSize()?.width}.png`) });
+    await capture(page, testInfo, "review", slug);
+  }
+});
+
+test("booking page, a house full for the stay", async ({ page, context }, testInfo) => {
+  const slug = requireSlug();
+  session = await startSession(page, context);
+  await page.goto(`/${slug}/book`);
+  const roomId = await page.locator("#rooms-section [data-room-id]").first().getAttribute("data-room-id");
+  // The live availability read (a GET) says the first house is taken every night.
+  await page.route("**/api/bookings/availability*", (route) =>
+    route.fulfill({ json: { bookedRanges: Array.from({ length: 20 }, () => ({ room_id: roomId, check_in: "2020-01-01", check_out: "2100-01-01" })) } }),
+  );
+  for (const width of widthsFor(testInfo)) {
+    if (width) await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/${slug}/book`);
+    await chooseDates(page);
+    await page.getByTestId("full-houses").scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
+    await page.screenshot({ path: join(OUT, `book-full-view-${page.viewportSize()?.width}.png`) });
+    await capture(page, testInfo, "book-full", slug);
+  }
+});
+
 test("booking page, payment step", async ({ page, context }, testInfo) => {
   const slug = requireSlug();
   // Holds and the draft are stubbed by startSession; nothing reaches the database.
@@ -336,6 +371,26 @@ test("booking page, payment step, quick-booking host", async ({ page, context },
     if (width) await page.setViewportSize({ width, height: 800 });
     await reachPayment(page, slug);
     await capture(page, testInfo, "payment-quick", slug);
+  }
+});
+
+test("booking page, paid but not booked", async ({ page, context }, testInfo) => {
+  const slug = requireSlug();
+  // The slip passes, then saving the booking fails: the guest's "payment received" end page.
+  session = await startSession(page, context, { mode: "normal" });
+  session.respond("POST /api/bookings", { status: 500, body: { error: "ui-review" } });
+  // A real 1x1 PNG: the form compresses the slip through a canvas before sending it.
+  const slip = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+  for (const width of widthsFor(testInfo)) {
+    if (width) await page.setViewportSize({ width, height: 800 });
+    await reachPayment(page, slug);
+    await page.locator('input[type="file"]').setInputFiles({ name: "slip.png", mimeType: "image/png", buffer: slip });
+    await page.getByRole("button", { name: T.booking.submitBooking }).click();
+    await expect(page.getByTestId("paid-not-booked")).toBeVisible();
+    await page.waitForTimeout(400); // the page's entrance
+    await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
+    await page.screenshot({ path: join(OUT, `payment-paid-view-${page.viewportSize()?.width}.png`) });
+    await capture(page, testInfo, "payment-paid", slug);
   }
 });
 

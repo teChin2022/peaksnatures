@@ -12,6 +12,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { PILL_PRIMARY } from "@/components/booking/pill-classes";
 
 interface BookingTutorialDialogProps {
   open: boolean;
@@ -73,7 +74,7 @@ export function BookingTutorialDialog({ open, onOpenChange, quickOnly = false }:
         <DialogFooter>
           <Button
             onClick={() => onOpenChange(false)}
-            className="w-full rounded-full bg-pine px-6 py-3.5 h-auto text-sm font-bold text-white hover:bg-pine-hover"
+            className={`w-full ${PILL_PRIMARY}`}
           >
             {t("cta")}
           </Button>

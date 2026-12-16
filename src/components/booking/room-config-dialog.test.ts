@@ -119,6 +119,17 @@ describe("RoomConfigDialog without a cart", () => {
     expect(button("chooseAnotherHouse")?.disabled).toBe(false);
   });
 
+  it("draws both as the guest pages' one pill: 15px medium, no shadow, colour transition only (critique 2026-12-16, F20)", () => {
+    for (const name of ["bookNow", "chooseAnotherHouse"]) {
+      const cls = button(name)!.className;
+      expect(cls).toMatch(/text-\[15px\]/);
+      expect(cls).toMatch(/\bfont-medium\b/);
+      expect(cls).not.toMatch(/font-bold|text-sm|shadow-(xs|sm)|transition-all/);
+    }
+    expect(button("bookNow")!.className).toMatch(/\bbg-pine\b/);
+    expect(button("chooseAnotherHouse")!.className).not.toMatch(/\bbg-pine\b/);
+  });
+
   // The checkout's handler reads the chosen houses: sent in the same task, it would find none.
   it("Book Now chooses the house, closes, and starts checkout once the house is chosen", async () => {
     const seen: number[] = [];
@@ -167,5 +178,37 @@ describe("RoomConfigDialog without a cart", () => {
     expect(button("bookNow")).toBeUndefined();
     expect(button("chooseAnotherHouse")).toBeUndefined();
     expect(document.body.textContent).not.toContain("allHousesTotal");
+  });
+});
+
+// A screen reader heard "increase" and nothing after it: the number changed in a plain span,
+// and the section titles were <label>s tied to no control.
+describe("RoomConfigDialog for a screen reader", () => {
+  const group = (title: string) =>
+    [...document.body.querySelectorAll('[role="group"]')].find((g) => document.getElementById(g.getAttribute("aria-labelledby") ?? "")?.textContent?.trim() === title);
+
+  it("names the guest tiers and the quantity as groups, by their titles", () => {
+    expect(group("numGuests")?.querySelectorAll("button[aria-pressed]")).toHaveLength(2);
+    expect(group("quantity")).toBeTruthy();
+  });
+
+  it("announces the new quantity when the stepper changes it", () => {
+    const value = group("quantity")!.querySelector('[aria-live="polite"]')!;
+    expect(value.textContent).toBe("1");
+    act(() => group("quantity")!.querySelector<HTMLButtonElement>('button[aria-label="increase"]')!.click());
+    expect(value.textContent).toBe("2");
+  });
+
+  it("does the same for the guest count, where the host has no normal-price tier", () => {
+    const saved = catalog.guestPricing;
+    catalog.guestPricing = [];
+    act(() => root.unmount());
+    root = createRoot(container);
+    render();
+    const value = group("numGuests")!.querySelector('[aria-live="polite"]')!;
+    const before = value.textContent;
+    act(() => group("numGuests")!.querySelector<HTMLButtonElement>('button[aria-label="decrease"]')!.click());
+    expect(value.textContent).not.toBe(before);
+    catalog.guestPricing = saved;
   });
 });

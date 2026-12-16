@@ -14,6 +14,7 @@ import {
 import { BookingCalendarDialog } from "@/components/booking/booking-calendar-dialog";
 import { isValidEmail, isValidPhone, sanitizePhoneInput } from "@/lib/utils";
 import type { BookingDraftResponse, ResumeDraftDetail } from "@/lib/booking-draft";
+import { PILL_PRIMARY } from "@/components/booking/pill-classes";
 
 interface ResumeBookingDialogProps {
   open: boolean;
@@ -148,7 +149,7 @@ export function ResumeBookingDialog({ open, onOpenChange, homestayId }: ResumeBo
             <button
               type="button"
               onClick={startNew}
-              className="w-full rounded-full bg-pine px-4 py-3 text-sm font-bold text-white hover:bg-pine-hover transition-colors"
+              className={`w-full ${PILL_PRIMARY}`}
             >
               {t("startNew")}
             </button>
@@ -236,7 +237,7 @@ export function ResumeBookingDialog({ open, onOpenChange, homestayId }: ResumeBo
             <button
               type="submit"
               disabled={loading || !turnstilePassed}
-              className="w-full rounded-full bg-pine px-6 py-3.5 text-sm font-bold text-white transition-all hover:bg-pine-hover disabled:cursor-not-allowed disabled:opacity-50 flex items-center justify-center gap-2"
+              className={`w-full ${PILL_PRIMARY}`}
             >
               {loading ? (
                 <>

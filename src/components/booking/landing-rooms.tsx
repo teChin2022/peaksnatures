@@ -114,7 +114,7 @@ export function LandingRooms({
             <li className="flex gap-3">
               <CalendarX className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
               <span>
-                {cancellationDays > 0 ? tb("cancellationPolicyNote", { days: cancellationDays }) : t("cancellationNone")}
+                {cancellationDays > 0 ? tb("cancellationPolicyNote", { days: cancellationDays }) : t.rich("cancellationNone", { nw: (chunks) => <span className="whitespace-nowrap">{chunks}</span> })}
                 {hasPolicies && (
                   <>
                     {" "}
