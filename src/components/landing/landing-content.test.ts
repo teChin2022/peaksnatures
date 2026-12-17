@@ -84,7 +84,7 @@ describe("LandingContent server render", () => {
   it("tells guests they need no account and what they can do after booking", () => {
     const html = serverHtml();
     expect(guestSection(html)).toContain("ไม่ต้องสมัครสมาชิก");
-    expect(guestSection(html)).toContain("จองหลายหลังในครั้งเดียวได้");
+    expect(guestSection(html)).toContain("เลือกวันและบ้านพัก (จองหลายหลังได้)");
     expect(guestSection(html)).toContain("ขอเปลี่ยนวันหรือบ้านพักได้ก่อนเช็คอิน");
     expect(html).not.toContain("QR");
   });
@@ -168,6 +168,34 @@ describe("LandingContent server render", () => {
     expect(html).toContain("ทีมงานตรวจสอบและอนุมัติก่อนเปิดหน้าจอง ใช้ฟรี 1 เดือนหลังอนุมัติ");
     expect(html).toContain("ลดความเสี่ยงจากสลิปปลอม");
     expect(html).not.toContain("คัดกรองก่อนตอบรับ");
+  });
+
+  // Critique 2026-12-17 F5 (owner-approved wording): the booking process is four numbered steps, then the cancellation note.
+  it("lists the booking process as four steps with the cancellation note after them", () => {
+    const html = serverHtml();
+    const steps = html.match(/<ol class="list-decimal[^>]*>([\s\S]*?)<\/ol>/);
+    expect(steps).toBeTruthy();
+    expect([...steps![1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => text(m[1]))).toEqual([
+      "เลือกวันและบ้านพัก (จองหลายหลังได้)",
+      "ระบบกันบ้านพักไว้ระหว่างชำระเงิน",
+      "โอนเงินแล้วส่งสลิป",
+      "รับอีเมลเมื่อยืนยันการจอง",
+    ]);
+    const after = html.slice(html.indexOf("</ol>"));
+    expect(text(after.slice(0, after.indexOf("</p>")))).toContain("เงื่อนไขการยกเลิกของแต่ละที่พักแสดงให้เห็นก่อนชำระเงิน");
+    // A list inside <p> is invalid HTML and React reports it as a hydration error.
+    expect(html).not.toMatch(/<p(?:\s[^>]*)?>(?:(?!<\/p>)[\s\S])*<ol/);
+  });
+
+  // Critique 2026-12-17 F2/F3 (owner-approved): the host section is the host's own booking page, not a listing,
+  // and "free" says for how long.
+  it("calls the host offer an own booking page and says the free period in the headline", () => {
+    const hosts = hostSection(serverHtml());
+    expect(hosts).toContain("เปิดหน้าจองโฮมสเตย์ของคุณเอง");
+    expect(hosts).toContain("เริ่มใช้ฟรี 1 เดือน");
+    expect(hosts).not.toMatch(/ลงประกาศ|สมัครฟรี/);
+    expect(serverHtml("en")).toContain("Open your homestay&#x27;s own booking page");
+    expect(text(serverHtml("en"))).toContain("Start free for 1 month");
   });
 
   // Chrome's Thai dictionary split these at 375–1280px (ราย|ได้, บริการ|เสริม, Walk-|in); <nw> keeps them whole.

@@ -21,7 +21,7 @@ export function FeatureList({ items }: { items: Feature[] }) {
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-pine-mist">{item.icon}</div>
           <div>
             <h3 className="mb-1 text-base font-semibold text-ink">{item.title}</h3>
-            <p className="text-sm leading-relaxed text-ink-2 text-balance">{item.description}</p>
+            <div className="text-sm leading-relaxed text-ink-2 text-balance">{item.description}</div>
           </div>
         </li>
       ))}

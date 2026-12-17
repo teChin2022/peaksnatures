@@ -7,11 +7,13 @@ import { useTranslations } from "next-intl";
 import { AnimatePresence, motion } from "motion/react";
 import { FullScreenMenu } from "@/components/full-screen-menu";
 import { LanguageSwitcherIcon } from "@/components/language-switcher-icon";
+import { MyBookingDialog } from "./my-booking-dialog";
 
 export function LandingNavbar() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [myBookingOpen, setMyBookingOpen] = useState(false);
   const t = useTranslations("common");
   const th = useTranslations("home");
 
@@ -128,15 +130,21 @@ export function LandingNavbar() {
         open={mobileMenuOpen}
         onOpenChange={setMobileMenuOpen}
         title="Peaksnature"
+        // The dialog takes focus; the menu must not pull it back to its button as it closes.
+        onCloseAutoFocus={(e) => {
+          if (myBookingOpen) e.preventDefault();
+        }}
         items={[
           { label: th("featured"), href: "#unique-homestays" },
           { label: th("whyTitle"), href: "#why-peaksnature" },
+          { label: th("myBooking.title"), onSelect: () => setMyBookingOpen(true) },
         ]}
         secondaryItems={[
           { label: t("hostRegister"), href: "/register" },
           { label: t("hostLogin"), href: "/login" },
         ]}
       />
+      <MyBookingDialog open={myBookingOpen} onOpenChange={setMyBookingOpen} />
     </nav>
   );
 }

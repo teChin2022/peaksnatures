@@ -79,9 +79,10 @@ export function ForHosts() {
             <div className="flex flex-col gap-10">
               <DeviceShowcase />
               <div className="text-center border border-line rounded-2xl p-10 md:p-14 bg-white">
-                <h3 className="text-3xl md:text-4xl font-serif text-ink mb-4">
+                <h3 className="text-3xl md:text-4xl font-serif text-ink mb-4 text-balance">
                   {t("cardTitle1")}
-                  {t("cardTitle2")}
+                  {/* nowrap: the number stays with its unit. */}
+                  <span className="whitespace-nowrap">{t("cardTitle2")}</span>
                 </h3>
                 <p className="text-ink-2 leading-relaxed mb-8 text-balance">{t("cardDesc")}</p>
                 <Link href="/register" className={ctaClass}>

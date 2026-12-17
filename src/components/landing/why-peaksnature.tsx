@@ -11,7 +11,19 @@ export function WhyPeaksnature() {
     { icon: <Wallet className="text-pine" size={22} aria-hidden="true" />, title: t("payTitle"), description: t.rich("payDesc", { nw }) },
     { icon: <CalendarCheck className="text-pine" size={22} aria-hidden="true" />, title: t("priceTitle"), description: t.rich("priceDesc", { nw }) },
     { icon: <Star className="text-pine" size={22} aria-hidden="true" />, title: t("reviewsTitle"), description: t.rich("reviewsDesc", { nw }) },
-    { icon: <ListChecks className="text-pine" size={22} aria-hidden="true" />, title: t("stepsTitle"), description: t.rich("stepsDesc", { nw }) },
+    { icon: <ListChecks className="text-pine" size={22} aria-hidden="true" />, title: t("stepsTitle"),
+      // A sequence reads faster as steps than as one five-clause paragraph (critique 2026-12-17 F5); the words are the approved ones.
+      description: (
+        <>
+          <ol className="list-decimal space-y-1 pl-5 marker:text-ink-3">
+            {(["stepsStep1", "stepsStep2", "stepsStep3", "stepsStep4"] as const).map((key) => (
+              <li key={key}>{t.rich(key, { nw })}</li>
+            ))}
+          </ol>
+          <p className="mt-2">{t.rich("stepsNote", { nw })}</p>
+        </>
+      ),
+    },
     { icon: <CalendarClock className="text-pine" size={22} aria-hidden="true" />, title: t("afterTitle"), description: t.rich("afterDesc", { nw }) },
   ];
 
