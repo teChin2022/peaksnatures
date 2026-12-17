@@ -64,6 +64,16 @@ describe("AdminShell: work badges", () => {
     expect(link("/admin/billing").getAttribute("aria-label")).toBeNull();
   });
 
+  it("lists the menu in daily-work order, by group", async () => {
+    await render();
+    const hrefs = [...container.querySelector("nav")!.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    expect(hrefs).toEqual([
+      "/admin", "/admin/hosts", "/admin/bookings", "/admin/bookings/date-changes", "/admin/homestays", "/admin/guest-ai", "/admin/reviews",
+      "/admin/billing", "/admin/billing/rejected", "/admin/revenue", "/admin/promo-codes",
+      "/admin/logs", "/admin/settings",
+    ]);
+  });
+
   it("puts the total on the phone menu button, so a closed drawer still shows waiting work", async () => {
     await render();
     const menu = container.querySelector<HTMLButtonElement>('button[aria-label^="Open menu"]')!;
