@@ -150,7 +150,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ [
           {tc("skipToContent")}
         </a>
         <LandingNavbar />
-        <main id="main">
+        {/* Resets the counter that numbers each SectionMark (01 homestays, 02 why, 03 hosts). */}
+        <main id="main" className="[counter-reset:landing-section]">
           <LandingContent homestays={homestayData} stats={stats} initialQuery={initialQuery} />
         </main>
         <LandingFooter />

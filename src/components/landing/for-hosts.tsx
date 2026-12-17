@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { BellRing, CalendarCheck, ChartLine, Globe, ShieldCheck, Tags } from "lucide-react";
+import { SectionMark } from "@/components/booking/section-mark";
 import { FeatureList, nw } from "./feature-list";
 import { DeviceShowcase } from "./device-showcase";
 
@@ -48,7 +49,10 @@ export function ForHosts() {
             {/* Left — heading + benefits */}
             <div>
               {/* The guest part ends here: this label is what tells a guest they can stop and a host where theirs starts. */}
-              <p className="mb-3 text-sm font-semibold text-ink-3">{t("audience")}</p>
+              <div className="mb-3 flex items-center gap-4">
+                <SectionMark />
+                <p className="text-sm font-semibold text-ink-3">{t("audience")}</p>
+              </div>
               <h2 className="text-3xl md:text-4xl lg:text-5xl font-serif text-ink mb-4 leading-tight">
                 {t("title1")}
                 {/* nowrap: at 375 "ของคุณ" otherwise breaks and leaves "คุณ" alone on a line. */}

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ChevronDown, SearchX, Tent } from "lucide-react";
+import { SectionMark } from "@/components/booking/section-mark";
 import { HomestayCard } from "./homestay-card";
 
 const PAGE_SIZE = 50;
@@ -82,6 +83,10 @@ export function UniqueHomestays({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="mb-8 md:mb-12">
           <div className="max-w-xl">
+            {/* The /[slug] chapter mark, still: the reveal motion there is that page's own (critique 2026-12-17 F16). */}
+            <div className="mb-3">
+              <SectionMark />
+            </div>
             <h2
               ref={headingRef}
               tabIndex={-1}

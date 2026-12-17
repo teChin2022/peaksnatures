@@ -56,7 +56,9 @@ describe("LandingContent server render", () => {
   // Every string in these sections is Thai, so the classes alone are enough to check.
   it("keeps Thai upright and untracked, and text at Ink 3 or darker", () => {
     const html = serverHtml();
-    expect(html).not.toMatch(/\bitalic\b|\buppercase\b|tracking-\[|tracking-(tight|widest)/);
+    // The one tracked thing is the chapter mark's Latin numeral ("01 ——"), aria-hidden: tracking breaks Thai, not digits.
+    const withoutMarks = html.replaceAll("tracking-[0.2em] text-ink-2 lining-nums [counter-increment:landing-section]", "");
+    expect(withoutMarks).not.toMatch(/\bitalic\b|\buppercase\b|tracking-\[|tracking-(tight|widest)/);
     expect(html).not.toMatch(/(?<![\w-])text-line/);
   });
 
@@ -114,7 +116,7 @@ describe("LandingContent server render", () => {
     const html = serverHtml();
     const host = html.slice(html.indexOf(hostBand));
     const at = (needle: string) => host.indexOf(needle);
-    expect(host.startsWith(`${hostBand}</p><h2`)).toBe(true);
+    expect(host.startsWith(`${hostBand}</p></div><h2`)).toBe(true); // label shares the chapter mark's row, then the heading
     expect(html).not.toContain("py-3 bg-mist text-center"); // the old 48px strip
     const labels = ["รับจอง", "งานประจำวัน", "ราคาและตัวเลข"].map((label) => at(`>${label}</p>`));
     expect(labels.every((i) => i > 0)).toBe(true);
@@ -128,6 +130,22 @@ describe("LandingContent server render", () => {
     expect(early).toBeLessThan(links[0]);
     expect(links[1]).toBeGreaterThan(labels[2]);
     expect(serverHtml("en")).toContain(">Get booked</p>");
+  });
+
+  // Critique 2026-12-17 F16 (owner picked all 19; static mark only, the reveal motion stays /[slug]'s): the same
+  // "0N ——" chapter mark as the homestay pages, one per section, each before its heading.
+  it("numbers the three sections with the /[slug] chapter mark, ahead of their headings", () => {
+    const html = serverHtml();
+    const marks = [...html.matchAll(/\[counter-increment:landing-section\]/g)].map((m) => m.index!);
+    expect(marks).toHaveLength(3);
+    const at = (id: string) => html.indexOf(id);
+    expect(marks[0]).toBeGreaterThan(at('id="unique-homestays"'));
+    expect(marks[0]).toBeLessThan(at('id="why-peaksnature"'));
+    expect(marks[1]).toBeGreaterThan(at('id="why-peaksnature"'));
+    expect(marks[1]).toBeLessThan(at(hostBand));
+    expect(marks[2]).toBeLessThan(at(hostBand)); // the audience label sits on the mark's row
+    expect(html.slice(marks[2], at(hostBand))).not.toContain("<h2");
+    expect(html).not.toContain("data-reveal-pending"); // no RevealScope here: the rule is drawn in the server HTML
   });
 
   // Critique 2026-12-17 F19: the scrolled navbar is 69px (py-3 + 44px buttons + border, measured in Chrome at 375);

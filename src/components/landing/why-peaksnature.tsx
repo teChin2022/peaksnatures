@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { CalendarCheck, CalendarClock, ListChecks, Star, Wallet } from "lucide-react";
+import { SectionMark } from "@/components/booking/section-mark";
 import { FeatureList, nw } from "./feature-list";
 
 /** Why book here: only mechanisms true for every host (owner-approved copy, 2026-11-13; steps and after-booking rows 2026-12-13). */
@@ -32,6 +33,9 @@ export function WhyPeaksnature() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid lg:grid-cols-5 gap-12 lg:gap-20 items-start">
           <div className="lg:col-span-2 lg:sticky lg:top-32">
+            <div className="mb-3">
+              <SectionMark />
+            </div>
             <h2 className="text-3xl md:text-4xl lg:text-5xl font-serif text-ink mb-6 leading-tight">
               {t("title1")}
               {/* nowrap: at lg the column breaks "เจ้าของ|ที่พัก" mid-phrase otherwise. */}
