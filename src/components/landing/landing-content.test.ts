@@ -13,6 +13,7 @@ const homestay = {
   min_price: 1200,
   price_from: false,
   max_guests: 4,
+  house_count: 1,
   tagline: null,
   review_count: 0,
   average_rating: 0,
@@ -55,7 +56,9 @@ describe("LandingContent server render", () => {
   // Every string in these sections is Thai, so the classes alone are enough to check.
   it("keeps Thai upright and untracked, and text at Ink 3 or darker", () => {
     const html = serverHtml();
-    expect(html).not.toMatch(/\bitalic\b|\buppercase\b|tracking-\[|tracking-(tight|widest)/);
+    // The one tracked thing is the chapter mark's Latin numeral ("01 ——"), aria-hidden: tracking breaks Thai, not digits.
+    const withoutMarks = html.replaceAll("tracking-[0.2em] text-ink-2 lining-nums [counter-increment:landing-section]", "");
+    expect(withoutMarks).not.toMatch(/\bitalic\b|\buppercase\b|tracking-\[|tracking-(tight|widest)/);
     expect(html).not.toMatch(/(?<![\w-])text-line/);
   });
 
@@ -83,7 +86,7 @@ describe("LandingContent server render", () => {
   it("tells guests they need no account and what they can do after booking", () => {
     const html = serverHtml();
     expect(guestSection(html)).toContain("ไม่ต้องสมัครสมาชิก");
-    expect(guestSection(html)).toContain("จองหลายหลังในครั้งเดียวได้");
+    expect(guestSection(html)).toContain("เลือกวันและบ้านพัก (จองหลายหลังได้)");
     expect(guestSection(html)).toContain("ขอเปลี่ยนวันหรือบ้านพักได้ก่อนเช็คอิน");
     expect(html).not.toContain("QR");
   });
@@ -105,6 +108,58 @@ describe("LandingContent server render", () => {
     }
     expect(hosts).not.toMatch(/฿|\d\s*%/);
     expect(html).not.toMatch(/Agoda|Booking\.com/i);
+  });
+
+  // Critique 2026-12-17 (owner: host chapter first): the guest/host switch is a label above the host heading,
+  // the six rows sit in three labelled pairs, and phones get a sign-up link before the list, not only the card at the end.
+  it("opens the host chapter with its label, three groups and an early sign-up link", () => {
+    const html = serverHtml();
+    const host = html.slice(html.indexOf(hostBand));
+    const at = (needle: string) => host.indexOf(needle);
+    expect(host.startsWith(`${hostBand}</p></div><h2`)).toBe(true); // label shares the chapter mark's row, then the heading
+    expect(html).not.toContain("py-3 bg-mist text-center"); // the old 48px strip
+    const labels = ["รับจอง", "งานประจำวัน", "ราคาและตัวเลข"].map((label) => at(`>${label}</p>`));
+    expect(labels.every((i) => i > 0)).toBe(true);
+    expect([...labels].sort((a, b) => a - b)).toEqual(labels);
+    // The lg:hidden link comes before the first group; the card's link comes after the last row.
+    const links = [...host.matchAll(/href="\/register"/g)].map((m) => m.index!);
+    expect(links).toHaveLength(2);
+    expect(links[0]).toBeLessThan(labels[0]);
+    const early = at('<div class="mb-10 lg:hidden">');
+    expect(early).toBeGreaterThan(0);
+    expect(early).toBeLessThan(links[0]);
+    expect(links[1]).toBeGreaterThan(labels[2]);
+    expect(serverHtml("en")).toContain(">Get booked</p>");
+  });
+
+  // Critique 2026-12-17 F16 (owner picked all 19; static mark only, the reveal motion stays /[slug]'s): the same
+  // "0N ——" chapter mark as the homestay pages, one per section, each before its heading.
+  it("numbers the three sections with the /[slug] chapter mark, ahead of their headings", () => {
+    const html = serverHtml();
+    const marks = [...html.matchAll(/\[counter-increment:landing-section\]/g)].map((m) => m.index!);
+    expect(marks).toHaveLength(3);
+    const at = (id: string) => html.indexOf(id);
+    expect(marks[0]).toBeGreaterThan(at('id="unique-homestays"'));
+    expect(marks[0]).toBeLessThan(at('id="why-peaksnature"'));
+    expect(marks[1]).toBeGreaterThan(at('id="why-peaksnature"'));
+    expect(marks[1]).toBeLessThan(at(hostBand));
+    expect(marks[2]).toBeLessThan(at(hostBand)); // the audience label sits on the mark's row
+    expect(html.slice(marks[2], at(hostBand))).not.toContain("<h2");
+    expect(html).not.toContain("data-reveal-pending"); // no RevealScope here: the rule is drawn in the server HTML
+  });
+
+  // Critique 2026-12-17 F19: the scrolled navbar is 69px (py-3 + 44px buttons + border, measured in Chrome at 375);
+  // an 80px offset left 11px of hero photo showing under it after a search. Change both together if the navbar changes.
+  it("scrolls the search and menu anchors to exactly under the scrolled navbar", () => {
+    const html = serverHtml();
+    for (const id of ["unique-homestays", "why-peaksnature"]) {
+      expect(html).toMatch(new RegExp(`id="${id}" class="scroll-mt-\\[69px\\]`));
+    }
+  });
+
+  // Pine #1F3A33 inside Ink #17201D headings is about 1.4:1 apart: it read as a mistake, not an accent (owner, 2026-12-17).
+  it("sets section headings in one colour", () => {
+    expect(serverHtml()).not.toMatch(/<h[23][^>]*>(?:(?!<\/h[23]>)[\s\S])*text-pine/);
   });
 
   // Owner-approved copy (2026-12-13): the first view says what Peaksnature is.
@@ -131,6 +186,34 @@ describe("LandingContent server render", () => {
     expect(html).toContain("ทีมงานตรวจสอบและอนุมัติก่อนเปิดหน้าจอง ใช้ฟรี 1 เดือนหลังอนุมัติ");
     expect(html).toContain("ลดความเสี่ยงจากสลิปปลอม");
     expect(html).not.toContain("คัดกรองก่อนตอบรับ");
+  });
+
+  // Critique 2026-12-17 F5 (owner-approved wording): the booking process is four numbered steps, then the cancellation note.
+  it("lists the booking process as four steps with the cancellation note after them", () => {
+    const html = serverHtml();
+    const steps = html.match(/<ol class="list-decimal[^>]*>([\s\S]*?)<\/ol>/);
+    expect(steps).toBeTruthy();
+    expect([...steps![1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => text(m[1]))).toEqual([
+      "เลือกวันและบ้านพัก (จองหลายหลังได้)",
+      "ระบบกันบ้านพักไว้ระหว่างชำระเงิน",
+      "โอนเงินแล้วส่งสลิป",
+      "รับอีเมลเมื่อยืนยันการจอง",
+    ]);
+    const after = html.slice(html.indexOf("</ol>"));
+    expect(text(after.slice(0, after.indexOf("</p>")))).toContain("เงื่อนไขการยกเลิกของแต่ละที่พักแสดงให้เห็นก่อนชำระเงิน");
+    // A list inside <p> is invalid HTML and React reports it as a hydration error.
+    expect(html).not.toMatch(/<p(?:\s[^>]*)?>(?:(?!<\/p>)[\s\S])*<ol/);
+  });
+
+  // Critique 2026-12-17 F2/F3 (owner-approved): the host section is the host's own booking page, not a listing,
+  // and "free" says for how long.
+  it("calls the host offer an own booking page and says the free period in the headline", () => {
+    const hosts = hostSection(serverHtml());
+    expect(hosts).toContain("เปิดหน้าจองโฮมสเตย์ของคุณเอง");
+    expect(hosts).toContain("เริ่มใช้ฟรี 1 เดือน");
+    expect(hosts).not.toMatch(/ลงประกาศ|สมัครฟรี/);
+    expect(serverHtml("en")).toContain("Open your homestay&#x27;s own booking page");
+    expect(text(serverHtml("en"))).toContain("Start free for 1 month");
   });
 
   // Chrome's Thai dictionary split these at 375–1280px (ราย|ได้, บริการ|เสริม, Walk-|in); <nw> keeps them whole.

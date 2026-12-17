@@ -11,11 +11,14 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { ContactForm } from "@/components/contact-form";
+import { MyBookingDialog } from "./my-booking-dialog";
 
 export function LandingFooter() {
   const t = useTranslations("home.footer");
   const tc = useTranslations("common");
+  const tm = useTranslations("home.myBooking");
   const [contactOpen, setContactOpen] = useState(false);
+  const [myBookingOpen, setMyBookingOpen] = useState(false);
   return (
     <>
     {/* The base outline (ring at /50) is near invisible on this dark ground: a light one for every link and button. */}
@@ -54,6 +57,12 @@ export function LandingFooter() {
                   {tc("hostLogin")}
                 </Link>
               </li>
+              {/* Referrer payouts are for hosts, so they sit with the host links, not under Help. */}
+              <li>
+                <Link href="/recommender" className="hover:text-white transition-colors">
+                  {t("referrerStats")}
+                </Link>
+              </li>
             </ul>
           </div>
 
@@ -66,6 +75,14 @@ export function LandingFooter() {
             <ul className="space-y-4 text-sm text-fog text-balance">
               <li>
                 <button
+                  onClick={() => setMyBookingOpen(true)}
+                  className="hover:text-white cursor-pointer transition-colors"
+                >
+                  {tm("title")}
+                </button>
+              </li>
+              <li>
+                <button
                   onClick={() => setContactOpen(true)}
                   className="hover:text-white cursor-pointer transition-colors"
                 >
@@ -76,11 +93,6 @@ export function LandingFooter() {
                 {/* Was a second "FAQ" button that opened the contact form; the real answers live on /trust-safety. */}
                 <Link href="/trust-safety" className="hover:text-white transition-colors">
                   {t("trustSafety")}
-                </Link>
-              </li>
-              <li>
-                <Link href="/recommender" className="hover:text-white transition-colors">
-                  {t("referrerStats")}
                 </Link>
               </li>
             </ul>
@@ -101,6 +113,7 @@ export function LandingFooter() {
       </div>
     </footer>
 
+      <MyBookingDialog open={myBookingOpen} onOpenChange={setMyBookingOpen} />
       <Dialog open={contactOpen} onOpenChange={setContactOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>

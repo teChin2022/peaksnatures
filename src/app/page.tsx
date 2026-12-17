@@ -6,7 +6,7 @@ import { landingStats } from "@/lib/landing-stats";
 import { compareHomestays } from "@/lib/homestay-order";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { homestayPrice } from "@/lib/room-rates";
-import { homestayCapacity } from "@/lib/homestay-capacity";
+import { homestayCapacity, homestayHouseCount } from "@/lib/homestay-capacity";
 import type { Room, RoomSeasonalPrice } from "@/types/database";
 import { getLandingRows, localizeLandingHomestays } from "./landing-data";
 import { LandingNavbar } from "@/components/landing/navbar";
@@ -45,7 +45,10 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
+  const { q } = await searchParams;
+  // Only the first value, trimmed and capped: this string is echoed on the page and matched against the list.
+  const initialQuery = (Array.isArray(q) ? q[0] : q)?.trim().slice(0, 100) ?? "";
   const tc = await getTranslations("common");
   const { homestays, roomRows, hostRows, reviewRows, confirmedBookings, ...cached } = await getLandingRows();
   const pastDueHostIds = new Set(cached.pastDueHostIds);
@@ -125,6 +128,7 @@ export default async function Home() {
       price_from: priceMap.get(h.id)?.from ?? false,
       // The active houses' guests times how many of each (the rooms read is active houses only).
       max_guests: homestayCapacity(rooms.filter((r) => r.homestay_id === h.id)),
+      house_count: homestayHouseCount(rooms.filter((r) => r.homestay_id === h.id)),
       tagline: h.tagline,
       review_count: count,
       average_rating: count > 0 ? Math.round((sum / count) * 10) / 10 : 0,
@@ -146,8 +150,9 @@ export default async function Home() {
           {tc("skipToContent")}
         </a>
         <LandingNavbar />
-        <main id="main">
-          <LandingContent homestays={homestayData} stats={stats} />
+        {/* Resets the counter that numbers each SectionMark (01 homestays, 02 why, 03 hosts). */}
+        <main id="main" className="[counter-reset:landing-section]">
+          <LandingContent homestays={homestayData} stats={stats} initialQuery={initialQuery} />
         </main>
         <LandingFooter />
       </div>

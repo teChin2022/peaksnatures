@@ -11,3 +11,10 @@ export function homestayCapacity(
     0,
   );
 }
+
+/** How many houses a homestay lets guests book: each active house once per unit (quantity). The cards say "3 หลัง". */
+export function homestayHouseCount(
+  rooms: { quantity?: number | null; is_active?: boolean | null }[],
+): number {
+  return rooms.reduce((sum, r) => (r.is_active === false ? sum : sum + Math.max(1, r.quantity ?? 1)), 0);
+}

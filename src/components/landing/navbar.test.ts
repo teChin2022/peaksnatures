@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LandingNavbar } from "@/components/landing/navbar";
 import { LandingFooter } from "@/components/landing/footer";
+import { MyBookingDialog } from "@/components/landing/my-booking-dialog";
 import { MotionGlobalConfig } from "motion/react";
 import { withIntl } from "../../../test/helpers/intl";
 
@@ -79,5 +80,44 @@ describe("LandingFooter", () => {
     // The wordmark is not a heading; the two link columns are the footer's sections.
     expect(html).toContain('<p class="text-3xl font-serif mb-2 text-white">Peaksnature</p>');
     expect(html.match(/<h2 /g)).toHaveLength(2);
+  });
+
+  // Critique 2026-12-17 F12 (owner-approved wording): "เชื่อมต่อ" is a literal "Connect"; the referrer payouts link
+  // is for hosts, so it sits with the host links.
+  it("heads the help column 'ช่วยเหลือ' and keeps referrer stats with the host links", () => {
+    const html = renderToStaticMarkup(withIntl(createElement(LandingFooter)));
+    expect(html).toContain("ช่วยเหลือ");
+    expect(html).not.toContain("เชื่อมต่อ");
+    const at = (needle: string) => html.indexOf(needle);
+    expect(at('href="/login"')).toBeLessThan(at('href="/recommender"'));
+    expect(at('href="/recommender"')).toBeLessThan(at("ช่วยเหลือ"));
+    expect(renderToStaticMarkup(withIntl(createElement(LandingFooter), "en"))).toContain(">Help<");
+  });
+
+  it("opens the my-booking note from the footer", async () => {
+    act(() => root.render(withIntl(createElement(LandingFooter))));
+    const open = [...container.querySelectorAll("button")].find((b) => b.textContent === "การจองของฉัน")!;
+    expect(open).toBeTruthy();
+    await act(async () => open.click());
+    expect(document.body.textContent).toContain("ดูหรือเปลี่ยนการจองได้จากลิงก์ในอีเมลยืนยันการจอง");
+  });
+});
+
+describe("MyBookingDialog", () => {
+  // Critique 2026-12-17 F1: a guest who booked has no lookup on /, only the email link; the dialog says so.
+  it("explains where to find a booking, in both languages", () => {
+    act(() => root.render(withIntl(createElement(MyBookingDialog, { open: true, onOpenChange: () => {} }), "en")));
+    expect(document.body.textContent).toContain("My booking");
+    expect(document.body.textContent).toContain("To view or change a booking, use the link in your confirmation email");
+  });
+});
+
+describe("LandingNavbar phone menu", () => {
+  it("offers 'การจองของฉัน' and opens the note from it", async () => {
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="เมนู"]')!.click());
+    const item = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "การจองของฉัน");
+    expect(item).toBeTruthy();
+    await act(async () => item!.click());
+    expect(document.body.textContent).toContain("ดูหรือเปลี่ยนการจองได้จากลิงก์ในอีเมลยืนยันการจอง");
   });
 });
