@@ -75,6 +75,55 @@ describe("GET /api/admin/logs", () => {
     expect((body as { data: { entity_label: string }[] }).data.map((l) => l.entity_label)).toEqual(["Platform", "Billing"]);
   });
 
+  describe("ids in the metadata", () => {
+    const u = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    const dataOf = (body: unknown) => (body as { data: { data: Record<string, unknown> }[] }).data[0].data;
+
+    it("shows names in place of the ids, under a key without _id", async () => {
+      const sc = signIn(mocks, {
+        tables: {
+          history_logs: {
+            data: [{
+              ...A,
+              data: {
+                host_id: u(1), room_id: u(2), old_room_id: u(3), room_ids: [u(2), u(3)], target_room_ids: [u(3)],
+                booking_id: u(4), promo_code_id: u(5), user_id: u(6), staff_user_id: u(7), amount: 500,
+              },
+            }],
+          },
+          bookings: { data: [{ id: u(4), guest_name: "Somchai", homestay_id: "hs-1" }] },
+          rooms: { data: [{ id: u(2), name: "Ban Mai", homestay_id: "hs-1" }, { id: u(3), name: "Ban Kao", homestay_id: "hs-1" }] },
+          hosts: [{ data: [{ id: u(1), name: "Wang" }] }, { data: [{ user_id: u(6), name: "Wang" }] }],
+          platform_admins: { data: [] },
+          promo_codes: { data: [{ id: u(5), code: "RAINY10" }] },
+          host_staff: { data: [{ user_id: u(7), name: "Noi" }] },
+        },
+      });
+      const { status, body } = await readJson(await get());
+
+      expect(status).toBe(200);
+      expect(dataOf(body)).toEqual({
+        host: "Wang", room: "Ban Mai", old_room: "Ban Kao", rooms: ["Ban Mai", "Ban Kao"], target_rooms: ["Ban Kao"],
+        booking: "Somchai", promo_code: "RAINY10", user: "Wang", staff: "Noi", amount: 500,
+      });
+      expect(sc.builderFor("rooms", 0).in).toHaveBeenCalledWith("id", [u(2), u(3)]);
+      expect(sc.builderFor("hosts", 1).in).toHaveBeenCalledWith("user_id", [u(6)]);
+    });
+
+    it("keeps an id whose row is gone, and never looks up a value that is not a UUID", async () => {
+      const sc = signIn(mocks, {
+        tables: {
+          history_logs: { data: [{ ...A, data: { host_id: "unknown", room_ids: [u(2), u(3)] } }] },
+          rooms: { data: [{ id: u(2), name: "Ban Mai", homestay_id: "hs-1" }] },
+        },
+      });
+      const { body } = await readJson(await get());
+
+      expect(dataOf(body)).toEqual({ host_id: "unknown", room_ids: [u(2), u(3)] });
+      expect(sc.calls.map((c) => c.table)).not.toContain("hosts");
+    });
+  });
+
   describe("host_id", () => {
     it("refuses an id that is not a UUID, before reading anything", async () => {
       const sc = withHostLogs([], []);

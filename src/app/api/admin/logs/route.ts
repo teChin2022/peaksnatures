@@ -10,6 +10,22 @@ import { fieldLabel } from "@/lib/history-event-types";
 
 const LOG_COLUMNS = "id, homestay_id, entity_type, entity_id, event_type, actor_type, actor_id, data, ip_address, created_at";
 const hostIdSchema = z.string().uuid().nullable();
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+type NameKind = "host" | "room" | "booking" | "promo" | "user" | "staff";
+/** Metadata ids that have a name: the key shown in their place, and what they name. */
+const NAMED_IDS: Record<string, [string, NameKind]> = {
+  host_id: ["host", "host"],
+  room_id: ["room", "room"],
+  old_room_id: ["old_room", "room"],
+  new_room_id: ["new_room", "room"],
+  room_ids: ["rooms", "room"],
+  target_room_ids: ["target_rooms", "room"],
+  booking_id: ["booking", "booking"],
+  promo_code_id: ["promo_code", "promo"],
+  user_id: ["user", "user"],
+  staff_user_id: ["staff", "staff"],
+};
 
 type LogRow = {
   id: string;
@@ -108,20 +124,31 @@ export async function GET(req: NextRequest) {
     // ============================================================
     // Batch-resolve entity_id → label per entity_type
     // ============================================================
-    const idsBy = (type: string) =>
-      [...new Set(items.filter((l) => l.entity_type === type).map((l) => l.entity_id))];
+    // Metadata ids, UUIDs only: one bad value in an .in() list fails the whole lookup.
+    const dataIds = (kind: NameKind) =>
+      items.flatMap((l) =>
+        Object.entries(l.data ?? {})
+          .filter(([k]) => NAMED_IDS[k]?.[1] === kind)
+          .flatMap(([, v]) => (Array.isArray(v) ? v : [v]))
+          .filter((v): v is string => typeof v === "string" && UUID.test(v)),
+      );
+    const idsBy = (type: string, kind?: NameKind) =>
+      [...new Set([...items.filter((l) => l.entity_type === type).map((l) => l.entity_id), ...(kind ? dataIds(kind) : [])])];
 
-    const bookingIds = idsBy("booking");
+    const bookingIds = idsBy("booking", "booking");
     const homestayIds = idsBy("homestay");
-    const roomIds = idsBy("room");
-    const hostEntityIds = idsBy("host");
+    const roomIds = idsBy("room", "room");
+    const hostEntityIds = idsBy("host", "host");
+    const promoIds = [...new Set(dataIds("promo"))];
+    const staffUserIds = [...new Set(dataIds("staff"))];
+    const userIds = dataIds("user");
 
-    // Actor IDs split by actor_type
+    // Actor IDs split by actor_type; a metadata user_id may be either.
     const hostActorIds = [
-      ...new Set(items.filter((l) => l.actor_type === "host" && l.actor_id).map((l) => l.actor_id as string)),
+      ...new Set([...items.filter((l) => l.actor_type === "host" && l.actor_id).map((l) => l.actor_id as string), ...userIds]),
     ];
     const adminActorIds = [
-      ...new Set(items.filter((l) => l.actor_type === "admin" && l.actor_id).map((l) => l.actor_id as string)),
+      ...new Set([...items.filter((l) => l.actor_type === "admin" && l.actor_id).map((l) => l.actor_id as string), ...userIds]),
     ];
 
     // Homestay IDs from log context (for room/blocked_date/seasonal_price context)
@@ -137,6 +164,8 @@ export async function GET(req: NextRequest) {
       hostsByIdRes,
       hostsByUserRes,
       adminsByUserRes,
+      promosRes,
+      staffRes,
     ] = await Promise.all([
       bookingIds.length
         ? sc.from("bookings").select("id, guest_name, homestay_id").in("id", bookingIds)
@@ -156,6 +185,12 @@ export async function GET(req: NextRequest) {
       adminActorIds.length
         ? sc.from("platform_admins").select("user_id, name, email").in("user_id", adminActorIds)
         : Promise.resolve({ data: [] as { user_id: string; name: string; email: string }[] }),
+      promoIds.length
+        ? sc.from("promo_codes").select("id, code").in("id", promoIds)
+        : Promise.resolve({ data: [] as { id: string; code: string }[] }),
+      staffUserIds.length
+        ? sc.from("host_staff").select("user_id, name").in("user_id", staffUserIds)
+        : Promise.resolve({ data: [] as { user_id: string; name: string }[] }),
     ]);
 
     const homestayNameMap = new Map<string, string>();
@@ -182,6 +217,26 @@ export async function GET(req: NextRequest) {
     for (const a of (adminsByUserRes.data || []) as { user_id: string; name: string; email: string }[]) {
       adminByUserMap.set(a.user_id, { name: a.name, email: a.email });
     }
+
+    const names: Record<NameKind, Map<string, string>> = {
+      host: hostByIdMap,
+      room: new Map([...roomMap].map(([id, r]) => [id, r.name])),
+      booking: new Map([...bookingMap].map(([id, b]) => [id, b.guest_name])),
+      promo: new Map(((promosRes.data || []) as { id: string; code: string }[]).map((p) => [p.id, p.code])),
+      user: new Map([...[...adminByUserMap].map(([id, a]) => [id, a.name || a.email] as const), ...hostByUserMap]),
+      staff: new Map(((staffRes.data || []) as { user_id: string; name: string }[]).map((s) => [s.user_id, s.name])),
+    };
+    // "host_id: <uuid>" reads "host: Wang". An id with no row left keeps its id, so it still points somewhere.
+    const withNames = (data: Record<string, unknown> | null) =>
+      Object.fromEntries(
+        Object.entries(data ?? {}).map(([k, v]) => {
+          const ref = NAMED_IDS[k];
+          if (!ref || (data && ref[0] in data)) return [k, v];
+          const list = Array.isArray(v) ? v : [v];
+          const named = list.map((id) => (typeof id === "string" ? names[ref[1]].get(id) : undefined));
+          return named.length && named.every(Boolean) ? [ref[0], Array.isArray(v) ? named : named[0]] : [k, v];
+        }),
+      );
 
     const data = items.map((l) => {
       // entity_label
@@ -259,7 +314,7 @@ export async function GET(req: NextRequest) {
         entity_label,
         entity_context,
         actor_label,
-        data: l.data,
+        data: withNames(l.data),
         ip_address: l.ip_address,
         created_at: l.created_at,
       };
