@@ -45,7 +45,10 @@ export const metadata: Metadata = {
   },
 };
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
+  const { q } = await searchParams;
+  // Only the first value, trimmed and capped: this string is echoed on the page and matched against the list.
+  const initialQuery = (Array.isArray(q) ? q[0] : q)?.trim().slice(0, 100) ?? "";
   const tc = await getTranslations("common");
   const { homestays, roomRows, hostRows, reviewRows, confirmedBookings, ...cached } = await getLandingRows();
   const pastDueHostIds = new Set(cached.pastDueHostIds);
@@ -147,7 +150,7 @@ export default async function Home() {
         </a>
         <LandingNavbar />
         <main id="main">
-          <LandingContent homestays={homestayData} stats={stats} />
+          <LandingContent homestays={homestayData} stats={stats} initialQuery={initialQuery} />
         </main>
         <LandingFooter />
       </div>

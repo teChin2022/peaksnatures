@@ -6,6 +6,7 @@ import { ChevronDown, SearchX, Tent } from "lucide-react";
 import { HomestayCard } from "./homestay-card";
 
 const PAGE_SIZE = 50;
+const MAX_PLACES = 6;
 
 interface HomestayData {
   slug: string;
@@ -27,10 +28,12 @@ export function UniqueHomestays({
   homestays,
   locationFilter,
   onClearFilter,
+  onPickPlace,
 }: {
   homestays: HomestayData[];
   locationFilter?: string;
   onClearFilter?: () => void;
+  onPickPlace?: (place: string) => void;
 }) {
   const t = useTranslations("home.list");
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -55,6 +58,15 @@ export function UniqueHomestays({
     headingRef.current?.focus();
   };
 
+  // Where homestays are, as the hosts wrote it: a miss shows these so the guest can tap one instead of guessing again.
+  const places = [...new Map(homestays.map((h) => [h.location.trim().toLowerCase(), h.location.trim()])).values()]
+    .filter(Boolean)
+    .slice(0, MAX_PLACES);
+  const pickPlace = (place: string) => {
+    onPickPlace?.(place);
+    headingRef.current?.focus();
+  };
+
   const displayed = filtered.slice(0, visibleCount);
   const remaining = filtered.length - displayed.length;
   // With no match the empty panel below says it all; the count line stays only for screen readers.
@@ -64,7 +76,7 @@ export function UniqueHomestays({
 
   // lg:pt-16, not 28: with the 70vh hero the first cards' tops show on a 1280×800 screen (critique 2026-12-13).
   return (
-    <section id="unique-homestays" className="scroll-mt-20 py-14 md:py-20 lg:pt-16 lg:pb-28 bg-mist">
+    <section id="unique-homestays" className="scroll-mt-[69px] py-14 md:py-20 lg:pt-16 lg:pb-28 bg-mist">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="mb-8 md:mb-12">
           <div className="max-w-xl">
@@ -144,6 +156,21 @@ export function UniqueHomestays({
             <p className="mt-2 max-w-sm text-sm text-ink-2">
               {q ? t("noMatchHint") : t("emptyHint")}
             </p>
+            {q && places.length > 0 && (
+              <div className="mt-5 flex max-w-md flex-wrap items-center justify-center gap-2">
+                <span className="text-sm text-ink-2">{t("noMatchPlaces")}</span>
+                {places.map((place) => (
+                  <button
+                    key={place}
+                    type="button"
+                    onClick={() => pickPlace(place)}
+                    className="inline-flex min-h-11 items-center rounded-full border border-line-strong bg-white px-4 py-2 text-center text-sm font-semibold leading-snug text-ink outline-none transition-colors hover:border-ink-2 focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 focus-visible:ring-offset-mist-2"
+                  >
+                    {place}
+                  </button>
+                ))}
+              </div>
+            )}
             {q && (
               <button
                 type="button"

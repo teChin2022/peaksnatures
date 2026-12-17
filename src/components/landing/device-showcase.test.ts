@@ -67,6 +67,13 @@ describe("DeviceShowcase", () => {
     for (const img of images()) expect(paused(img)).toBe(false);
   });
 
+  // Critique 2026-12-17: the pause button sat alone under the laptop; it now belongs to the laptop screen.
+  it("keeps the pause button on the laptop, not floating below it", () => {
+    const bezel = images()[0].parentElement!.parentElement!;
+    expect(bezel.contains(button())).toBe(true);
+    expect(images()[1].closest(".relative")!.contains(button())).toBe(false);
+  });
+
   it("stops the loop while off screen", () => {
     act(() => reportVisible(false));
     for (const img of images()) expect(paused(img)).toBe(true);

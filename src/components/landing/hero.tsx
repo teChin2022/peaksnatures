@@ -24,6 +24,8 @@ export function LandingHero({ query, onQueryChange, onSearch }: LandingHeroProps
     onSearch?.(term);
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     document.getElementById("unique-homestays")?.scrollIntoView({ behavior: reduce ? "auto" : "smooth" });
+    // Focus leaves the box so a phone's keyboard closes instead of covering the results; the list heading takes it (as on "clear").
+    document.querySelector<HTMLElement>("#unique-homestays h2")?.focus({ preventScroll: true });
   };
 
   return (

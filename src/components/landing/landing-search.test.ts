@@ -40,6 +40,13 @@ afterEach(() => {
   container.remove();
 });
 
+// initialQuery only seeds the state, so a different one needs a fresh mount.
+const mount = (props: Partial<Parameters<typeof LandingContent>[0]>, list = homestays) => {
+  act(() => root.unmount());
+  root = createRoot(container);
+  act(() => root.render(withIntl(createElement(LandingContent, { homestays: list, stats: [], ...props }))));
+};
+
 const input = () => container.querySelector<HTMLInputElement>("#landing-search")!;
 const liveText = () => container.querySelector('[aria-live="polite"]')?.textContent ?? "";
 const buttonByText = (text: string) =>
@@ -113,5 +120,68 @@ describe("landing search", () => {
     await search("   ");
     expect(shownSlugs()).toHaveLength(3);
     expect(liveText()).toBe("");
+  });
+
+  // Critique 2026-12-17 F7: on a phone the keyboard stayed up over the results after Search.
+  it("moves focus off the box to the list heading on search, so the keyboard closes", async () => {
+    input().focus();
+    expect(document.activeElement).toBe(input());
+    await search("น่าน");
+    expect(document.activeElement?.tagName).toBe("H2");
+  });
+
+  // F18: the list follows the typing after a pause; only Enter scrolls.
+  it("filters while typing, after a pause, without scrolling", async () => {
+    vi.useFakeTimers();
+    try {
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(), "น่าน");
+        input().dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      expect(shownSlugs()).toHaveLength(3); // not yet: Thai input composes in steps
+      await act(async () => vi.advanceTimersByTime(300));
+      expect(shownSlugs()).toEqual(["/nan-river"]);
+      expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // F15: a shared link or Back from a homestay page keeps the search.
+  it("keeps the search in ?q= without adding a history entry, and drops it on clear", async () => {
+    const before = window.history.length;
+    await search("น่าน");
+    expect(new URL(window.location.href).searchParams.get("q")).toBe("น่าน");
+    expect(window.history.length).toBe(before);
+    await act(async () => buttonByText("ล้างการค้นหา")!.click());
+    expect(new URL(window.location.href).searchParams.has("q")).toBe(false);
+  });
+
+  it("opens already filtered from ?q=", () => {
+    mount({ initialQuery: "น่าน" });
+    expect(input().value).toBe("น่าน");
+    expect(shownSlugs()).toEqual(["/nan-river"]);
+    expect(liveText()).toBe("พบ 1 แห่งสำหรับ “น่าน”");
+  });
+
+  // F6 (owner: tappable places inside the no-match panel only): the places hosts wrote, once each, at most six.
+  it("offers the places that have homestays when nothing matches, and a tap searches there", async () => {
+    await search("ภูเก็ต");
+    expect(container.textContent).toContain("มีที่พักใน:");
+    const chips = [...container.querySelectorAll("button")].filter((b) => b.className.includes("min-h-11") && b.textContent !== "ดูที่พักทั้งหมด");
+    expect(chips.map((b) => b.textContent)).toEqual(["อ.แม่แตง จ.เชียงใหม่", "อ.จอมทอง จ.เชียงใหม่", "อ.เมือง จ.น่าน"]);
+    await act(async () => chips[2].click());
+    expect(input().value).toBe("อ.เมือง จ.น่าน");
+    expect(shownSlugs()).toEqual(["/nan-river"]);
+    expect(document.activeElement?.tagName).toBe("H2");
+  });
+
+  it("shows no places on a normal result, and caps them at six without repeats", async () => {
+    await search("น่าน");
+    expect(container.textContent).not.toContain("มีที่พักใน:");
+    const many = Array.from({ length: 9 }, (_, i) => ({ ...homestays[0], slug: `h${i}`, name: `ที่พัก ${i}`, location: `จ.เมือง ${i % 8}` }));
+    mount({ initialQuery: "ภูเก็ต" }, many);
+    const chips = [...container.querySelectorAll("button")].filter((b) => b.className.includes("min-h-11") && b.textContent !== "ดูที่พักทั้งหมด");
+    expect(chips.map((b) => b.textContent)).toEqual(["จ.เมือง 0", "จ.เมือง 1", "จ.เมือง 2", "จ.เมือง 3", "จ.เมือง 4", "จ.เมือง 5"]);
   });
 });

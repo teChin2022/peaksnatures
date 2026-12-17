@@ -39,7 +39,7 @@ export function DeviceShowcase() {
     <div ref={ref}>
       <div className="relative pb-[12%]">
         <div className="ml-[4%] w-[78%]">
-          <div className="rounded-t-[14px] bg-ink p-[1.6%] pb-[2.4%]">
+          <div className="relative rounded-t-[14px] bg-ink p-[1.6%] pb-[2.4%]">
             <div className="aspect-[16/10] overflow-hidden rounded-[3px] bg-mist">
               <Image
                 src={SCREENS.desktop.src}
@@ -50,6 +50,15 @@ export function DeviceShowcase() {
                 style={{ ...stopVars(SCREENS.desktop), ...playState }}
               />
             </div>
+            {/* WCAG 2.2.2: anything that moves on its own for over 5s can be paused. Nothing moves under reduced motion. */}
+            <button
+              type="button"
+              onClick={() => setPaused((p) => !p)}
+              aria-label={paused ? t("showcasePlay") : t("showcasePause")}
+              className="absolute bottom-[5%] left-[3%] inline-flex size-11 items-center justify-center rounded-full border border-line-strong bg-white text-ink transition-colors hover:bg-mist outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 motion-reduce:hidden"
+            >
+              {paused ? <Play size={18} aria-hidden="true" /> : <Pause size={18} aria-hidden="true" />}
+            </button>
           </div>
           <div className="-mx-[4%] h-2.5 rounded-b-[10px] bg-line sm:h-3" />
         </div>
@@ -91,16 +100,6 @@ export function DeviceShowcase() {
           <span aria-hidden="true" className="absolute top-[28%] left-full h-[14%] w-[max(2px,1.1cqw)] rounded-r-[1px] bg-ink-3" />
         </div>
       </div>
-
-      {/* WCAG 2.2.2: anything that moves on its own for over 5s can be paused. Nothing moves under reduced motion. */}
-      <button
-        type="button"
-        onClick={() => setPaused((p) => !p)}
-        aria-label={paused ? t("showcasePlay") : t("showcasePause")}
-        className="mt-4 inline-flex size-11 items-center justify-center rounded-full border border-line-strong bg-white text-ink transition-colors hover:bg-mist outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 motion-reduce:hidden"
-      >
-        {paused ? <Play size={18} aria-hidden="true" /> : <Pause size={18} aria-hidden="true" />}
-      </button>
     </div>
   );
 }

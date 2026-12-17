@@ -107,6 +107,42 @@ describe("LandingContent server render", () => {
     expect(html).not.toMatch(/Agoda|Booking\.com/i);
   });
 
+  // Critique 2026-12-17 (owner: host chapter first): the guest/host switch is a label above the host heading,
+  // the six rows sit in three labelled pairs, and phones get a sign-up link before the list, not only the card at the end.
+  it("opens the host chapter with its label, three groups and an early sign-up link", () => {
+    const html = serverHtml();
+    const host = html.slice(html.indexOf(hostBand));
+    const at = (needle: string) => host.indexOf(needle);
+    expect(host.startsWith(`${hostBand}</p><h2`)).toBe(true);
+    expect(html).not.toContain("py-3 bg-mist text-center"); // the old 48px strip
+    const labels = ["รับจอง", "งานประจำวัน", "ราคาและตัวเลข"].map((label) => at(`>${label}</p>`));
+    expect(labels.every((i) => i > 0)).toBe(true);
+    expect([...labels].sort((a, b) => a - b)).toEqual(labels);
+    // The lg:hidden link comes before the first group; the card's link comes after the last row.
+    const links = [...host.matchAll(/href="\/register"/g)].map((m) => m.index!);
+    expect(links).toHaveLength(2);
+    expect(links[0]).toBeLessThan(labels[0]);
+    const early = at('<div class="mb-10 lg:hidden">');
+    expect(early).toBeGreaterThan(0);
+    expect(early).toBeLessThan(links[0]);
+    expect(links[1]).toBeGreaterThan(labels[2]);
+    expect(serverHtml("en")).toContain(">Get booked</p>");
+  });
+
+  // Critique 2026-12-17 F19: the scrolled navbar is 69px (py-3 + 44px buttons + border, measured in Chrome at 375);
+  // an 80px offset left 11px of hero photo showing under it after a search. Change both together if the navbar changes.
+  it("scrolls the search and menu anchors to exactly under the scrolled navbar", () => {
+    const html = serverHtml();
+    for (const id of ["unique-homestays", "why-peaksnature"]) {
+      expect(html).toMatch(new RegExp(`id="${id}" class="scroll-mt-\\[69px\\]`));
+    }
+  });
+
+  // Pine #1F3A33 inside Ink #17201D headings is about 1.4:1 apart: it read as a mistake, not an accent (owner, 2026-12-17).
+  it("sets section headings in one colour", () => {
+    expect(serverHtml()).not.toMatch(/<h[23][^>]*>(?:(?!<\/h[23]>)[\s\S])*text-pine/);
+  });
+
   // Owner-approved copy (2026-12-13): the first view says what Peaksnature is.
   it("puts the direct-booking promise in the hero", () => {
     const hero = serverHtml().split('role="search"')[0];
