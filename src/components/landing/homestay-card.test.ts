@@ -37,12 +37,12 @@ describe("HomestayCard", () => {
   });
 
   it("sets the homestay name in the serif Title role", () => {
-    expect(card()).toMatch(/<h3 class="[^"]*font-serif[^"]*text-2xl[^"]*">อิงเขา แคมปิ้ง<\/h3>/);
+    expect(card()).toMatch(/<h3 id="[^"]*" class="[^"]*font-serif[^"]*text-2xl[^"]*">อิงเขา แคมปิ้ง<\/h3>/);
   });
 
   it("reads the rating out in words, not as a bare number", () => {
     const html = card({ reviewCount: 8, averageRating: 3.9 });
-    expect(html).toContain('<span class="sr-only">คะแนน 3.9 จาก 8 รีวิว</span>');
+    expect(html).toMatch(/<span id="[^"]*" class="sr-only">คะแนน 3.9 จาก 8 รีวิว<\/span>/);
   });
 
   // DESIGN.md Flat-at-Rest, and movement only when the visitor allows it.
@@ -57,6 +57,13 @@ describe("HomestayCard", () => {
   // A group has to know a homestay fits before it opens one (critique 2026-12-13).
   it("says how many guests the homestay takes", () => {
     expect(card({ maxGuests: 6 })).toContain("รองรับสูงสุด 6 ท่าน");
+  });
+
+  // Critique 2026-12-17 F13: the guest total is over every house; "สูงสุด 15" read as one place for 15 people.
+  it("says how many houses the guest total covers, from two houses up", () => {
+    expect(card({ maxGuests: 15, houseCount: 3 })).toContain("3 หลัง · รวมสูงสุด 15 ท่าน");
+    expect(card({ maxGuests: 4, houseCount: 1 })).toContain("รองรับสูงสุด 4 ท่าน");
+    expect(card({ maxGuests: 4, houseCount: 1 })).not.toContain("หลัง");
   });
 
   it("leaves the guest count out when no house is open", () => {

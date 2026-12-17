@@ -18,6 +18,8 @@ interface HomestayData {
   /** min_price is the cheapest of houses that cost different amounts: say "from". */
   price_from: boolean;
   max_guests: number;
+  /** Houses open for booking: the card says "3 หลัง" before the guest total. */
+  house_count: number;
   tagline: string | null;
   review_count: number;
   average_rating: number;

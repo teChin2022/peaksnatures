@@ -6,7 +6,7 @@ import { landingStats } from "@/lib/landing-stats";
 import { compareHomestays } from "@/lib/homestay-order";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { homestayPrice } from "@/lib/room-rates";
-import { homestayCapacity } from "@/lib/homestay-capacity";
+import { homestayCapacity, homestayHouseCount } from "@/lib/homestay-capacity";
 import type { Room, RoomSeasonalPrice } from "@/types/database";
 import { getLandingRows, localizeLandingHomestays } from "./landing-data";
 import { LandingNavbar } from "@/components/landing/navbar";
@@ -128,6 +128,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ [
       price_from: priceMap.get(h.id)?.from ?? false,
       // The active houses' guests times how many of each (the rooms read is active houses only).
       max_guests: homestayCapacity(rooms.filter((r) => r.homestay_id === h.id)),
+      house_count: homestayHouseCount(rooms.filter((r) => r.homestay_id === h.id)),
       tagline: h.tagline,
       review_count: count,
       average_rating: count > 0 ? Math.round((sum / count) * 10) / 10 : 0,

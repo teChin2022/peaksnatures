@@ -13,6 +13,7 @@ const homestay = {
   min_price: 1200,
   price_from: false,
   max_guests: 4,
+  house_count: 1,
   tagline: null,
   review_count: 0,
   average_rating: 0,

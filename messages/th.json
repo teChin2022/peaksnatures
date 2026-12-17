@@ -141,6 +141,7 @@
       "loadMoreCount": "(อีก {count} แห่ง)"
     },
     "card": {
+      "capacityAll": "{houses} หลัง · รวมสูงสุด {count} ท่าน",
       "from": "เริ่มต้น",
       "price": "ราคา",
       "perNight": "/ คืน",

@@ -141,6 +141,7 @@
       "loadMoreCount": "({count} more)"
     },
     "card": {
+      "capacityAll": "{houses} houses · up to {count} guests in all",
       "from": "From",
       "price": "Price",
       "perNight": "/ night",
