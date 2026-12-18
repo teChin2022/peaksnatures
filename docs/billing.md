@@ -1,0 +1,73 @@
+# Host billing plans and the billing calendar
+
+Moved out of CLAUDE.md on 2026-12-18 to keep it short; the rules are unchanged. Billing and billing dates always count as a large change (CLAUDE.md §4).
+
+## Host billing plans
+
+`hosts.plan_type`: `free`, `commission` (per-booking cut from a prepaid wallet)
+or `fixed_rate` (monthly, always billed upfront). Plan changes apply at once.
+
+- **Fixed Rate is paid before it starts.** `POST /api/host/plan/switch` returns
+  402 `PAYMENT_REQUIRED` with a quote and writes nothing.
+  `POST /api/host/plan/activate` recomputes the amount server-side, verifies
+  the slip with EasySlip, then `activate_fixed_rate_plan` writes the paid
+  invoice and flips the plan in one transaction. An abandoned payment leaves
+  nothing behind.
+- `activate_fixed_rate_plan` (070) is the **only** writer of a Fixed Rate term
+  and its invoice: `paid` for activation, renewal and admin Set Plan; `pending`
+  for the cron's lapsed-term billing and legacy renewals. Never write the two
+  in separate calls; a failure between them leaves an unbilled term.
+- `fixedRateStartDate()` picks the start for every quote and charge (host
+  switch, activation, admin Set Plan and its dialog). From Free or Commission,
+  `computeImmediateFixedRateInvoice` (`src/lib/billing.ts`) prorates the rest
+  of the month at the day rate, plus whole discounted months. A lapsed term
+  restarts from the 1st. A running term renews like an activation and starts
+  the day after it ends. `term_months = 1` means the cron bills month by month,
+  but only while a 1-month tier is offered.
+- The cron bills a lapsed term (ended or never set) **every day**: the host's
+  last term again with its discount, or the shortest tier still offered
+  (`renewalTermMonths`, `src/lib/billing-calc.ts`, also quoted on the host's
+  billing card), from the 1st of the current month, due the 1st itself if billed on the 1st (blocked from 00:00
+  on the 2nd), else five days out
+  (`src/app/api/cron/billing/lapsed.ts`). A host still owing an invoice is
+  skipped, so bills never stack.
+- Nothing writes `plan_pending_*` any more. The cron's apply-pending section
+  only drains old rows; don't delete it until they have aged out.
+- To Commission: in place, wallet at least `LOW_WALLET_THRESHOLD` (฿300).
+  Leaving Fixed Rate mid-term forfeits the rest, no refund (`forfeited_days` in
+  the audit log). To Fixed Rate: wallet at least ฿0 (`WALLET_NEGATIVE`); Fixed
+  Rate never collects a wallet debt.
+- Platform payment routes (activate, wallet top-up, invoice pay) refuse
+  everything they can **before** calling EasySlip, which flags a verified slip
+  as a duplicate forever, so a later refusal strands a real transfer. Those are
+  logged as `PLATFORM_PAYMENT_REJECTED` (with the transRef) for an admin to
+  settle by hand.
+
+## The billing calendar (Asia/Bangkok)
+
+Every billing date is a **calendar day in Asia/Bangkok**, never a UTC day or
+the server's or browser's local day. `src/lib/billing-dates.ts` is the only
+source: `billingToday()` (today's Bangkok date as a Date at UTC midnight) and
+`billingTodayStr()` (`YYYY-MM-DD`, for DATE columns).
+
+- Never decide "today" with `new Date().toISOString().split("T")[0]` or
+  `now.getUTC*()`. Vercel runs in UTC, so for the first seven hours of every
+  Thai day they return yesterday (once: a ฿24 stub for 31 August billed to a
+  host paying at 01:00 on 1 September). `toISOString()` is UTC in the browser
+  too.
+- Reading parts back from an anchor with `getUTC*()` is fine: anchors sit at
+  UTC midnight carrying the Bangkok date. `computeImmediateFixedRateInvoice`
+  and `cronBillingDates` do it on purpose.
+- End dates include their day: a term is active on `fixed_rate_term_ends_at`
+  (`>= today`); an invoice blocks from the day after `due_date`
+  (`due_date.lt.today`); the last free day is `plan_free_expires_at` (Day 0
+  active, grace Day +1 to +6, blocked from Day +7; `src/lib/plan-expiry.ts`).
+- `plan_free_expires_at` is TIMESTAMPTZ written as a bare date (07:00 Bangkok).
+  `getPlanExpiryInfo` compares Bangkok calendar days, so that is harmless; no
+  migration needed.
+- `billing-dates.ts` is import-free so client pages can use it; `@/lib/billing`
+  (server only: `next/headers`, `ioredis`) re-exports it. Same pattern as
+  `wallet-thresholds.ts`.
+- The cron takes all its dates from one anchor via `cronBillingDates()`
+  (`src/app/api/cron/billing/dates.ts`, unit-tested). The route has no tests,
+  so date arithmetic belongs in that module.

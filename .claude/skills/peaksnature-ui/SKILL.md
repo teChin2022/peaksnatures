@@ -6,8 +6,8 @@ argument-hint: "[review|design|implement|polish|motion] [route or file]"
 
 # Peaksnature UI router
 
-This skill only routes. The design rules live in CLAUDE.md ("UI/UX design
-engineering"), PRODUCT.md, DESIGN.md (normative tokens) and
+This skill only routes. The design rules live in docs/ui-engineering.md
+(moved out of CLAUDE.md's "UI/UX design engineering"), PRODUCT.md, DESIGN.md (normative tokens) and
 docs/design-direction.md: §7 motion, §8 surface → Impeccable mode and density,
 §9 settled decisions, §10 open decisions. Work items and finding IDs:
 docs/ui-improvement-roadmap.md and docs/ui-audit.md.
@@ -16,7 +16,7 @@ docs/ui-improvement-roadmap.md and docs/ui-audit.md.
 
 When instructions disagree, the higher one wins:
 
-1. CLAUDE.md and the user's words in this conversation.
+1. CLAUDE.md, docs/ui-engineering.md and the user's words in this conversation.
 2. design-direction §9 and the roadmap's "Ground rules for every change".
 3. DESIGN.md.
 4. This skill.
@@ -78,7 +78,7 @@ Load one primary skill. Add a second only for a gap you can name.
   `messages/th.json`; `/admin` stays English-only; บ้านพัก / House, never
   ห้องพัก / Room; Thai counts use หลัง.
 - Visual checks, including Impeccable's "look at the rendered result": use the
-  CDP method in CLAUDE.md. Never submit checkout step 2: it writes holds and a
+  CDP method in docs/ui-engineering.md. Never submit checkout step 2: it writes holds and a
   draft.
 
 ## Review capture (Playwright + Impeccable)

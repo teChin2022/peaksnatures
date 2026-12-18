@@ -29,7 +29,7 @@ Finding IDs (S1, B11, …) refer to `docs/ui-audit.md`. Target values come from
   - `npm run lint`, comparing per-rule counts against the 29-error baseline.
   - `npm run test`.
   - CDP screenshots before and after at 375, 768 and 1280px, using the
-    CLAUDE.md "In this repo" method.
+    `docs/ui-engineering.md` "In this repo" method.
   - `impeccable detect` on the changed page.
   - `review-animations` for any motion change.
 - **Score tracking.** Re-run `/impeccable audit` (baseline 11/20) and
