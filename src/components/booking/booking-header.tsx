@@ -31,7 +31,7 @@ interface BookingHeaderProps {
   bookingDisabled?: boolean;
   /** Landing section links, inline in the header from xl. The menus hold the booking tools, as on /book. */
   navItems?: { href: string; label: string }[];
-  /** Landing only: tonight's price (homestayPrice), shown beside the scrolled Book button from md until xl. */
+  /** Landing only: tonight's price (homestayPrice), shown beside the scrolled Book button from lg until xl. */
   price?: { price: number; from: boolean } | null;
 }
 
@@ -50,6 +50,10 @@ const atTopOnServer = () => false;
 
 export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeEnabled = false, bookHref, bookingDisabled = false, navItems = [], price = null }: BookingHeaderProps) {
   const scrolled = useSyncExternalStore(subscribeScroll, pastHeroTop, atTopOnServer);
+  // The landing (redesign 2026-12-20) has no full-screen hero: at the top its header sits over the phone carousel below
+  // lg and over the page's light top from lg, so it is white below lg and ink from lg until it turns solid. Whole class
+  // strings below, so Tailwind sees every one.
+  const landing = Boolean(bookHref);
   // The landing's section links need xl: at lg they wrap to two lines and crowd the Book button.
   const inlineNav = navItems.length > 0;
   const [resumeOpen, setResumeOpen] = useState(false);
@@ -67,7 +71,14 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
   // Forest on the solid header, white over the hero photo.
   const focusRing = scrolled
     ? "outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
-    : "outline-none focus-visible:ring-2 focus-visible:ring-white";
+    : landing
+      ? "outline-none focus-visible:ring-2 focus-visible:ring-white lg:focus-visible:ring-pine lg:focus-visible:ring-offset-2"
+      : "outline-none focus-visible:ring-2 focus-visible:ring-white";
+  const iconButton = scrolled
+    ? "text-ink hover:bg-mist"
+    : landing
+      ? "text-white hover:bg-white/10 lg:text-ink lg:hover:bg-mist"
+      : "text-white hover:bg-white/10";
 
   const openResume = () => {
     openingResumeRef.current = true;
@@ -102,7 +113,13 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
       data-site-header=""
       // Solid once scrolled (DESIGN.md: no glass, no shadow); the 1px border is there in both states so only its colour changes.
       className={`fixed top-0 left-0 right-0 z-50 border-b transition-colors duration-300 ${
-        scrolled ? "border-line bg-white py-3" : "border-transparent bg-transparent py-6"
+        scrolled
+          ? "border-line bg-white py-3"
+          : landing
+            ? // A shade over the carousel's top so white reads on any photo (at /45 "TH / EN" fell to 4.3:1); none over
+              // the light top from lg.
+              "border-transparent bg-gradient-to-b from-black/60 to-transparent py-3 lg:bg-none"
+            : "border-transparent bg-transparent py-6"
       }`}
     >
       {/* The name, the section links and the buttons never touch; the name truncates first. 12px on phones, where a
@@ -121,8 +138,14 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
             <div />
           )}
           <span
-            className={`truncate font-serif text-lg transition-[opacity,translate,color] duration-300 ${
-              scrolled ? "text-ink opacity-100 translate-y-0" : "text-white opacity-0 -translate-y-2 pointer-events-none"
+            // The landing's headings are sans (redesign 2026-12-20); /book keeps the serif name.
+            className={`truncate text-lg transition-[opacity,translate,color] duration-300 ${landing ? "font-bold" : "font-serif"} ${
+              scrolled
+                ? "text-ink opacity-100 translate-y-0"
+                : landing
+                  ? // No hero name to repeat any more: the header names the place from the first paint.
+                    "text-white lg:text-pine"
+                  : "text-white opacity-0 -translate-y-2 pointer-events-none"
             }`}
           >
             {homestayName}
@@ -136,7 +159,8 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
                 key={item.href}
                 href={item.href}
                 className={`whitespace-nowrap rounded-sm text-sm font-medium transition-colors ${focusRing} ${
-                  scrolled ? "text-ink-2 hover:text-ink" : "text-white underline-offset-4 hover:underline"
+                  // xl only, so the landing's light top: ink there too.
+                  scrolled || landing ? "text-ink-2 hover:text-ink" : "text-white underline-offset-4 hover:underline"
                 }`}
               >
                 {item.label}
@@ -149,7 +173,7 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
               section links leave the row about 5px. Invisible over the hero, so it isn't read or reached there. */}
           {price && bookHref && !bookingDisabled && (
             <p
-              className={`hidden md:block xl:hidden mr-2 text-right leading-tight transition-[opacity,visibility] duration-300 ${
+              className={`hidden lg:block xl:hidden mr-2 text-right leading-tight transition-[opacity,visibility] duration-300 ${
                 scrolled ? "visible opacity-100" : "invisible opacity-0"
               }`}
             >
@@ -163,24 +187,22 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
           {bookHref && !bookingDisabled && (
             <Link
               href={bookHref}
-              // 44px: from md this is the only Book button on screen, and tablets are touch devices.
-              // Over the hero it turns white so it reads on the photo; solid, it is the Pine primary.
-              className={`hidden md:inline-flex h-11 items-center whitespace-nowrap rounded-full px-5 text-[15px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
-                scrolled ? "bg-pine text-white hover:bg-pine-hover focus-visible:ring-pine" : "bg-white text-pine-deep hover:bg-pine-mist focus-visible:ring-white focus-visible:ring-offset-transparent"
+              // From lg, once scrolled: below lg the bottom bar books, and at the top the booking card sits beside the
+              // photos (redesign 2026-12-20). 44px for touch screens.
+              className={`h-11 items-center whitespace-nowrap rounded-full bg-pine px-5 text-[15px] font-medium text-white transition-colors hover:bg-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 ${
+                scrolled ? "hidden lg:inline-flex" : "hidden"
               }`}
             >
               {tb("bookHouse")}
             </Link>
           )}
-          <LanguageSwitcherIcon scrolled={scrolled} />
+          <LanguageSwitcherIcon scrolled={scrolled} inkFromLg={landing} />
           <button
             type="button"
             // The booking tools (toolItems); on the landing, its section links first (the xl row holds them from xl).
             aria-label={bookHref ? tc("menu") : t("aria")}
             onClick={() => setMenuOpen(true)}
-            className={`${inlineNav ? "xl:hidden" : "lg:hidden"} inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors cursor-pointer ${focusRing} ${
-              scrolled ? "text-ink hover:bg-mist" : "text-white hover:bg-white/10"
-            }`}
+            className={`${inlineNav ? "xl:hidden" : "lg:hidden"} inline-flex h-11 w-11 items-center justify-center rounded-full transition-colors cursor-pointer ${focusRing} ${iconButton}`}
           >
             <Menu size={20} />
           </button>
@@ -191,9 +213,7 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
               <button
                 type="button"
                 aria-label={inlineNav ? undefined : t("aria")}
-                className={`hidden ${inlineNav ? "xl:inline-flex gap-2 whitespace-nowrap px-4 text-sm font-medium" : "lg:inline-flex w-11 justify-center"} h-11 items-center rounded-full transition-colors cursor-pointer ${focusRing} ${
-                  scrolled ? "text-ink hover:bg-mist" : "text-white hover:bg-white/10"
-                }`}
+                className={`hidden ${inlineNav ? "xl:inline-flex gap-2 whitespace-nowrap border border-line-strong bg-white px-4 text-sm font-medium text-ink hover:bg-mist" : `lg:inline-flex w-11 justify-center ${iconButton}`} h-11 items-center rounded-full transition-colors cursor-pointer ${focusRing}`}
               >
                 <Menu size={inlineNav ? 18 : 20} aria-hidden="true" />
                 {inlineNav && t("myBooking")}

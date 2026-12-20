@@ -194,15 +194,16 @@ Grounded in Emil Kowalski's rules (`emil-design-eng`, `improve-animations`).
   - Keep fades, drop movement.
 - **Remove:** parallax, scroll-linked fades, the scroll progress bar, the
   hero mist loop, and hover lift on cards that are not links.
-- **Settled exceptions, kept:** the `/[slug]` hero entrance and scroll cue,
-  the `SectionMark` rule and the `SectionHeading` reveal.
+- **Settled exceptions:** none left on `/[slug]`. Its hero entrance, scroll
+  cue, `SectionMark` rule, `SectionHeading` reveal and scroll unveils went
+  with the 2026-12-20 redesign (§9).
 
 ## 8. Density by surface
 
 | Surface | Impeccable mode | Density | What comes first |
 |---|---|---|---|
 | Platform home `/` | Persuade | airy | search, real homestays, provinces, how booking goes, real reviews, hosts |
-| Homestay `/[slug]` | Persuade | airy | photos, houses, reviews (settled order) |
+| Homestay `/[slug]` | Persuade | comfortable | name, photos and booking card, houses, then the guest's checks in cards (settled order) |
 | Booking `/[slug]/book` | Operate inside Persuade | comfortable, 44px targets | dates, house, price, status, payment |
 | Host dashboard | Operate | compact, phone-first | today's work: check-ins, slips to verify, new bookings; analytics after |
 | Admin | Operate | dense, mobile first (rows below 768px, tables from md) | queues and exceptions; English-only |
@@ -214,7 +215,43 @@ density change.
 ## 9. Settled decisions (ask before changing)
 
 From earlier sessions with the owner:
-- **`/[slug]` landing (2026-11-05):**
+- **`/[slug]` redesign (2026-12-20, owner's comps `Redesign-Slug-Page.png`
+  and `Slug-Page-Mobile.png`, approved as an HTML mock first; replaces the
+  2026-11-05 landing entry below where they differ):**
+  - Order: name, verified badge, address and rating (a breadcrumb from lg);
+    the photos (a 5-photo grid from lg, a carousel with thumbnails below);
+    tagline, description (2-3 lines, read more), four facts (capacity and
+    the first three amenities); the booking card beside them from lg. Then
+    "เลือกบ้านพักของคุณ"; the amenities strip; four cards in a row from lg
+    (reviews summary, host, FAQ's first four, "ข้อมูลสำคัญก่อนเข้าพัก"); the
+    map beside the house rules; check-in and policies (in full) as cards;
+    the footer. No full-screen hero, no numbered chapters, no closing band.
+  - House cards: one design at every width (owner's crop): photo 30% |
+    name, "มี {n} หลัง" badge (rooms.quantity, never "ว่าง": the page knows
+    no dates), guests, tonight's price, filled Pine "เลือกบ้านพัก →" to
+    `/book#house-<id>`. Three a row from lg, two from md, one on phones.
+  - The booking card's dates and the phone bar's date field open `/book`'s
+    date panel (`#date-panel`); `/book` reads no dates from a link. The
+    comp's guests field is left out: nothing on `/book` takes it.
+  - Headings are bold sans; white cards take `shadow-soft` (as on `/`).
+    No scroll motion: everything is visible at rest.
+  - Below lg a floating Pine Deep bar: price, "วันที่เข้าพัก / เลือกวันที่",
+    a white จองเลย. The header names the place from the first paint; its
+    Book button shows from lg once scrolled.
+  - Footer on `/[slug]` and `/book`: the platform footer's design (Pine
+    Deep, ridge, link columns), the homestay's own content (white-label):
+    its section links (`/book`: back to the landing), the booking tools,
+    policies and legal, contact.
+  - Copy that had to move: the host's check-in text card is now
+    "รายละเอียดการเช็คอิน" / "Check-in details" (it shared
+    "ข้อมูลสำคัญก่อนเข้าพัก" with the comp's card); the footer's policies
+    link reads "นโยบายของที่พัก" under its "นโยบาย" column. The description
+    clamps at three lines at every width (two let the fade hide the second).
+  - Left out of the comps: the Peaksnature logo and เข้าสู่ระบบ (white-label;
+    guests have no login), "รูปจริงจาก Gallery", per-house feature chips and
+    a review photo thumbnail (no such data).
+- **`/[slug]` landing (2026-11-05; superseded where the 2026-12-20 redesign
+  differs):**
   - Section order: Hero, Gallery, About, Amenities, Houses, Reviews, Host
     and Location, FAQ, House rules, Check-in, Policies, closing band. The
     FAQ moved before the fine print so the reading doesn't end on the

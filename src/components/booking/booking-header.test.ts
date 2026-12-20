@@ -52,13 +52,14 @@ const menu = () => document.querySelector('[role="dialog"]');
 describe("BookingHeader price", () => {
   const price = () => [...container.querySelectorAll("p")].find((p) => p.textContent?.includes("฿"));
 
-  it("shows tonight's price beside Book once scrolled, from md until xl", () => {
+  it("shows tonight's price beside Book once scrolled, from lg until xl", () => {
     vi.spyOn(window, "scrollY", "get").mockReturnValue(2000);
     render({ bookHref: "/baan/book", price: { price: 1200, from: true } });
     expect(price()!.textContent).toContain("card.from");
     expect(price()!.textContent).toContain("฿1,200");
     expect(price()!.textContent).toContain("perNight");
-    expect(price()!.className).toMatch(/\bhidden md:block xl:hidden\b/);
+    // Below lg the bottom bar shows it (redesign 2026-12-20).
+    expect(price()!.className).toMatch(/\bhidden lg:block xl:hidden\b/);
     expect(price()!.className).toMatch(/\bvisible\b/);
   });
 
@@ -98,6 +99,29 @@ describe("BookingHeader", () => {
   it("links the landing's Book button to the booking page", () => {
     render({ bookHref: "/baan/book" });
     expect(container.querySelector('a[href="/baan/book"]')).not.toBeNull();
+  });
+
+  // Redesign 2026-12-20: at the top the booking card sits beside the photos, and below lg the bottom bar books.
+  it("shows the landing's Book button from lg once scrolled only", () => {
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(0);
+    render({ bookHref: "/baan/book" });
+    expect(container.querySelector('nav a[href="/baan/book"]')!.className).toMatch(/(^|\s)hidden$/);
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(2000);
+    render({ bookHref: "/baan/book" });
+    expect(container.querySelector('nav a[href="/baan/book"]')!.className).toMatch(/\bhidden lg:inline-flex\b/);
+  });
+
+  // No full-screen hero repeats the name any more, so the landing's header names the place from the first paint, in
+  // the page's bold sans; /book's hero still names it, so its header shows the name once scrolled.
+  it("names the place at the top of the landing only", () => {
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(0);
+    const name = () => [...container.querySelectorAll("nav span")].find((s) => s.textContent === "Baan")!.className;
+    render({ bookHref: "/baan/book" });
+    expect(name()).toMatch(/\bfont-bold\b/);
+    expect(name()).not.toMatch(/\bopacity-0\b/);
+    render({});
+    expect(name()).toMatch(/\bfont-serif\b/);
+    expect(name()).toMatch(/\bopacity-0\b/);
   });
 
   it("drops the landing's Book button while the host can't take bookings", () => {

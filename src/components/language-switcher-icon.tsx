@@ -6,6 +6,8 @@ import { useLocale, useTranslations } from "next-intl";
 
 interface Props {
   scrolled: boolean;
+  /** The landing's top: white over the phone carousel, ink from lg over the light page (redesign 2026-12-20). */
+  inkFromLg?: boolean;
 }
 
 type Locale = "en" | "th";
@@ -15,7 +17,7 @@ type Locale = "en" | "th";
  * Two languages need no menu, and flag emoji named countries rather than languages and drew as letters on Windows
  * (critique 2026-12-15, owner's pick for every guest page).
  */
-export function LanguageSwitcherIcon({ scrolled }: Props) {
+export function LanguageSwitcherIcon({ scrolled, inkFromLg = false }: Props) {
   const locale = useLocale();
   const t = useTranslations("bookingMenu");
   const router = useRouter();
@@ -31,7 +33,7 @@ export function LanguageSwitcherIcon({ scrolled }: Props) {
   };
 
   const code = (lang: Locale) => (
-    <span className={lang === current ? "font-semibold" : scrolled ? "text-ink-2" : "text-white"}>{lang.toUpperCase()}</span>
+    <span className={lang === current ? "font-semibold" : scrolled ? "text-ink-2" : inkFromLg ? "text-white lg:text-ink-2" : "text-white"}>{lang.toUpperCase()}</span>
   );
 
   // Focus: Pine on the solid header, white over the hero photo. The name keeps the visible letters, for voice control,
@@ -42,12 +44,16 @@ export function LanguageSwitcherIcon({ scrolled }: Props) {
       onClick={switchLocale}
       title={t("languageAria")}
       className={`inline-flex h-11 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-full px-2.5 text-sm leading-none transition-colors outline-none focus-visible:ring-2 ${
-        scrolled ? "text-ink hover:bg-mist focus-visible:ring-pine focus-visible:ring-offset-2" : "text-white hover:bg-white/10 focus-visible:ring-white"
+        scrolled
+          ? "text-ink hover:bg-mist focus-visible:ring-pine focus-visible:ring-offset-2"
+          : inkFromLg
+            ? "text-white hover:bg-white/10 focus-visible:ring-white lg:text-ink lg:hover:bg-mist lg:focus-visible:ring-pine lg:focus-visible:ring-offset-2"
+            : "text-white hover:bg-white/10 focus-visible:ring-white"
       } ${isPending ? "opacity-60" : ""}`}
     >
       <span className="sr-only">{t("languageAria")} </span>
       <span>
-        {code("th")} <span className={scrolled ? "text-line-strong" : "text-white/60"}>/</span> {code("en")}
+        {code("th")} <span className={scrolled ? "text-line-strong" : inkFromLg ? "text-white/60 lg:text-line-strong" : "text-white/60"}>/</span> {code("en")}
       </span>
     </button>
   );

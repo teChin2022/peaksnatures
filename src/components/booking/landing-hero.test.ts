@@ -1,104 +1,106 @@
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { LandingHero } from "@/components/booking/landing-hero";
+import { LandingIntro } from "@/components/booking/landing-hero";
 
 const intl = vi.hoisted(() => ({ locale: "th" }));
+const t = (key: string, values?: Record<string, unknown>) => (values ? `${key}(${Object.values(values).join(",")})` : key);
 vi.mock("next-intl/server", () => ({
-  getTranslations: async () => (key: string, values?: Record<string, unknown>) =>
-    values ? `${key}(${Object.values(values).join(",")})` : key,
+  getTranslations: async () => t,
   getLocale: async () => intl.locale,
 }));
+vi.mock("next-intl", () => ({ useTranslations: () => t, useLocale: () => intl.locale }));
 
 beforeEach(() => {
   intl.locale = "th";
 });
 
-const hero = async ({
-  bookingDisabled,
-  name = "บ้านริมธาร",
-  tagline = "ตื่นมากับทะเลหมอก",
-  heroImageUrl = null,
-  province = null,
-}: { bookingDisabled?: boolean; name?: string; tagline?: string; heroImageUrl?: string | null; province?: string | null } = {}) =>
+type Props = Parameters<typeof LandingIntro>[0];
+const intro = async (props: Partial<Props> = {}) =>
   renderToStaticMarkup(
-    await LandingHero({
-      name,
-      tagline,
-      heroImageUrl,
-      discoverHref: "#gallery",
-      bookingDisabled,
-      province,
+    await LandingIntro({
+      name: "บ้านริมธาร",
+      tagline: "ตื่นมากับทะเลหมอก",
+      description: "<p>บ้านไม้ริมลำธาร</p>",
+      location: "ต.เมืองก๋าย อ.แม่แตง จ.เชียงใหม่",
+      photos: ["/a.jpg", "/b.jpg", "/c.jpg"],
+      heroImageUrl: null,
+      verified: false,
+      averageRating: 4.8,
+      reviewCount: 12,
+      maxGuests: 6,
+      amenities: ["ไวไฟ (WiFi)", "ที่จอดรถ", "วิวภูเขา", "อาหารเช้า"],
+      bookCard: createElement("aside", { id: "card" }),
+      ...props,
     }),
   );
 
-const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-
-describe("LandingHero", () => {
-  it("says only the homestay's name and tagline, then the cue to scroll", async () => {
-    expect(text(await hero())).toBe("บ้านริมธาร ตื่นมากับทะเลหมอก discover");
+describe("LandingIntro", () => {
+  it("names the place in the one h1, with where it is and its tagline", async () => {
+    const html = await intro();
+    expect(html.match(/<h1/g)).toHaveLength(1);
+    expect(html).toMatch(/<h1[^>]*>บ้านริมธาร<\/h1>/);
+    expect(html).toContain("ต.เมืองก๋าย อ.แม่แตง จ.เชียงใหม่");
+    expect(html).toContain("ตื่นมากับทะเลหมอก");
+    expect(html).toContain("บ้านไม้ริมลำธาร");
   });
 
-  it("says up front when the host can't take bookings", async () => {
-    expect(await hero()).not.toContain("unavailableTitle");
-    expect(await hero({ bookingDisabled: true })).toContain("unavailableTitle");
+  it("places the booking card it is given beside the photos", async () => {
+    expect(await intro()).toContain('<aside id="card"></aside>');
   });
 
-  it("keeps each word of the name whole, so a Thai name wraps at its spaces", async () => {
-    const html = await hero({ name: "อิงค์เขาแคมป์ปิ้ง ม่อนเงาะ" });
-    expect(html).toContain('<span class="inline-block max-w-full">อิงค์เขาแคมป์ปิ้ง</span> <span class="inline-block max-w-full">ม่อนเงาะ</span>');
+  // The comp's breadcrumb: shown from lg, read by screen readers everywhere, and still the BreadcrumbList for search.
+  it("keeps the breadcrumb and its structured data", async () => {
+    const html = await intro();
+    expect(html).toMatch(/<nav aria-label="Breadcrumb" class="sr-only[^"]*lg:not-sr-only/);
+    expect(html).toContain('"@type":"BreadcrumbList"');
   });
 
-  it("centres the name and tagline over the photo", async () => {
-    const html = await hero();
-    expect(html).toMatch(/<section class="[^"]*\bitems-center\b[^"]*\bjustify-center\b/);
-    expect(html).toMatch(/<div class="[^"]*\btext-center\b[^"]*"><h1/);
+  it("links the rating to the reviews, and says it with its scale to screen readers", async () => {
+    const html = await intro();
+    expect(html).toContain('href="#reviews"');
+    expect(html).toContain("averageOutOf5(4.8)");
   });
 
-  // Critique 2026-12-15 (F30): alt={name} made a screen reader read the name twice, the h1 sitting on the photo.
-  it("leaves the photo behind the name out of the reading order", async () => {
-    const html = await hero({ heroImageUrl: "https://x.example/hero.webp" });
-    expect(html).toMatch(/<img[^>]*alt=""/);
-    expect(html).not.toMatch(/<img[^>]*alt="บ้านริมธาร"/);
+  it("shows no rating before the first review", async () => {
+    expect(await intro({ reviewCount: 0, averageRating: 0 })).not.toContain('href="#reviews"');
   });
 
-  it("scrolls on to the section it is given", async () => {
-    expect(await hero()).toContain('href="#gallery"');
+  it("badges a verified host only", async () => {
+    expect(await intro()).not.toContain("verifiedHost");
+    expect(await intro({ verified: true })).toContain("verifiedHost");
   });
 
-  // Critique 2026-12-15 (F35): italic followed the page's language, so an English page without a translation slanted
-  // the host's Thai tagline (Thai has no italic face: the browser fakes one). It follows the tagline's own script now.
-  it("slants a Latin tagline only, on either language's page", async () => {
-    const taglineClass = (html: string, tagline: string) => html.match(new RegExp(`<p class="([^"]*)">${tagline}</p>`))![1];
-    expect(taglineClass(await hero(), "ตื่นมากับทะเลหมอก")).not.toMatch(/\bitalic\b/);
-    expect(taglineClass(await hero({ tagline: "Wake above the clouds" }), "Wake above the clouds")).toMatch(/\bitalic\b/);
+  it("leads the facts with the capacity, then the first three amenities", async () => {
+    const facts = (await intro()).match(/<ul class="order-3 grid[^"]*"[^>]*>.*?<\/ul>/)![0];
+    expect(facts.match(/<li/g)).toHaveLength(4);
+    expect(facts).toContain("upToGuests(6)");
+    expect(facts).toContain("ที่จอดรถ");
+    expect(facts).not.toContain("อาหารเช้า");
+  });
+
+  // As the amenities list does: the Thai page drops a preset's English gloss.
+  it("drops the English gloss from an amenity on the Thai page only", async () => {
+    expect(await intro()).toContain(">ไวไฟ</span>");
     intl.locale = "en";
-    expect(taglineClass(await hero(), "ตื่นมากับทะเลหมอก")).not.toMatch(/\bitalic\b/);
-    expect(taglineClass(await hero({ tagline: "Wake above the clouds" }), "Wake above the clouds")).toMatch(/\bitalic\b/);
+    expect(await intro()).toContain(">ไวไฟ (WiFi)</span>");
   });
 
-  it("slants the scroll cue on the English page only: it is the page's own copy", async () => {
-    expect(await hero()).not.toMatch(/class="[^"]*\bitalic\b[^"]*">discover/);
-    intl.locale = "en";
-    expect(await hero()).toMatch(/class="[^"]*\bitalic\b[^"]*">discover/);
-  });
-});
-
-// Re-critique 2026-12-16 (F10): the province first appeared about 1,850px down. Owner: a pin and the province under the
-// tagline, in the page's language; no line when the address names none.
-describe("LandingHero place line", () => {
-  it("names the province under the tagline, in the page's language", async () => {
-    expect(text(await hero({ province: "chiang_mai" }))).toContain("heroProvince(เชียงใหม่)");
-    intl.locale = "en";
-    expect(text(await hero({ province: "chiang_mai" }))).toContain("heroProvince(Chiang Mai)");
+  it("leaves out the capacity without open houses, and the facts row with nothing to say", async () => {
+    expect(await intro({ maxGuests: 0 })).not.toContain("upToGuests");
+    expect(await intro({ maxGuests: 0, amenities: [] })).not.toMatch(/<ul class="order-3 grid/);
   });
 
-  it("says nothing about the place when the address names no province", async () => {
-    expect(await hero()).not.toContain("heroProvince");
+  it("leaves out an empty description", async () => {
+    expect(await intro({ description: "" })).not.toContain("readMore");
+    expect(await intro({ description: "" })).not.toContain('class="order-6');
   });
 
-  it("keeps the place line solid white: 15px at white/90 fell under 4.5:1 on a bright photo", async () => {
-    const html = await hero({ province: "chiang_mai" });
-    const line = html.match(/<p[^>]*>(?:(?!<\/p>).)*heroProvince/)![0];
-    expect(line).not.toMatch(/text-white\/\d/);
+  // The faint landscape behind the title is decoration: alt="" keeps it out of the reading order.
+  it("puts the main photo faintly behind the top from lg, out of the reading order", async () => {
+    expect(await intro()).not.toContain("hidden h-[620px]");
+    const html = await intro({ heroImageUrl: "https://x.example/hero.webp" });
+    const backdrop = html.match(/<div aria-hidden="true" class="[^"]*h-\[620px\][^"]*">.*?<\/div>/)![0];
+    expect(backdrop).toMatch(/<img[^>]*alt=""/);
   });
 });

@@ -1,6 +1,7 @@
 import Image from "next/image";
 import { MapPin, Phone } from "lucide-react";
-import { useLocale, useTranslations } from "next-intl";
+import { Fragment, type ReactNode } from "react";
+import { useTranslations } from "next-intl";
 import { hasThai, lineUrl } from "@/lib/utils";
 import { formatThaiPhone } from "@/lib/format-phone";
 
@@ -13,10 +14,16 @@ interface SocialLinks {
 
 interface BookingFooterProps {
   homestayName: string;
+  slug: string;
   logoUrl?: string | null;
+  tagline?: string | null;
   location: string;
   hostPhone?: string | null;
   socialLinks?: SocialLinks;
+  /** The landing's section links (its header's); elsewhere one link back to the landing. */
+  aboutLinks?: { href: string; label: string }[];
+  /** The host wrote policies, so the landing's #policies card renders. */
+  hasPolicies?: boolean;
 }
 
 function FacebookIcon({ className }: { className?: string }) {
@@ -52,97 +59,95 @@ export function LineIcon({ className }: { className?: string }) {
   );
 }
 
-// Focus ring in the light variant: the footer is the dark Charcoal band.
+// The base outline is near invisible on this dark ground: a white ring for every link.
 const FOCUS_RING = "outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-pine-deep";
 const SOCIAL_ICON_CLASS =
   `inline-flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-pine-mist transition-colors duration-200 hover:bg-pine hover:text-white ${FOCUS_RING}`;
+const LINK = `rounded-sm transition-colors hover:text-white ${FOCUS_RING}`;
 
+/** One link column: a white heading over Fog links, as in the platform footer. */
+function Column({ title, children, className = "" }: { title: string; children: ReactNode; className?: string }) {
+  return (
+    <div className={className}>
+      <h2 className="mb-4 text-sm font-semibold text-white">{title}</h2>
+      <ul className="space-y-3 text-sm text-fog">{children}</ul>
+    </div>
+  );
+}
+
+/**
+ * The homestay pages' footer (/[slug] and /book) in the platform footer's design (redesign 2026-12-20, owner): the
+ * name, then link columns, over a faint ridge line. White-label: the homestay's own name, links and contact, never
+ * Peaksnature's (owner, critique 2026-12-15).
+ */
 export function BookingFooter({
   homestayName,
+  slug,
   logoUrl,
+  tagline,
   location,
   hostPhone,
   socialLinks,
+  aboutLinks,
+  hasPolicies = false,
 }: BookingFooterProps) {
   const t = useTranslations("bookingFooter");
-  const tc = useTranslations("common");
-  // Spaced capitals for Latin only: letter-spacing breaks Thai vowel and tone marks. The labels are the page's copy;
-  // the name is the host's, and can be Thai on the English page.
-  const latin = useLocale() === "en";
+  const tf = useTranslations("home.footer");
+  const tm = useTranslations("bookingMenu");
+  const tr = useTranslations("reviews");
+  const tl = useTranslations("landing");
 
   const hasSocials = socialLinks && (
     socialLinks.facebook_url || socialLinks.instagram_url ||
     socialLinks.tiktok_url || socialLinks.line_id
   );
+  const about = aboutLinks ?? [{ href: `/${slug}`, label: tl("viewDetails") }];
 
   return (
-    <footer className="bg-pine-deep">
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-        {/* Brand + socials | Contact — stacked and centred on mobile, side by side from sm */}
-        <div className="mb-8 flex flex-col items-center gap-8 text-center sm:flex-row sm:items-start sm:justify-between sm:text-left">
-          <div className="flex flex-col items-center gap-4 sm:items-start">
-            {/* Logo + Name */}
+    <footer className="relative overflow-hidden bg-pine-deep text-white">
+      {/* Two faint ridges along the bottom edge, as in the platform footer; decoration only. */}
+      <svg aria-hidden="true" viewBox="0 0 1440 140" preserveAspectRatio="none" className="pointer-events-none absolute inset-x-0 bottom-0 h-32 w-full">
+        <path fill="rgb(255 255 255 / .035)" d="M0 140V78l120-34 110 30 130-52 140 44 100-22 150 40 130-56 140 42 120-30 140 36 160-50v122z" />
+        <path fill="rgb(255 255 255 / .04)" d="M0 140v-30l160-26 140 22 170-34 150 30 140-18 160 26 150-28 180 24 190-20v54z" />
+      </svg>
+      <div className="relative mx-auto max-w-7xl px-4 pt-12 pb-8 sm:px-6 lg:px-8 lg:pt-16">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-10 lg:grid-cols-[1.3fr_1fr_1fr_1fr_1.15fr]">
+          <div className="col-span-2 lg:col-span-1 lg:border-r lg:border-white/15 lg:pr-6">
             <div className="flex items-center gap-3">
               {logoUrl && (
-                <Image
-                  src={logoUrl}
-                  alt={homestayName}
-                  width={40}
-                  height={40}
-                  className="h-10 w-10 rounded-full object-cover ring-1 ring-white/15"
-                />
+                <Image src={logoUrl} alt="" width={40} height={40} className="size-10 rounded-full object-cover ring-1 ring-white/15" />
               )}
-              <div className="text-left">
-                <h3 className={`font-serif text-[22px] text-white ${hasThai(homestayName) ? "" : "tracking-wide"}`}>
-                  {homestayName}
-                </h3>
-              </div>
+              {/* Tracked only when the name is Latin: letter-spacing breaks Thai vowel and tone marks (critique 2026-12-15). */}
+              {/* Words stay whole, so a Thai name wraps at its spaces, not mid-word ("ม่อน|เงาะ"). */}
+              <p className={`text-[1.625rem] leading-tight font-bold ${hasThai(homestayName) ? "" : "tracking-wide"}`}>
+                {homestayName.split(" ").map((word, i) => (
+                  <Fragment key={i}>
+                    {i > 0 && " "}
+                    <span className="inline-block max-w-full">{word}</span>
+                  </Fragment>
+                ))}
+              </p>
             </div>
-
-            {/* Social icons — tucked right under brand */}
+            {tagline && <p className="mt-2 max-w-[280px] text-sm leading-relaxed text-fog">{tagline}</p>}
             {hasSocials && (
-              <div className="flex items-center gap-2">
+              <div className="mt-4 flex items-center gap-2">
                 {socialLinks.facebook_url && (
-                  <a
-                    href={socialLinks.facebook_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={SOCIAL_ICON_CLASS}
-                    aria-label="Facebook"
-                  >
+                  <a href={socialLinks.facebook_url} target="_blank" rel="noopener noreferrer" className={SOCIAL_ICON_CLASS} aria-label="Facebook">
                     <FacebookIcon className="h-4 w-4" />
                   </a>
                 )}
                 {socialLinks.instagram_url && (
-                  <a
-                    href={socialLinks.instagram_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={SOCIAL_ICON_CLASS}
-                    aria-label="Instagram"
-                  >
+                  <a href={socialLinks.instagram_url} target="_blank" rel="noopener noreferrer" className={SOCIAL_ICON_CLASS} aria-label="Instagram">
                     <InstagramIcon className="h-4 w-4" />
                   </a>
                 )}
                 {socialLinks.tiktok_url && (
-                  <a
-                    href={socialLinks.tiktok_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={SOCIAL_ICON_CLASS}
-                    aria-label="TikTok"
-                  >
+                  <a href={socialLinks.tiktok_url} target="_blank" rel="noopener noreferrer" className={SOCIAL_ICON_CLASS} aria-label="TikTok">
                     <TikTokIcon className="h-4 w-4" />
                   </a>
                 )}
                 {socialLinks.line_id && (
-                  <a
-                    href={lineUrl(socialLinks.line_id)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={SOCIAL_ICON_CLASS}
-                    aria-label="LINE"
-                  >
+                  <a href={lineUrl(socialLinks.line_id)} target="_blank" rel="noopener noreferrer" className={SOCIAL_ICON_CLASS} aria-label="LINE">
                     <LineIcon className="h-4 w-4" />
                   </a>
                 )}
@@ -150,54 +155,51 @@ export function BookingFooter({
             )}
           </div>
 
-          {/* Contact */}
-          <div className="flex flex-col items-center gap-2.5 sm:items-start">
-            <p className={`text-xs font-semibold text-fog ${latin ? "uppercase tracking-[0.15em]" : ""}`}>{t("contact")}</p>
-            <p className="flex items-start gap-2 text-sm text-fog">
-              <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-line-strong" />
-              <span>{location}</span>
-            </p>
-            {hostPhone && (
-              <a
-                href={`tel:${hostPhone}`}
-                className={`flex min-h-11 items-center gap-2 rounded-sm text-sm text-fog transition-colors hover:text-white ${FOCUS_RING}`}
-              >
-                <Phone className="h-4 w-4 shrink-0 text-line-strong" />
-                {/* 0812345678 → 081-234-5678; any other shape is shown as entered */}
-                {formatThaiPhone(hostPhone)}
-              </a>
+          <Column title={tf("about")}>
+            {about.map((link) => (
+              <li key={link.href}>
+                <a href={link.href} className={LINK}>{link.label}</a>
+              </li>
+            ))}
+          </Column>
+
+          <Column title={tm("myBooking")}>
+            <li><a href={`/${slug}/check-in-out`} className={LINK}>{tm("checkInOut")}</a></li>
+            <li><a href={`/${slug}/change-booking`} className={LINK}>{tm("changeBooking")}</a></li>
+            <li><a href={`/${slug}/reviews`} className={LINK}>{tr("writeReview")}</a></li>
+          </Column>
+
+          <Column title={tf("policies")}>
+            {hasPolicies && (
+              <li><a href={`/${slug}#policies`} className={LINK}>{t("hostPolicies")}</a></li>
             )}
-          </div>
+            <li><a href="/legal#privacy" target="_blank" rel="noopener noreferrer" className={LINK}>{tf("privacy")}</a></li>
+            <li><a href="/legal#terms" target="_blank" rel="noopener noreferrer" className={LINK}>{tf("terms")}</a></li>
+          </Column>
+
+          {/* Full width on phones: in half a row the address broke mid-word ("ต.เมือ|งก๋าย"). */}
+          <Column title={t("contact")} className="col-span-2 lg:col-span-1">
+            {location.trim() && (
+              <li className="flex items-start gap-2">
+                <MapPin aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-line-strong" />
+                <span>{location}</span>
+              </li>
+            )}
+            {hostPhone && (
+              <li>
+                <a href={`tel:${hostPhone}`} className={`inline-flex items-center gap-2 ${LINK}`}>
+                  <Phone aria-hidden className="h-4 w-4 shrink-0 text-line-strong" />
+                  {/* 0812345678 → 081-234-5678; any other shape is shown as entered */}
+                  {formatThaiPhone(hostPhone)}
+                </a>
+              </li>
+            )}
+          </Column>
         </div>
 
-        {/* Divider */}
-        <div className="h-px w-full bg-white/15 mb-5" />
-
-        {/* Bottom bar: copyright + legal */}
-        <div className="flex flex-col items-center gap-2 sm:flex-row sm:justify-between">
-          <p className="text-xs text-fog">
-            {/* Names the homestay: "© 2026 สงวนลิขสิทธิ์" named no one (critique 2026-12-15; white-label, owner's pick). */}
-            {t("copyright", { year: String(new Date().getFullYear()), name: homestayName })}
-          </p>
-          <div className="flex items-center gap-3">
-            <a
-              href="/legal#privacy"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`inline-flex min-h-11 items-center rounded-sm text-xs text-fog hover:text-white transition-colors ${FOCUS_RING}`}
-            >
-              {tc("privacy")}
-            </a>
-            <span className="text-xs text-white/30">|</span>
-            <a
-              href="/legal#terms"
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`inline-flex min-h-11 items-center rounded-sm text-xs text-fog hover:text-white transition-colors ${FOCUS_RING}`}
-            >
-              {tc("terms")}
-            </a>
-          </div>
+        <div className="mt-12 border-t border-white/15 pt-6 text-xs text-fog">
+          {/* Names the homestay: "© 2026 สงวนลิขสิทธิ์" named no one (critique 2026-12-15; white-label, owner's pick). */}
+          <p>{t("copyright", { year: String(new Date().getFullYear()), name: homestayName })}</p>
         </div>
       </div>
     </footer>

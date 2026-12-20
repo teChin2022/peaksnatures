@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { act, createElement, type ComponentProps } from "react";
+import { act, createElement, Fragment, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HostLocationSection } from "@/components/booking/host-location-section";
+import { HostCard, LocationCard } from "@/components/booking/host-location-section";
 
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key, useLocale: () => "en" }));
 
@@ -26,27 +26,34 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const render = (props: Partial<ComponentProps<typeof HostLocationSection>>) =>
+type Props = ComponentProps<typeof HostCard> & ComponentProps<typeof LocationCard>;
+// Both cards, as the page renders them (the host in the row of four, the map beside the rules).
+const render = (props: Partial<Props>) => {
+  const { location = "Chiang Mai", mapEmbedUrl = null, ...host } = props;
   act(() =>
     root.render(
-      createElement(HostLocationSection, {
-        hostName: "Somchai Jaidee",
-        hostPhone: null,
-        facebookUrl: null,
-        hostAvatarUrl: null,
-        isVerified: true,
-        hostCreatedAt: "2024-01-01T00:00:00Z",
-        totalBookings: 12,
-        lastBookingDate: null,
-        location: "Chiang Mai",
-        mapEmbedUrl: null,
-        ...props,
-      }),
+      createElement(
+        Fragment,
+        null,
+        createElement(HostCard, {
+          hostName: "Somchai Jaidee",
+          hostPhone: null,
+          facebookUrl: null,
+          hostAvatarUrl: null,
+          isVerified: true,
+          hostCreatedAt: "2024-01-01T00:00:00Z",
+          totalBookings: 12,
+          lastBookingDate: null,
+          ...host,
+        }),
+        createElement(LocationCard, { location, mapEmbedUrl }),
+      ),
     ),
   );
+};
 
 // Re-critique 2026-12-16 (F2): a share link (maps.app.goo.gl) became an iframe Google and the CSP refuse: a blank box.
-describe("HostLocationSection map", () => {
+describe("LocationCard", () => {
   const embed = "https://www.google.com/maps/embed?pb=!1m18!2d98.88!3d19.12";
 
   it("embeds a Google Maps embed link, with the address and directions under it", () => {
@@ -62,7 +69,7 @@ describe("HostLocationSection map", () => {
   });
 });
 
-describe("HostLocationSection trust signals", () => {
+describe("HostCard", () => {
   // The footer below wrote 062-206-6259 while this card wrote 0622066259 (critique 2026-12-13).
   it("shows the phone as the footer does, 062-206-6259, and calls the number as stored", () => {
     render({ hostPhone: "0622066259" });
@@ -78,7 +85,7 @@ describe("HostLocationSection trust signals", () => {
     const chat = container.querySelector('a[href="https://m.me/baanmonmok"]')!;
     expect(call.className).not.toMatch(/\bbg-pine\b/);
     expect(call.className).toContain("border-line-strong");
-    expect(call.className.replace(/\s+/g, " ")).toBe(chat.className.replace(/\s+/g, " ").replace("shrink-0 ", ""));
+    expect(call.className).toBe(chat.className);
   });
 
   it("offers a Messenger chat beside the phone, opening outside the page, and no LINE button", () => {
@@ -151,6 +158,16 @@ describe("HostLocationSection trust signals", () => {
     const dot = line.querySelector("span[aria-hidden]")!;
     expect(dot.className).toMatch(/\bbg-ink-2\b/);
     expect(dot.className).not.toMatch(/\bbg-pine\b/);
+  });
+
+  // The comp: "N months hosting · N bookings" in one line; zero bookings are left out rather than shown as a gap.
+  it("sums up the track record in one line, leaving out zero bookings", () => {
+    render({ hostCreatedAt: "2026-01-01T00:00:00Z" });
+    const line = [...container.querySelectorAll("p")].find((p) => p.textContent?.includes("monthsHosting"))!;
+    expect(line.textContent).toBe("10 monthsHosting · 12 totalBookings");
+    render({ totalBookings: 0, hostCreatedAt: "2023-01-01T00:00:00Z" });
+    const quiet = [...container.querySelectorAll("p")].find((p) => p.textContent?.includes("yearsHosting"))!;
+    expect(quiet.textContent).toBe("3 yearsHosting");
   });
 
   it("shows a last booking from the past 30 days", () => {

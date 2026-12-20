@@ -32,7 +32,8 @@
     "lastBooking": "การจองล่าสุด",
     "chatOnLine": "แชทผ่าน LINE",
     "chatOnMessenger": "แชทผ่าน Messenger",
-    "openFacebookPage": "เปิดเพจ Facebook"
+    "openFacebookPage": "เปิดเพจ Facebook",
+    "title": "เจ้าของที่พัก"
   },
   "common": {
     "editorBold": "ตัวหนา",
@@ -216,7 +217,8 @@
   "gallery": {
     "title": "บรรยากาศ",
     "showAll": "แสดงรูปทั้งหมด",
-    "photoAlt": "{name} รูปที่ {number}"
+    "photoAlt": "{name} รูปที่ {number}",
+    "showAllCount": "ดูทั้งหมด {count} รูป"
   },
   "availability": {
     "title": "ปฏิทินบ้านพักว่าง",
@@ -253,7 +255,7 @@
     "noItems": "ไม่มีกฎที่พักระบุไว้"
   },
   "checkInInfo": {
-    "title": "ข้อมูลสำคัญก่อนเข้าพัก",
+    "title": "รายละเอียดการเช็คอิน",
     "readMore": "อ่านเพิ่มเติม"
   },
   "policies": {
@@ -280,7 +282,18 @@
     "discover": "สำรวจที่พัก",
     "heroProvince": "จังหวัด{province}",
     "meetHost": "รู้จักเจ้าของที่พัก",
-    "viewDetails": "ดูรายละเอียดที่พัก"
+    "viewDetails": "ดูรายละเอียดที่พัก",
+    "home": "หน้าหลัก",
+    "beforeStay": "ข้อมูลสำคัญก่อนเข้าพัก",
+    "photoCount": "{count} รูป",
+    "bookCard": {
+      "checkIn": "วันที่เข้าพัก",
+      "checkOut": "วันที่ออก",
+      "pickCheckIn": "เลือกวันที่เข้าพัก",
+      "pickCheckOut": "เลือกวันที่ออก",
+      "pickDates": "เลือกวันที่",
+      "note": "เลือกวันเข้าพัก แล้วดูราคาจริงก่อนยืนยันการจอง"
+    }
   },
   "rooms": {
     "title": "บ้านพักและราคา",
@@ -323,7 +336,12 @@
     "temporarilyClosed": "บ้านพักนี้ปิดให้บริการชั่วคราวเพื่อการปรับปรุง",
     "ratePrice": "ราคาปกติ",
     "priceTonight": "ราคา",
-    "stayPriceNights": "สำหรับ {count} คืน"
+    "stayPriceNights": "สำหรับ {count} คืน",
+    "chooseTitle": "เลือกบ้านพักของคุณ",
+    "chooseSubtitle": "เลือกบ้านพักที่เหมาะกับการพักผ่อนของคุณ",
+    "unitCount": "มี {count} หลัง",
+    "chooseHouse": "เลือกบ้านพัก",
+    "viewAllDates": "ดูวันว่างและราคาทั้งหมด"
   },
   "booking": {
     "title": "จองที่พัก",
@@ -1960,6 +1978,7 @@
   },
   "bookingFooter": {
     "contact": "ติดต่อ",
+    "hostPolicies": "นโยบายของที่พัก",
     "poweredBy": "ขับเคลื่อนโดย",
     "copyright": "© {year} {name} สงวนลิขสิทธิ์"
   },
@@ -2031,7 +2050,8 @@
     "tagGoodValue": "คุ้มค่า",
     "tagFamilyFriendly": "เหมาะกับครอบครัว",
     "tagRomantic": "โรแมนติก",
-    "tagGoodWifi": "Wi-Fi ดี"
+    "tagGoodWifi": "Wi-Fi ดี",
+    "fromGuests": "รีวิวจากผู้เข้าพัก"
   },
   "reviewsPage": {
     "title": "เขียนรีวิว",

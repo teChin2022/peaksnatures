@@ -3,7 +3,6 @@
 import { useTranslations } from "next-intl";
 
 import { ExpandableText } from "@/components/booking/expandable-text";
-import { SectionHeading } from "@/components/booking/section-mark";
 
 interface CheckInInfoSectionProps {
   content: string | null;
@@ -20,14 +19,11 @@ export function CheckInInfoSection({ content }: CheckInInfoSectionProps) {
 
   if (isEmptyRichText(content)) return null;
 
-  // A column of the page's check-in + policies pair (side by side from lg); the page gives the container.
+  // A card of the fine print under the map (redesign 2026-12-20); the page gives the column. The text keeps a reading width.
   return (
-    <section className="min-w-0 scroll-mt-20">
-      {/* Fine print: the smaller, unnumbered heading tier (critique 2026-12-15). */}
-      <SectionHeading minor>{t("title")}</SectionHeading>
-      <div className="mt-5 rounded-[20px] bg-white px-6 py-6 md:px-10 md:py-8">
-        <ExpandableText html={content as string} clampClassName="line-clamp-6 sm:line-clamp-10" fadeClassName="from-white via-white/80" />
-      </div>
+    <section id="check-in-info" className="min-w-0 scroll-mt-20 rounded-[14px] bg-white p-5 shadow-soft md:px-8 md:py-6">
+      <h2 className="mb-3 text-base font-bold text-ink">{t("title")}</h2>
+      <ExpandableText html={content as string} className="max-w-2xl" clampClassName="line-clamp-6 sm:line-clamp-10" fadeClassName="from-white via-white/80" />
     </section>
   );
 }

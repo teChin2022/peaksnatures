@@ -281,9 +281,11 @@ keeps its own). Applies to the guest pages only; `brand` and
 - **Fog** `#B9C4BD`: secondary text and links on Pine Deep (8.81:1), as in
   both footers; white for anything that must stand out there.
 - **Line** `#D9DDD6` dividers; **Line Strong** `#8A948F` secondary-button
-  borders and the section-mark rule.
+  borders.
 - **Star** `#8A6A2F` rating stars. **Dawn** `#B8935A` is decorative only.
-- Shapes: cards 20px, tiles 16px, every button a pill. Secondary buttons are
+- Shapes: cards 20px, tiles 16px, every button a pill. `/[slug]` since the
+  2026-12-20 redesign: cards and photo grids 14px, its bottom bar 18px with
+  a 12px white จองเลย (the comp's). Secondary buttons are
   a Line Strong outline on transparent; over a photo the primary turns white
   with Pine Deep text.
 
@@ -295,7 +297,7 @@ keeps its own). Applies to the guest pages only; `brand` and
 - **Sand** (`earth-200`, #e0d5c8): dividers, card borders, chip fill. Not a
   text colour, and not enough on its own to outline an input (1.45:1).
 - **Driftwood** (`earth-300`, #c9b9a6) and **Clay** (`earth-400`, #a89279):
-  decorative lines and icons only, such as the section-mark rule (1.91:1 and
+  decorative lines and icons only (1.91:1 and
   2.98:1 on white: never text). On the dark Charcoal band, `earth-300` is the
   lightest-coloured *text* that passes (6.86:1).
 - **Bark Light** (`earth-500`, #8d7560): input borders (4.33:1, above the
@@ -355,25 +357,18 @@ showed). Anuphan's
 variable axis stops at 700, so `font-extrabold` renders at 700.
 
 ### Hierarchy
-- **Display** (serif 400): the homestay hero name on `/[slug]`, `text-5xl` →
-  `sm:text-6xl` → `md:text-7xl` → `lg:text-8xl` (48 → 60 → 72 → 96px,
-  leading 1.15).
+- **Homestay `/[slug]`** (owner's comps, redesign 2026-12-20): headings are
+  bold sans too, as on `/`. The name 28 → 40px (leading 1.3, 1.25 from lg);
+  section and card headings 22px and 16px; the tagline 20px; the booking
+  card's price 34px and a house card's 19px, Pine, `lining-nums`. The header
+  and footer name the homestay in bold sans. The serif stays on `/book`.
 - **Platform home `/`** (owner's comp, 2026-12-19): every heading is bold sans
   (Anuphan 700), not the serif. Hero 32 → 40 → 44px (leading 1.25, 1.2 at
   lg); section headings 24 → 30px; the list's label is a 32×2 Pine rule and
   14px semibold Pine text. The wordmark in the header and footer is bold sans
-  too. The serif stays on `/[slug]` and `/book`.
-- **Headline** (serif 400, leading 1.22): `/[slug]` chapter headings
-  (`SectionHeading`), `text-3xl` → `md:text-4xl` → `lg:text-5xl` (30 → 36 →
-  48px); the fine-print tier (`SectionHeading minor`: amenities, rules,
-  check-in, policies) 24 → 30px. The closing band runs 36 → 48 → 60px.
+  too. The serif stays on `/book`.
 - **Title** (serif 400, `text-2xl`, 24px): card titles; on `/book` house
   names and checkout step headings go 24 → 28px from md.
-- **Figure** (serif 400, `lining-nums`): the `/[slug]` rating score 72 →
-  84px (48px with few reviews), host figures 30px.
-- **Lead** (sans 400, `text-lg` → `md:text-xl`, 18 → 20px, leading-relaxed):
-  the `/[slug]` About description, the page's one opening paragraph. Sans,
-  like all reading text: it was serif until the 2026-12-15 critique (owner).
 - **Price** (serif 400, `text-3xl`, 30px, `tabular-nums`): nightly prices on
   house rows; the `฿` and "/คืน" sit beside it in body-sm.
 - **Body** (sans 400, 16px, `leading-relaxed` 1.625): running text and every
@@ -389,17 +384,13 @@ variable axis stops at 700, so `font-extrabold` renders at 700.
 The guest pages (`/[slug]`, `/[slug]/book`) set some roles in px between the
 Tailwind steps, sized for Thai at phone widths. They are part of the system,
 recorded here after the 2026-12-15 critique (owner: document, don't snap):
-- **34 / 28px** serif, leading 1.3: house names on the `/[slug]` house cards
-  (28px on phones, 34px from md).
-- **26px** serif: the host's name in the host card.
-- **22px** serif: the homestay name in the footer; empty-state titles on
-  `/book`.
-- **17px** sans: FAQ questions, checkout section titles, the closing band's
-  button.
+- **22px** serif: empty-state titles on `/book`. On `/[slug]` (bold sans
+  since 2026-12-20): section headings 22px, the footer name 26px.
+- **17px** sans: checkout section titles on `/book`.
 - **15px** sans: the guest pages' UI text: buttons, links, "read more",
-  list rows, contact pills, the About facts line.
+  list rows, the address line.
 - **13px** sans: meta on the guest pages: impression chips, the price label,
-  the phone bar's stay line, helper lines in checkout.
+  badges, contact pills, the phone bar's stay line, helper lines in checkout.
 
 Use these steps for their roles on the guest pages; dashboard and admin keep
 the Tailwind steps above.
@@ -410,8 +401,7 @@ Tracking pulls Thai vowels and tone marks away from their consonants. Gate it
 UI copy on the locale (`src/components/full-screen-menu.tsx`, the footer's
 labels); gate host text (names, taglines) on its script with `hasThai`
 (`src/lib/utils.ts`), since it stays Thai on the English page when untranslated
-(`booking-footer.tsx`, `landing-hero.tsx`). `SectionMark` keeps its tracked
-numerals Latin.
+(`booking-footer.tsx`).
 
 **The Upright Thai Rule.** Never italicise Thai. Noto Serif Thai ships no
 italic, so the browser fakes a slant. Emphasise with Forest colour or weight.
@@ -467,10 +457,12 @@ layers that float above the page, and its job is separation, not decoration.
 ### Named Rules
 **The Flat-at-Rest Rule.** Cards, buttons and inputs carry no shadow at rest.
 `shadow-lg`/`shadow-xl` on a CTA or a summary card, and hover lift on a card
-that is not a link, are drift. One exception, on the platform home `/` only
-(owner's comp, 2026-12-19): its white cards and photo tiles sit on Mist with
-`shadow-soft` (`globals.css`: a 1px and a 24px Ink-tinted shadow, both faint),
-and the hero search panel with `shadow-md`.
+that is not a link, are drift. One exception, on the platform home `/`
+(owner's comp, 2026-12-19) and the homestay page `/[slug]` (owner's comps,
+2026-12-20): their white cards and photo tiles sit on Mist with `shadow-soft`
+(`globals.css`: a 1px and a 24px Ink-tinted shadow, both faint), and `/`'s
+hero search panel with `shadow-md`. `/[slug]`'s floating bottom bar carries a
+deeper shadow, since it floats over the page.
 
 ## Shapes
 
@@ -602,13 +594,6 @@ not bubbly.
 - **Empty states:** admin's `EmptyState` pattern: icon, title, one line, one
   action.
 - **Errors:** say what happened and the next step, with a way out.
-
-### Section Mark and Heading (signature)
-The "01 ——" counter above each `/[slug]` landing heading (`SectionMark`):
-Latin numerals carry the spaced-caps look so Thai never gets tracked, a CSS
-counter numbers only sections that render, and the rule draws in once as the
-section enters. `SectionHeading` slides the serif heading up from behind a
-mask padded so Thai marks are not clipped.
 
 ## Do's and Don'ts
 

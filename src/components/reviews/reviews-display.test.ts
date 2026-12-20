@@ -101,10 +101,9 @@ describe("ReviewsDisplay all-reviews modal", () => {
       json: async () => ({ reviews: [review({ id: "m1", bookings: { guest_province: "เชียงใหม่" } })], totalCount: 7 }),
     });
     vi.stubGlobal("fetch", fetchMock);
-    // Seven reviews: one more than the grid shows, so "see all" appears.
     render(Array.from({ length: 7 }, (_, i) => review({ id: `g${i}` })));
 
-    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "seeAllReviews")!.click());
+    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "viewAll")!.click());
 
     expect(fetchMock).toHaveBeenCalledWith("/api/reviews?homestay_id=homestay-1&page=1&limit=20");
     expect(dialogs()[0].textContent).toContain(getProvinceLabel("เชียงใหม่", "en"));
@@ -119,7 +118,7 @@ describe("ReviewsDisplay all-reviews modal", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(Array.from({ length: 7 }, (_, i) => review({ id: `g${i}` })));
 
-    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "seeAllReviews")!.click());
+    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "viewAll")!.click());
 
     const dialog = dialogs()[0];
     expect(dialog.querySelector('[role="alert"]')?.textContent).toBe("loadError");
@@ -149,39 +148,29 @@ describe("ReviewsDisplay photo viewer", () => {
   });
 });
 
-// Critique 2026-12-13: one review got an 84px "5", a swipe strip with nothing to swipe to, and a third of a
-// desktop row. Under 3 reviews the score steps down and the cards fill the row; from 3 the full treatment returns.
-describe("ReviewsDisplay with few reviews", () => {
-  const score = () => container.querySelector("span.lining-nums")!;
-  const cardSlots = () => [...container.querySelectorAll("div.rounded-\\[20px\\].bg-white")].map((card) => card.parentElement!);
-
-  it("shows one review at a modest size: a smaller score, one card at reading width, no swipe strip", () => {
-    render([review()]);
-    expect(score().className).toContain("text-5xl");
-    expect(score().className).not.toContain("md:text-[84px]");
-    const [slot] = cardSlots();
-    expect(slot.className).not.toContain("w-[85%]");
-    expect(slot.parentElement!.className).toContain("max-w-2xl");
-    expect(slot.parentElement!.className).not.toContain("overflow-x-auto");
-  });
-
-  it("puts two reviews side by side from sm, stacked on phones, with no empty third column", () => {
+// Redesign 2026-12-20: a card in the row of four, with the score, the latest review and every review one tap away.
+describe("ReviewsDisplay summary card", () => {
+  it("is the page's #reviews card, with the score out of 5 and the count", () => {
     render([review(), review({ id: "review-2", booking_id: "booking-2" })]);
-    const list = cardSlots()[0].parentElement!;
-    expect(list.className).toContain("sm:grid-cols-2");
-    expect(list.className).not.toContain("lg:grid-cols-3");
-    expect(list.className).not.toContain("overflow-x-auto");
+    const card = container.querySelector("article#reviews")!;
+    expect(card.querySelector("h2")!.textContent).toBe("fromGuests");
+    expect(card.querySelector(".lining-nums")!.textContent).toBe("4.5 / 5");
+    expect(card.textContent).toContain("2 reviewPlural");
   });
 
-  it("keeps the large score and the phone swipe strip from three reviews", () => {
-    render([review(), review({ id: "review-2", booking_id: "booking-2" }), review({ id: "review-3", booking_id: "booking-3" })]);
-    expect(score().className).toContain("md:text-[84px]");
-    const slots = cardSlots();
-    expect(slots).toHaveLength(3);
-    expect(slots[0].className).toContain("w-[85%]");
-    expect(slots[0].parentElement!.className).toContain("lg:grid-cols-3");
+  it("quotes the latest review with words, and offers every review even with one", () => {
+    render([review({ id: "silent", guest_name: "Quiet Guest", comment: null }), review({ id: "review-2", guest_name: "Talking Guest" })]);
+    const quoted = container.querySelector("#reviews .border-t")!;
+    expect(quoted.textContent).toContain("Talking Guest");
+    expect(quoted.textContent).not.toContain("Quiet Guest");
+    render([review()]);
+    expect([...container.querySelectorAll("button")].some((b) => b.textContent === "viewAll")).toBe(true);
+    expect(container.textContent).toContain("1 review");
   });
 });
+
+// The quoted review in the summary card.
+const quotedCard = () => container.querySelector("#reviews .border-t > div")!;
 
 describe("ReviewsDisplay cards", () => {
   // "Read more" once needed over 150 characters, but three lines hold about 100 Thai characters on a phone
@@ -203,7 +192,7 @@ describe("ReviewsDisplay cards", () => {
   // Re-critique 2026-12-16 (F15): screen readers heard "4.1" and a card's "5" with no scale (the stars are hidden).
   it("reads each score with its scale, not the bare number", () => {
     render([review({ rating: 4 })]);
-    const card = container.querySelector("div.rounded-\\[20px\\].bg-white")!;
+    const card = quotedCard();
     expect(card.querySelector(".sr-only")?.textContent).toBe("ratingOutOf5");
     const score = [...card.querySelectorAll("span")].find((s) => s.textContent === "4")!;
     expect(score.getAttribute("aria-hidden")).toBe("true");
@@ -211,7 +200,7 @@ describe("ReviewsDisplay cards", () => {
     expect(score.parentElement!.className).toMatch(/\brelative\b/);
     const summary = container.querySelector(".lining-nums")!;
     expect(summary.getAttribute("aria-hidden")).toBe("true");
-    // CountUp's own screen-reader figure sits inside the hidden number, so it isn't read twice.
+    // The summary's figure is hidden; its sr-only twin says it with the scale.
     expect([...summary.parentElement!.children].find((c) => c.classList.contains("sr-only"))?.textContent).toBe("averageOutOf5");
   });
 
@@ -246,7 +235,7 @@ describe("ReviewsDisplay cards", () => {
 
   it("lead with the comment in the body text colour, and are not stretched to the row's tallest card", () => {
     render([review(), review({ id: "review-2", booking_id: "booking-2" }), review({ id: "review-3", booking_id: "booking-3" })]);
-    const card = container.querySelector("div.rounded-\\[20px\\].bg-white")!;
+    const card = quotedCard();
     expect(card.className).not.toContain("h-full");
     expect(card.querySelector("p")!.className).toContain("text-ink ");
     expect(card.querySelector("p")!.className).not.toContain("text-ink-2");
@@ -268,7 +257,7 @@ describe("ReviewsDisplay cards", () => {
   // 12px Thai with an arrow while every other "more" on the page is 15px and underlined.
   it("spend no Pine fill on a card, keep chips plain and use the page's read-more style", () => {
     render([review({ rating: 5, impression_tags: ["view"], comment: "ดีมาก", rating_service: 5 })]);
-    const card = container.querySelector("div.rounded-\\[20px\\].bg-white")!;
+    const card = quotedCard();
     expect(card.querySelector('[class*="bg-pine"]')).toBeNull();
     expect(card.querySelector("svg.fill-star")).not.toBeNull();
     const chip = [...card.querySelectorAll("span.rounded-full")].find((el) => el.closest("div.flex-wrap.gap-1"));

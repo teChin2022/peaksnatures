@@ -32,7 +32,8 @@
     "lastBooking": "Last booking",
     "chatOnLine": "Chat on LINE",
     "chatOnMessenger": "Chat on Messenger",
-    "openFacebookPage": "Open Facebook page"
+    "openFacebookPage": "Open Facebook page",
+    "title": "Your host"
   },
   "common": {
     "editorBold": "Bold",
@@ -216,7 +217,8 @@
   "gallery": {
     "title": "Photos",
     "showAll": "Show all photos",
-    "photoAlt": "{name}, photo {number}"
+    "photoAlt": "{name}, photo {number}",
+    "showAllCount": "See all {count} photos"
   },
   "availability": {
     "title": "House availability",
@@ -253,7 +255,7 @@
     "noItems": "No house rules specified"
   },
   "checkInInfo": {
-    "title": "Important info before check-in",
+    "title": "Check-in details",
     "readMore": "Read more"
   },
   "policies": {
@@ -280,7 +282,18 @@
     "discover": "Discover the place",
     "heroProvince": "{province}, Thailand",
     "meetHost": "Meet your host",
-    "viewDetails": "View property details"
+    "viewDetails": "View property details",
+    "home": "Home",
+    "beforeStay": "Before you stay",
+    "photoCount": "{count, plural, =1 {1 photo} other {# photos}}",
+    "bookCard": {
+      "checkIn": "Check-in",
+      "checkOut": "Check-out",
+      "pickCheckIn": "Choose a date",
+      "pickCheckOut": "Choose a date",
+      "pickDates": "Choose dates",
+      "note": "Pick your dates to see the exact price before you book"
+    }
   },
   "rooms": {
     "title": "Houses & pricing",
@@ -323,7 +336,12 @@
     "temporarilyClosed": "This house is temporarily closed for renovation",
     "ratePrice": "Standard rate",
     "priceTonight": "Price",
-    "stayPriceNights": "for {count, plural, one {# night} other {# nights}}"
+    "stayPriceNights": "for {count, plural, one {# night} other {# nights}}",
+    "chooseTitle": "Choose your house",
+    "chooseSubtitle": "Pick the house that suits your stay",
+    "unitCount": "{count, plural, =1 {1 house} other {# houses}}",
+    "chooseHouse": "Choose house",
+    "viewAllDates": "See dates and prices"
   },
   "booking": {
     "title": "Book your stay",
@@ -1960,6 +1978,7 @@
   },
   "bookingFooter": {
     "contact": "Contact",
+    "hostPolicies": "House policies",
     "poweredBy": "Powered by",
     "copyright": "© {year} {name}. All rights reserved."
   },
@@ -2031,7 +2050,8 @@
     "tagGoodValue": "Good value",
     "tagFamilyFriendly": "Family friendly",
     "tagRomantic": "Romantic",
-    "tagGoodWifi": "Good Wi-Fi"
+    "tagGoodWifi": "Good Wi-Fi",
+    "fromGuests": "Guest reviews"
   },
   "reviewsPage": {
     "title": "Write a Review",

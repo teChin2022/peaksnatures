@@ -4,6 +4,7 @@ import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { resolveSlugRedirect } from "@/lib/slug-redirect";
 import { bookingPath } from "@/lib/booking-path";
+import { richTextToPlainText } from "@/lib/sanitize";
 import { HeroSection } from "@/components/booking/hero-section";
 import { DesktopDateSearch } from "@/components/booking/desktop-date-search";
 import { AvailabilityCalendarSection } from "@/components/booking/availability-calendar-section";
@@ -182,8 +183,11 @@ export default async function HomestayBookingPage({ params, searchParams }: Page
 
       <BookingFooter
         homestayName={homestay.name}
+        slug={homestay.slug}
         logoUrl={homestay.logo_url}
+        tagline={homestay.tagline}
         location={homestay.location}
+        hasPolicies={Boolean(richTextToPlainText(homestay.policies))}
         hostPhone={homestay.host.phone}
         socialLinks={{
           facebook_url: homestay.facebook_url,

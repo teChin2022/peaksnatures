@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect, useRef } from "react";
-import { Star, MessageSquare, Loader2, ThumbsUp, Minus, ThumbsDown, Quote, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { Star, Loader2, ThumbsUp, Minus, ThumbsDown, Quote, ChevronLeft, ChevronRight, X, ArrowRight } from "lucide-react";
 import { useTranslations, useLocale } from "next-intl";
 import { useSwipe } from "@/hooks/use-swipe";
 import { Button } from "@/components/ui/button";
@@ -13,8 +13,6 @@ import {
 } from "@/components/ui/dialog";
 import { StarRating } from "@/components/reviews/star-rating";
 import { useBackToClose } from "@/hooks/use-back-to-close";
-import { SectionHeading } from "@/components/booking/section-mark";
-import { CountUp } from "@/components/booking/reveal";
 import { ProvinceLabel } from "@/components/reviews/province-label";
 import { fmtDateStr } from "@/lib/format-date";
 import { billingTodayStr } from "@/lib/billing-dates";
@@ -26,10 +24,7 @@ type ReviewWithProvince = Review & {
   bookings: { guest_province: string | null } | null;
 };
 
-const GRID_LIMIT = 6;
 const MODAL_PAGE_SIZE = 20;
-/** Under this many reviews the score is evidence of little, so it steps down and the cards fill the row. */
-const FEW_REVIEWS = 3;
 
 const CATEGORY_I18N: Record<string, { label: string; sub: string }> = {
   environment: { label: "categoryEnvironment", sub: "categoryEnvironmentSub" },
@@ -276,7 +271,10 @@ function ReviewCard({
   t,
   onReadMore,
   onPhotoClick,
+  className = "rounded-[20px] bg-white p-[22px]",
 }: {
+  /** The card's own frame; the summary card shows the review inside its own. */
+  className?: string;
   review: ReviewWithProvince;
   locale: string;
   t: ReturnType<typeof useTranslations>;
@@ -301,8 +299,7 @@ function ReviewCard({
     !!(review.would_return && WOULD_RETURN_CONFIG[review.would_return]);
 
   return (
-    // Not stretched to the row: a one-line review beside a long one became a tall empty box.
-    <div className="flex flex-col rounded-[20px] bg-white p-[22px]">
+    <div className={`flex flex-col ${className}`}>
       <ReviewHeader review={review} locale={locale} />
 
       {/* The guest's words first; the scores support them. */}
@@ -394,9 +391,8 @@ export function ReviewsDisplay({
     setLightbox({ photos, index, name });
   }, []);
 
-  const gridReviews = initialReviews.slice(0, GRID_LIMIT);
-  const hasMore = totalCount > GRID_LIMIT;
-  const few = totalCount < FEW_REVIEWS;
+  // The latest review with words leads the card; the guest's own words say more than the score.
+  const quoted = initialReviews.find((r) => r.comment?.trim()) ?? initialReviews[0];
   const hasMoreInModal = modalReviews.length < modalTotal;
 
   const fetchMoreModal = useCallback(async (reset: boolean) => {
@@ -432,84 +428,42 @@ export function ReviewsDisplay({
 
   return (
     <>
-      <div className="space-y-8">
-        {/* Header: the score large, beside the stars and the count. */}
-        <div>
-          <SectionHeading>{t("title")}</SectionHeading>
-          {totalCount > 0 ? (
-            <div className="mt-6 flex items-end gap-4">
-              {/* Screen readers hear the score with its scale, not the counting digits (re-critique 2026-12-16). */}
-              <span aria-hidden="true" className={`font-serif leading-[0.9] text-ink lining-nums ${few ? "text-5xl" : "text-7xl md:text-[84px]"}`}>
-                <CountUp value={averageRating} />
-              </span>
-              <span className="sr-only">{t("averageOutOf5", { score: averageRating })}</span>
-              <div>
-                {/* The stars appear one by one as the score counts up (RevealScope). */}
-                <div data-reveal-kind="pop">
-                  <StarRating rating={Math.round(averageRating)} size={18} />
-                </div>
-                <p className="mt-1.5 text-sm text-ink-2">
-                  {totalCount} {totalCount === 1 ? t("review") : t("reviewPlural")}
-                </p>
-              </div>
-            </div>
-          ) : (
-            <p className="text-sm text-ink-2">{t("noReviews")}</p>
-          )}
+      {/* "รีวิวจากผู้เข้าพัก" as a card in the row under the houses (redesign 2026-12-20): the score, the latest
+          review, and every review in the dialog. The page renders it only with reviews. */}
+      <article id="reviews" className="flex scroll-mt-20 flex-col rounded-[14px] bg-white p-5 shadow-soft">
+        <h2 className="mb-4 flex items-center gap-2.5 text-base font-bold text-ink">
+          <Star aria-hidden className="size-[18px] fill-star text-star" />
+          {t("fromGuests")}
+        </h2>
+        <div className="flex items-center gap-3">
+          {/* Screen readers hear the score with its scale (re-critique 2026-12-16). */}
+          <p aria-hidden="true" className="text-[30px] leading-none font-bold text-pine lining-nums">
+            {averageRating.toFixed(1)} <span className="text-lg font-medium text-ink-2">/ 5</span>
+          </p>
+          <span className="sr-only">{t("averageOutOf5", { score: averageRating })}</span>
+          <div>
+            <StarRating rating={averageRating} size={14} />
+            <p className="mt-1 text-[13px] text-ink-2">
+              {totalCount} {totalCount === 1 ? t("review") : t("reviewPlural")}
+            </p>
+          </div>
         </div>
-
-        {/* Category averages */}
-        {/* {totalCount > 0 && Object.values(categoryAverages).some((v) => v > 0) && (
-          <div className="flex flex-wrap gap-3">
-            {RATING_CATEGORIES.map((cat) => {
-              const avg = categoryAverages[cat.key] || 0;
-              if (avg === 0) return null;
-              return (
-                <div key={cat.key} className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5">
-                  <span className="text-sm font-semibold text-ink">{avg}</span>
-                  <Star className="h-3 w-3" style={{ fill: "#2F5D50", color: "#2F5D50" }} />
-                  <span className="text-xs text-ink-3">{t(CATEGORY_I18N[cat.key].label)}</span>
-                </div>
-              );
-            })}
+        {quoted && (
+          <div className="mt-4 border-t border-line pt-4">
+            <ReviewCard review={quoted} locale={locale} t={t} onReadMore={setSelectedReview} onPhotoClick={openLightbox} className="" />
           </div>
-        )} */}
-
-        {/* Phones: one card wide with the next one peeking, swiped sideways. The grid from sm up. With one or two
-            reviews there is nothing to swipe to: they stack, then sit side by side; a single card keeps a reading width. */}
-        {totalCount > 0 && (
-          <div
-            className={
-              few
-                ? `grid gap-3.5 ${gridReviews.length > 1 ? "sm:grid-cols-2" : "max-w-2xl"}`
-                : "-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3.5 overflow-x-auto px-4 pt-1 pb-2.5 scrollbar-hide sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3"
-            }
+        )}
+        <p className="mt-auto pt-3">
+          <button
+            type="button"
+            onClick={openModal}
+            className="inline-flex min-h-11 items-center gap-1 rounded-sm text-sm font-semibold text-pine hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
           >
-            {gridReviews.map((review) => (
-              <div key={review.id} className={few ? undefined : "w-[85%] shrink-0 snap-start sm:w-auto"}>
-                <ReviewCard review={review} locale={locale} t={t} onReadMore={setSelectedReview} onPhotoClick={openLightbox} />
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Under the cards, full width on phones: beside the heading it squeezed the title. */}
-        {hasMore && (
-          <div className="text-center">
-            <Button variant="outline" className="h-11 w-full rounded-full min-h-12 border-line-strong bg-transparent px-6 text-ink shadow-none hover:bg-white sm:w-auto focus-visible:border-line-strong focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2" onClick={openModal}>
-              {t("seeAllReviews", { count: totalCount })}
-            </Button>
-          </div>
-        )}
-
-        {/* Empty state */}
-        {totalCount === 0 && (
-          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line-strong bg-white/50 py-10 text-center">
-            <MessageSquare className="h-8 w-8 text-line-strong" />
-            <p className="mt-2 text-sm text-ink-3">{t("noReviewsYet")}</p>
-          </div>
-        )}
-      </div>
+            {t("viewAll")}
+            <ArrowRight aria-hidden className="size-4" />
+          </button>
+        </p>
+      </article>
 
       {/* View All Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>
