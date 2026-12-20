@@ -357,7 +357,12 @@ variable axis stops at 700, so `font-extrabold` renders at 700.
 ### Hierarchy
 - **Display** (serif 400): the homestay hero name on `/[slug]`, `text-5xl` →
   `sm:text-6xl` → `md:text-7xl` → `lg:text-8xl` (48 → 60 → 72 → 96px,
-  leading 1.15). The platform hero on `/` runs 30 → 72px.
+  leading 1.15).
+- **Platform home `/`** (owner's comp, 2026-12-19): every heading is bold sans
+  (Anuphan 700), not the serif. Hero 32 → 40 → 44px (leading 1.25, 1.2 at
+  lg); section headings 24 → 30px; the list's label is a 32×2 Pine rule and
+  14px semibold Pine text. The wordmark in the header and footer is bold sans
+  too. The serif stays on `/[slug]` and `/book`.
 - **Headline** (serif 400, leading 1.22): `/[slug]` chapter headings
   (`SectionHeading`), `text-3xl` → `md:text-4xl` → `lg:text-5xl` (30 → 36 →
   48px); the fine-print tier (`SectionHeading minor`: amenities, rules,
@@ -462,7 +467,10 @@ layers that float above the page, and its job is separation, not decoration.
 ### Named Rules
 **The Flat-at-Rest Rule.** Cards, buttons and inputs carry no shadow at rest.
 `shadow-lg`/`shadow-xl` on a CTA or a summary card, and hover lift on a card
-that is not a link, are drift.
+that is not a link, are drift. One exception, on the platform home `/` only
+(owner's comp, 2026-12-19): its white cards and photo tiles sit on Mist with
+`shadow-soft` (`globals.css`: a 1px and a 24px Ink-tinted shadow, both faint),
+and the hero search panel with `shadow-md`.
 
 ## Shapes
 
@@ -638,6 +646,9 @@ mask padded so Thai marks are not clipped.
   `text-[0.7rem]`).
 - **Don't** use gradients (`bg-gradient-to-*`), glass (`.glass-nav`,
   `backdrop-blur` on bars) or `shadow-lg`/`shadow-xl` on cards and buttons.
+  Black scrims under text on a photo are not decoration and may fade
+  (`bg-linear-to-*` from `black/60`): the `/` hero from md, its card scores and
+  its province tiles (owner's comp, 2026-12-19).
 - **Don't** use `rounded-3xl` on cards, or nest more than one surface inside
   a card.
 - **Don't** use raw Tailwind greys (`gray-*`, `slate-*`) or hard-coded hexes
@@ -646,4 +657,6 @@ mask padded so Thai marks are not clipped.
 - **Don't** add hover lift to cards that are not links.
 - **Don't** use `transition-all`; name the properties.
 - **Don't** invent testimonials, people, numbers or claims (the placeholder
-  reviews section on `/` was deleted on 2026-11-13; don't bring it back).
+  reviews section on `/` was deleted on 2026-11-13). The reviews on `/` since
+  2026-12-19 (owner's comp) are real rows from `reviews`, picked by
+  `pickReviewQuotes`; with none to quote the section does not render.

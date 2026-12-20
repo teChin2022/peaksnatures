@@ -139,9 +139,11 @@ then tune values. This is a value change, not a rebuild.
 **Today:**
 - Real host photos on `/[slug]` and `/book`. Image optimization is
   deliberately off, with compression at upload (settled).
-- The platform home `/` opens on `/hero-mountain.jpg`: snow peaks and a
-  glacial river, which is not Thailand. Its alt text says "Mountain
-  landscape in northern Thailand" (`src/components/landing/hero.tsx:33`).
+- The platform home `/` opens on `/hero-mountain.jpg`: since 2026-12-19 a sea
+  of fog at sunrise between Thai-looking ridges, wildflowers in front (owner's
+  pick, the photo of the approved home mock, `.impeccable/mocks/proto/img/fog.jpg`).
+  Its source and licence are not recorded. Before that: snow peaks and a
+  glacial river, which is not Thailand.
 
 **Proposed:**
 - **Only real Thai places.** Replace the home hero with a licensed Thai
@@ -199,7 +201,7 @@ Grounded in Emil Kowalski's rules (`emil-design-eng`, `improve-animations`).
 
 | Surface | Impeccable mode | Density | What comes first |
 |---|---|---|---|
-| Platform home `/` | Persuade | airy | real homestays, then why to book direct |
+| Platform home `/` | Persuade | airy | search, real homestays, provinces, how booking goes, real reviews, hosts |
 | Homestay `/[slug]` | Persuade | airy | photos, houses, reviews (settled order) |
 | Booking `/[slug]/book` | Operate inside Persuade | comfortable, 44px targets | dates, house, price, status, payment |
 | Host dashboard | Operate | compact, phone-first | today's work: check-ins, slips to verify, new bookings; analytics after |
@@ -307,6 +309,27 @@ From earlier sessions with the owner:
   70vh (was 85vh) and the list's top padding is trimmed, so the first cards
   show on a 1280×800 screen; phones keep 70svh. Menu and language switcher
   unchanged.
+- **Platform home `/` redesign (2026-12-19, owner's comp
+  `peaksnature-landing-page-redesign.png`, approved as an HTML mock first):**
+  - Sections: hero with a left-aligned title, a white search panel (place +
+    guests) and four trust lines; all homestays (four cards a row from lg);
+    province tiles; "จองง่าย ใน 4 ขั้นตอน"; real guest reviews; one host
+    banner with the device showcase; a new Pine Deep footer (four link
+    columns, a faint ridge). The stats band, the "why" list and the host
+    feature list are gone ("follow the mockup first, I will modify later").
+  - Headings on `/` are bold sans (DESIGN.md Typography); `shadow-soft` and
+    photo scrims are `/`-only exceptions (DESIGN.md Elevation, Don'ts).
+  - What the data allows, not the comp's literal content: no date field
+    (availability is per homestay and `/book` reads no dates from a link;
+    a date search is its own booking-path plan); the list is "ที่พักทั้งหมด",
+    not "ที่พักแนะนำ" (no featured flag); province tiles read "จ."/"จังหวัด"
+    from the Thai address, ranked by homestay count, photo borrowed from a
+    homestay there, hidden under two provinces; reviews are 4★+ with words,
+    one per homestay, at most three, first name only, hidden with none.
+  - Left out of the comp: the heart (no wishlist), บทความ (no articles),
+    the newsletter and the social icons (no verified accounts), "ดูทั้งหมด"
+    links, a separate เข้าสู่ระบบ pill (login stays in the host menu), the
+    mountain logo (none exists). The hero photo stays until the owner gives one.
 - **Header menus on the guest pages (2026-11-15):** the phone/tablet menu
   and the desktop dropdown hold the same booking tools on `/[slug]` and
   `/book`: check-in / check-out, change house / dates, write a review
@@ -439,10 +462,12 @@ From this session (2026-11-11):
 4. ~~**Body font.**~~ Closed 2026-11-15: Anuphan (option B, a Latin + Thai
    web font) for body and UI text, site-wide.
 5. **Home hero image.** Which real Thai photo, and with whose permission.
+   Photo picked 2026-12-19 (owner: the mock's sea of fog); the permission
+   (source, licence) is still the owner's to confirm.
 6. ~~**Cart badge pulse.**~~ Closed 2026-11-15: the booking page has no cart,
    so no badge and no pulse.
-7. **Platform home order.** Put homestays before the "why" manifesto and the
-   host pitch (proposed in the audit).
+7. ~~**Platform home order.**~~ Closed 2026-12-19: the owner's comp sets the
+   order (§9, platform home redesign).
 8. **Host dashboard home.** Today's work first, analytics second (proposed in
    the audit). **Settled 2026-11-17 (owner):** a "งานวันนี้" row (needs action,
    check-ins today, check-outs today) above the tabs; recent bookings before the

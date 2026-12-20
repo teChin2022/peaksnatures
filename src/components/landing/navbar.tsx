@@ -9,7 +9,8 @@ import { FullScreenMenu } from "@/components/full-screen-menu";
 import { LanguageSwitcherIcon } from "@/components/language-switcher-icon";
 import { MyBookingDialog } from "./my-booking-dialog";
 
-export function LandingNavbar() {
+/** `hasDestinations`: the province tiles show (two provinces or more), so the header may link to them. */
+export function LandingNavbar({ hasDestinations = false }: { hasDestinations?: boolean }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -48,6 +49,15 @@ export function LandingNavbar() {
     };
   }, [isMenuOpen]);
 
+  // Owner's comp (2026-12-19): the page's sections as words beside the logo, from lg.
+  const sectionLinks = [
+    { label: th("nav.homestays"), href: "#unique-homestays" },
+    ...(hasDestinations ? [{ label: th("nav.destinations"), href: "#destinations" }] : []),
+  ];
+  const textButton = `inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-[15px] font-medium transition-colors cursor-pointer outline-none focus-visible:ring-2 ${
+    scrolled ? "text-ink hover:bg-mist focus-visible:ring-pine" : "text-white hover:bg-white/10 focus-visible:ring-white"
+  }`;
+
   const iconButton = `p-3 rounded-full transition-colors cursor-pointer outline-none focus-visible:ring-2 ${
     scrolled ? "text-ink hover:bg-mist focus-visible:ring-pine" : "text-white hover:bg-white/10 focus-visible:ring-white"
   }`;
@@ -60,14 +70,25 @@ export function LandingNavbar() {
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
-        <Link
-          href="/"
-          className={`rounded-sm text-2xl font-serif font-bold tracking-tight outline-none focus-visible:ring-2 ${
-            scrolled ? "text-ink focus-visible:ring-pine" : "text-white focus-visible:ring-white"
-          }`}
-        >
-          Peaksnature
-        </Link>
+        <div className="flex items-center gap-8">
+          <Link
+            href="/"
+            className={`rounded-sm text-[1.375rem] font-bold outline-none focus-visible:ring-2 ${
+              scrolled ? "text-ink focus-visible:ring-pine" : "text-white focus-visible:ring-white"
+            }`}
+          >
+            Peaksnature
+          </Link>
+          <ul className="hidden items-center gap-1 lg:flex">
+            {sectionLinks.map((link) => (
+              <li key={link.href}>
+                <a href={link.href} className={textButton}>
+                  {link.label}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
 
         <div className="flex items-center gap-1 lg:gap-2">
           <LanguageSwitcherIcon scrolled={scrolled} />
@@ -89,9 +110,7 @@ export function LandingNavbar() {
               aria-expanded={isMenuOpen}
               aria-controls="landing-host-menu"
               onClick={() => setIsMenuOpen(!isMenuOpen)}
-              className={`inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-sm font-semibold transition-colors cursor-pointer outline-none focus-visible:ring-2 ${
-                scrolled ? "text-ink hover:bg-mist focus-visible:ring-pine" : "text-white hover:bg-white/10 focus-visible:ring-white"
-              }`}
+              className={textButton}
             >
               {th("hosts.audience")}
               <ChevronDown size={16} aria-hidden="true" className={isMenuOpen ? "rotate-180" : ""} />
@@ -134,11 +153,7 @@ export function LandingNavbar() {
         onCloseAutoFocus={(e) => {
           if (myBookingOpen) e.preventDefault();
         }}
-        items={[
-          { label: th("featured"), href: "#unique-homestays" },
-          { label: th("whyTitle"), href: "#why-peaksnature" },
-          { label: th("myBooking.title"), onSelect: () => setMyBookingOpen(true) },
-        ]}
+        items={[...sectionLinks, { label: th("myBooking.title"), onSelect: () => setMyBookingOpen(true) }]}
         secondaryItems={[
           { label: t("hostRegister"), href: "/register" },
           { label: t("hostLogin"), href: "/login" },

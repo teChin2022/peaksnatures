@@ -60,6 +60,19 @@ describe("LandingNavbar", () => {
     expect(register!.className).toContain("focus-visible:ring-2");
   });
 
+  // Owner's comp (2026-12-19): the page's sections as words beside the logo; the provinces only when their tiles show.
+  it("links the homestays from the header, and the provinces only when they are on the page", () => {
+    const hrefs = () => [...container.querySelectorAll("nav ul a")].map((a) => [a.getAttribute("href"), a.textContent]);
+    expect(hrefs()).toEqual([["#unique-homestays", "ที่พักทั้งหมด"]]);
+    act(() => root.render(withIntl(createElement(LandingNavbar, { hasDestinations: true }))));
+    expect(hrefs()).toEqual([["#unique-homestays", "ที่พักทั้งหมด"], ["#destinations", "จุดหมายปลายทาง"]]);
+  });
+
+  // Owner, 2026-12-19: the wordmark is bold sans on /, like the headings.
+  it("sets the wordmark in sans", () => {
+    expect(container.querySelector('a[href="/"]')!.className).not.toContain("font-serif");
+  });
+
   it("closes the host menu on Escape and returns focus to its button", async () => {
     await act(async () => hostButton().click());
     await act(async () => {
@@ -77,9 +90,19 @@ describe("LandingFooter", () => {
     expect(html).toContain("ความปลอดภัย &amp; ความน่าเชื่อถือ");
     expect(html).not.toContain("คำถามที่พบบ่อย");
     expect(html).not.toContain("<h4");
-    // The wordmark is not a heading; the two link columns are the footer's sections.
-    expect(html).toContain('<p class="text-3xl font-serif mb-2 text-white">Peaksnature</p>');
-    expect(html.match(/<h2 /g)).toHaveLength(2);
+    // The wordmark is not a heading; the four link columns are the footer's sections (owner's comp, 2026-12-19).
+    expect(html).toContain('<p class="text-[1.625rem] font-bold">Peaksnature</p>');
+    expect([...html.matchAll(/<h2 [^>]*>([^<]*)<\/h2>/g)].map((m) => m[1])).toEqual(["เกี่ยวกับเรา", "นโยบาย", "ช่วยเหลือ", "สำหรับเจ้าของที่พัก"]);
+  });
+
+  // Shared with /legal: every link starts at the root, so none points at a section /legal does not have.
+  it("keeps every link it had, each from the root", () => {
+    const html = renderToStaticMarkup(withIntl(createElement(LandingFooter)));
+    for (const href of ["/about", "/#unique-homestays", "/legal#privacy", "/legal#terms", "/trust-safety", "/register", "/login", "/recommender"]) {
+      expect(html).toContain(`href="${href}"`);
+    }
+    expect(html).not.toMatch(/href="#/);
+    expect(html).toContain('id="contact"');
   });
 
   // Critique 2026-12-17 F12 (owner-approved wording): "เชื่อมต่อ" is a literal "Connect"; the referrer payouts link
@@ -90,7 +113,7 @@ describe("LandingFooter", () => {
     expect(html).not.toContain("เชื่อมต่อ");
     const at = (needle: string) => html.indexOf(needle);
     expect(at('href="/login"')).toBeLessThan(at('href="/recommender"'));
-    expect(at('href="/recommender"')).toBeLessThan(at("ช่วยเหลือ"));
+    expect(at("ช่วยเหลือ")).toBeLessThan(at('href="/register"'));
     expect(renderToStaticMarkup(withIntl(createElement(LandingFooter), "en"))).toContain(">Help<");
   });
 

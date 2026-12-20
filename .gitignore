@@ -75,3 +75,6 @@ next-env.d.ts
 
 # host E2E login (session cookies)
 /e2e/.auth/
+
+# Personal Claude Code settings (permissions, skill toggles)
+.claude/settings.local.json
