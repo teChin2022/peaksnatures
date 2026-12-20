@@ -24,7 +24,7 @@ export async function loadLandingRows() {
   const homestayIds = homestays.map((h) => h.id);
   const hostIds = [...new Set(homestays.map((h) => h.host_id))];
 
-  const [rooms, hosts, reviews, pastDueHostIds, bookings] = homestayIds.length
+  const [rooms, hosts, reviews, quotes, pastDueHostIds] = homestayIds.length
     ? await Promise.all([
         supabase
           .from("rooms")
@@ -37,16 +37,22 @@ export async function loadLandingRows() {
           .in("id", hostIds),
         supabase
           .from("reviews")
-          .select("homestay_id, rating, would_return")
+          .select("homestay_id, rating")
           .in("homestay_id", homestayIds),
-        fetchPastDueHostIds(hostIds, supabase),
+        // The few the home page quotes: well rated and with words. Small on purpose, so whole comments stay out of the cache.
         supabase
-          .from("bookings")
-          .select("id", { count: "exact", head: true })
-          .in("status", ["confirmed", "completed"]),
+          .from("reviews")
+          .select("homestay_id, guest_name, rating, comment")
+          .in("homestay_id", homestayIds)
+          .gte("rating", 4)
+          .not("comment", "is", null)
+          .order("rating", { ascending: false })
+          .order("created_at", { ascending: false })
+          .limit(30),
+        fetchPastDueHostIds(hostIds, supabase),
       ])
-    : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }, new Set<string>(), { count: 0, error: null }];
-  const failed = [rooms, hosts, reviews, bookings].find((r) => r.error);
+    : [{ data: [], error: null }, { data: [], error: null }, { data: [], error: null }, { data: [], error: null }, new Set<string>()];
+  const failed = [rooms, hosts, reviews, quotes].find((r) => r.error);
   if (failed) throw failed.error;
 
   return {
@@ -54,9 +60,26 @@ export async function loadLandingRows() {
     roomRows: rooms.data,
     hostRows: hosts.data,
     reviewRows: reviews.data,
+    quoteRows: (quotes.data ?? []) as QuoteRow[],
     pastDueHostIds: [...pastDueHostIds], // a Set does not survive the cache's JSON
-    confirmedBookings: bookings.count,
   };
+}
+
+type QuoteRow = { homestay_id: string; guest_name: string; rating: number; comment: string | null };
+
+/**
+ * Up to `max` reviews for the home page, best first (the rows come sorted): only homestays still listed, only
+ * with words, one per homestay. The guest is named by first name only, a step back from the homestay page.
+ */
+export function pickReviewQuotes(rows: QuoteRow[], listedIds: Set<string>, max = 3) {
+  const picked: { homestayId: string; guestName: string; rating: number; comment: string }[] = [];
+  for (const row of rows) {
+    const comment = row.comment?.trim();
+    if (!comment || !listedIds.has(row.homestay_id) || picked.some((p) => p.homestayId === row.homestay_id)) continue;
+    picked.push({ homestayId: row.homestay_id, guestName: row.guest_name.trim().split(/\s+/)[0], rating: row.rating, comment });
+    if (picked.length === max) break;
+  }
+  return picked;
 }
 
 /**

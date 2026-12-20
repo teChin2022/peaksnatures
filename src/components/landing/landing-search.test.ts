@@ -20,9 +20,9 @@ const base = {
   is_host_verified: false,
 };
 const homestays = [
-  { ...base, slug: "ing-khoa", name: "อิงเขา แคมปิ้ง", location: "อ.แม่แตง จ.เชียงใหม่", tagline: "ทะเลหมอก" },
-  { ...base, slug: "doi-view", name: "ดอยวิว", location: "อ.จอมทอง จ.เชียงใหม่", tagline: null },
-  { ...base, slug: "nan-river", name: "ริมน่าน", location: "อ.เมือง จ.น่าน", tagline: "ริมแม่น้ำ" },
+  { ...base, slug: "ing-khoa", name: "อิงเขา แคมปิ้ง", location: "อ.แม่แตง จ.เชียงใหม่", province: "chiang_mai", tagline: "ทะเลหมอก" },
+  { ...base, slug: "doi-view", name: "ดอยวิว", location: "อ.จอมทอง จ.เชียงใหม่", province: "chiang_mai", tagline: null, max_guests: 10, house_count: 3 },
+  { ...base, slug: "nan-river", name: "ริมน่าน", location: "อ.เมือง จ.น่าน", province: "nan", tagline: "ริมแม่น้ำ" },
 ];
 
 let container: HTMLDivElement;
@@ -33,7 +33,7 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  act(() => root.render(withIntl(createElement(LandingContent, { homestays, stats: [] }))));
+  act(() => root.render(withIntl(createElement(LandingContent, { homestays }))));
 });
 
 afterEach(() => {
@@ -45,16 +45,24 @@ afterEach(() => {
 const mount = (props: Partial<Parameters<typeof LandingContent>[0]>, list = homestays) => {
   act(() => root.unmount());
   root = createRoot(container);
-  act(() => root.render(withIntl(createElement(LandingContent, { homestays: list, stats: [], ...props }))));
+  act(() => root.render(withIntl(createElement(LandingContent, { homestays: list, ...props }))));
 };
 
 const input = () => container.querySelector<HTMLInputElement>("#landing-search")!;
 const liveText = () => container.querySelector('[aria-live="polite"]')?.textContent ?? "";
 const buttonByText = (text: string) =>
   [...container.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
-// Each card renders twice (phone swipe row and desktop grid), so count distinct links.
+// Distinct links, in case a card ever renders twice.
 const shownSlugs = () =>
   [...new Set([...container.querySelectorAll("#unique-homestays a[href]")].map((a) => a.getAttribute("href")))];
+
+const guestsSelect = () => container.querySelector<HTMLSelectElement>("#landing-guests")!;
+async function chooseGuests(count: number) {
+  await act(async () => {
+    guestsSelect().value = String(count);
+    guestsSelect().dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
 
 async function search(value: string) {
   await act(async () => {
@@ -68,8 +76,9 @@ describe("landing search", () => {
   it("is a labelled search form with a named submit button", () => {
     expect(container.querySelector('form[role="search"]')).toBeTruthy();
     expect(container.querySelector('label[for="landing-search"]')?.textContent).toBe("สถานที่");
+    expect(container.querySelector('label[for="landing-guests"]')?.textContent).toBe("จำนวนผู้เข้าพัก");
     expect(input().getAttribute("enterkeyhint")).toBe("search");
-    expect(container.querySelector('button[type="submit"]')?.getAttribute("aria-label")).toBe("ค้นหา");
+    expect(container.querySelector('button[type="submit"]')?.textContent).toBe("ค้นหาที่พัก");
   });
 
   it("trims the query, echoes it with a count and scrolls to the list", async () => {
@@ -110,7 +119,7 @@ describe("landing search", () => {
   });
 
   it("pluralises the result line in English", async () => {
-    act(() => root.render(withIntl(createElement(LandingContent, { homestays, stats: [] }), "en")));
+    act(() => root.render(withIntl(createElement(LandingContent, { homestays }), "en")));
     await search("เชียงใหม่");
     expect(liveText()).toBe("2 places for “เชียงใหม่”");
     await search("น่าน");
@@ -184,5 +193,56 @@ describe("landing search", () => {
     mount({ initialQuery: "ภูเก็ต" }, many);
     const chips = [...container.querySelectorAll("button")].filter((b) => b.className.includes("min-h-11") && b.textContent !== "ดูที่พักทั้งหมด");
     expect(chips.map((b) => b.textContent)).toEqual(["จ.เมือง 0", "จ.เมือง 1", "จ.เมือง 2", "จ.เมือง 3", "จ.เมือง 4", "จ.เมือง 5"]);
+  });
+
+  // Owner, 2026-12-19: a guest count keeps homestays whose open houses take that many in all (a group may book several).
+  it("keeps homestays that take the guests, at once and in the address", async () => {
+    await chooseGuests(6);
+    expect(shownSlugs()).toEqual(["/doi-view"]);
+    expect(liveText()).toBe("พบ 1 แห่งสำหรับ 6 ท่าน");
+    expect(new URL(window.location.href).searchParams.get("guests")).toBe("6");
+    expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled();
+    await search("น่าน");
+    expect(shownSlugs()).toEqual([]);
+    expect(container.textContent).toContain("ไม่พบที่พักที่ตรงกับ “น่าน” · 6 ท่าน");
+    await act(async () => buttonByText("ดูที่พักทั้งหมด")!.click());
+    expect(shownSlugs()).toHaveLength(3);
+    expect(guestsSelect().value).toBe("0");
+    expect(new URL(window.location.href).searchParams.has("guests")).toBe(false);
+  });
+
+  it("offers up to the most guests any homestay takes", () => {
+    const options = [...guestsSelect().options].map((o) => o.textContent);
+    expect(options[0]).toBe("จำนวนผู้เข้าพัก");
+    expect(options.at(-1)).toBe("10 ท่าน");
+    expect(options).toHaveLength(11);
+  });
+
+  it("opens already filtered from ?guests=", () => {
+    mount({ initialGuests: 6 });
+    expect(guestsSelect().value).toBe("6");
+    expect(shownSlugs()).toEqual(["/doi-view"]);
+  });
+
+  it("says to try fewer guests when only the guest count rules everything out", async () => {
+    mount({ initialGuests: 10 }, homestays.slice(0, 1));
+    expect(container.textContent).toContain("ไม่พบที่พักที่ตรงกับ 10 ท่าน");
+    expect(container.textContent).toContain("ลองลดจำนวนผู้เข้าพัก");
+  });
+
+  // Province tiles: the provinces with the most homestays; a tap searches the list for that province.
+  it("taps a province tile to search that province", async () => {
+    const tiles = [...container.querySelectorAll("#destinations button")];
+    expect(tiles.map((b) => b.textContent)).toEqual(["เชียงใหม่2 แห่ง", "น่าน1 แห่ง"]);
+    await act(async () => (tiles[1] as HTMLButtonElement).click());
+    expect(input().value).toBe("น่าน");
+    expect(shownSlugs()).toEqual(["/nan-river"]);
+    expect(document.activeElement?.tagName).toBe("H2");
+  });
+
+  // The province is read from the Thai address, so English names find it even when the location stays Thai.
+  it("finds a province by its English name", async () => {
+    await search("chiang mai");
+    expect(shownSlugs()).toEqual(["/ing-khoa", "/doi-view"]);
   });
 });

@@ -3,57 +3,51 @@
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ChevronDown, SearchX, Tent } from "lucide-react";
-import { SectionMark } from "@/components/booking/section-mark";
+import { getProvinceLabel } from "@/lib/provinces";
 import { HomestayCard } from "./homestay-card";
+import type { LandingHomestay } from "./landing-content";
 
 const PAGE_SIZE = 50;
 const MAX_PLACES = 6;
 
-interface HomestayData {
-  slug: string;
-  name: string;
-  location: string;
-  hero_image_url: string | null;
-  gallery: string[];
-  min_price: number | null;
-  /** min_price is the cheapest of houses that cost different amounts: say "from". */
-  price_from: boolean;
-  max_guests: number;
-  /** Houses open for booking: the card says "3 หลัง" before the guest total. */
-  house_count: number;
-  tagline: string | null;
-  review_count: number;
-  average_rating: number;
-  is_host_verified: boolean;
-}
 
 export function UniqueHomestays({
   homestays,
   locationFilter,
+  guests = 0,
   onClearFilter,
   onPickPlace,
 }: {
-  homestays: HomestayData[];
+  homestays: LandingHomestay[];
   locationFilter?: string;
+  /** Guests wanted, 0 for any. */
+  guests?: number;
   onClearFilter?: () => void;
   onPickPlace?: (place: string) => void;
 }) {
   const t = useTranslations("home.list");
+  const th = useTranslations("home.hero");
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  const [prevFilter, setPrevFilter] = useState(locationFilter);
+  const [prevFilter, setPrevFilter] = useState(`${locationFilter}|${guests}`);
 
-  // Reset paging when the hero search term changes
-  if (prevFilter !== locationFilter) {
-    setPrevFilter(locationFilter);
+  // Reset paging when the hero search changes
+  const filterKey = `${locationFilter}|${guests}`;
+  if (prevFilter !== filterKey) {
+    setPrevFilter(filterKey);
     setVisibleCount(PAGE_SIZE);
   }
 
   const q = (locationFilter ?? "").trim();
   const needle = q.toLowerCase();
-  const filtered = q
-    ? homestays.filter((h) => [h.name, h.location, h.tagline ?? ""].some((v) => v.toLowerCase().includes(needle)))
-    : homestays;
+  // The province matches in both languages, so a destination tile (and "Chiang Mai" typed on the English page) finds it.
+  const matches = (h: LandingHomestay) =>
+    [h.name, h.location, h.tagline ?? "", ...(h.province ? [getProvinceLabel(h.province, "th"), getProvinceLabel(h.province, "en")] : [])]
+      .some((v) => v.toLowerCase().includes(needle));
+  // The guest total is every open house together: a group may book several houses.
+  const filtered = homestays.filter((h) => (!q || matches(h)) && (!guests || h.max_guests >= guests));
+  const filtering = q !== "" || guests > 0;
+  const filterLabel = [q ? `“${q}”` : "", guests ? th("guestsCount", { count: guests }) : ""].filter(Boolean).join(" · ");
 
   // The clear button disappears with the search, so focus moves to the list heading.
   const clear = () => {
@@ -73,34 +67,31 @@ export function UniqueHomestays({
   const displayed = filtered.slice(0, visibleCount);
   const remaining = filtered.length - displayed.length;
   // With no match the empty panel below says it all; the count line stays only for screen readers.
-  const noMatch = q !== "" && filtered.length === 0;
-  // Two homestays in a 3-column grid left a hole at lg: give them the row, with wider photos.
-  const pair = displayed.length === 2;
+  const noMatch = filtering && filtered.length === 0;
 
-  // lg:pt-16, not 28: with the 70vh hero the first cards' tops show on a 1280×800 screen (critique 2026-12-13).
+  // Owner's comp (2026-12-19): a short label over a sans heading, then four cards to a row from lg.
   return (
-    <section id="unique-homestays" className="scroll-mt-[69px] py-14 md:py-20 lg:pt-16 lg:pb-28 bg-mist">
+    <section id="unique-homestays" className="scroll-mt-[69px] bg-mist pt-12 pb-14 md:pt-14 md:pb-16">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="mb-8 md:mb-12">
-          <div className="max-w-xl">
-            {/* The /[slug] chapter mark, still: the reveal motion there is that page's own (critique 2026-12-17 F16). */}
-            <div className="mb-3">
-              <SectionMark />
-            </div>
-            <h2
-              ref={headingRef}
-              tabIndex={-1}
-              className="text-3xl md:text-4xl lg:text-5xl font-serif text-ink leading-tight outline-none"
-            >
-              {t("title")}
-            </h2>
-          </div>
+        <div className="mb-6 md:mb-8">
+          <p className="mb-2 flex items-center gap-3 text-sm font-semibold text-pine">
+            <span aria-hidden="true" className="h-0.5 w-8 rounded-full bg-pine" />
+            {t("eyebrow")}
+          </p>
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-2xl leading-snug font-bold text-ink outline-none md:text-3xl"
+          >
+            {/* Kept whole, so a phone breaks after "วิวสวย", not inside "ไม่ควร|พลาด". */}
+            {t.rich("title", { nw: (chunks) => <span className="whitespace-nowrap">{chunks}</span> })}
+          </h2>
           {/* Always mounted, so screen readers announce the count when a search runs. */}
-          <div className={q && !noMatch ? "mt-4 flex flex-wrap items-center gap-x-3 gap-y-1" : "flex"}>
+          <div className={filtering && !noMatch ? "mt-3 flex flex-wrap items-center gap-x-3 gap-y-1" : "flex"}>
             <p aria-live="polite" className={noMatch ? "sr-only" : "text-sm text-ink-2"}>
-              {q ? t("results", { count: filtered.length, query: q }) : ""}
+              {filtering ? t("results", { count: filtered.length, filter: filterLabel }) : ""}
             </p>
-            {q && !noMatch && (
+            {filtering && !noMatch && (
               <button
                 type="button"
                 onClick={clear}
@@ -115,7 +106,7 @@ export function UniqueHomestays({
         {displayed.length > 0 ? (
           <>
             {/* One list for every width: a vertical stack on phones (owner's pick 2026-11-13, Booking.com-style), a grid from sm. */}
-            <ul className={`grid gap-x-8 gap-y-10 sm:grid-cols-2 ${pair ? "" : "lg:grid-cols-3"}`}>
+            <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4 lg:gap-6">
               {displayed.map((h) => (
                 <li key={h.slug}>
                   <HomestayCard
@@ -128,11 +119,9 @@ export function UniqueHomestays({
                     priceFrom={h.price_from}
                     maxGuests={h.max_guests}
                     houseCount={h.house_count}
-                    tagline={h.tagline}
                     reviewCount={h.review_count}
                     averageRating={h.average_rating}
                     isHostVerified={h.is_host_verified}
-                    wide={pair}
                   />
                 </li>
               ))}
@@ -156,13 +145,13 @@ export function UniqueHomestays({
           // DESIGN.md EmptyState pattern (icon, title, one line, one action) on a Mist 2 panel.
           <div className="flex flex-col items-center rounded-2xl bg-mist-2 px-6 py-14 text-center">
             <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-white">
-              {q ? <SearchX className="h-5 w-5 text-ink-2" aria-hidden="true" /> : <Tent className="h-5 w-5 text-ink-2" aria-hidden="true" />}
+              {filtering ? <SearchX className="h-5 w-5 text-ink-2" aria-hidden="true" /> : <Tent className="h-5 w-5 text-ink-2" aria-hidden="true" />}
             </div>
-            <p className="font-serif text-xl text-ink break-words [overflow-wrap:anywhere]">
-              {q ? t("noMatchTitle", { query: q }) : t("emptyTitle")}
+            <p className="text-xl font-semibold text-ink break-words [overflow-wrap:anywhere]">
+              {filtering ? t("noMatchTitle", { filter: filterLabel }) : t("emptyTitle")}
             </p>
             <p className="mt-2 max-w-sm text-sm text-ink-2">
-              {q ? t("noMatchHint") : t("emptyHint")}
+              {q ? t("noMatchHint") : guests ? t("noMatchGuestsHint") : t("emptyHint")}
             </p>
             {q && places.length > 0 && (
               <div className="mt-5 flex max-w-md flex-wrap items-center justify-center gap-2">
@@ -179,7 +168,7 @@ export function UniqueHomestays({
                 ))}
               </div>
             )}
-            {q && (
+            {filtering && (
               <button
                 type="button"
                 onClick={clear}

@@ -1,14 +1,16 @@
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LandingContent } from "@/components/landing/landing-content";
+import { topDestinations } from "@/components/landing/destinations";
 import { withIntl } from "../../../test/helpers/intl";
 
 const homestay = {
   slug: "ing-khoa",
   name: "อิงเขา แคมปิ้ง",
   location: "ม่อนเงาะ เชียงใหม่",
-  hero_image_url: null,
+  province: null as string | null,
+  hero_image_url: null as string | null,
   gallery: [],
   min_price: 1200,
   price_from: false,
@@ -19,18 +21,29 @@ const homestay = {
   average_rating: 0,
   is_host_verified: false,
 };
+const review = { homestayId: "h1", homestayName: "อิงเขา แคมปิ้ง", guestName: "ออม", rating: 5, comment: "วิวสวยมาก เจ้าของใจดี" };
 
+type Props = ComponentProps<typeof LandingContent>;
 // The server HTML is what a phone on slow 4G sees until hydration: nothing in
 // it may wait for JavaScript to become visible (design-direction §7 "Visible at rest").
-const serverHtml = (locale: "th" | "en" = "th") =>
-  renderToString(withIntl(createElement(LandingContent, { homestays: [homestay], stats: [] }), locale));
+const render = (props: Partial<Props> = {}, locale: "th" | "en" = "th") =>
+  renderToString(withIntl(createElement(LandingContent, { homestays: [homestay], ...props }), locale));
+const serverHtml = (locale: "th" | "en" = "th") => render({}, locale);
+// Two provinces, so the destination tiles show; one review, so the reviews show.
+const fullHtml = (locale: "th" | "en" = "th") =>
+  render(
+    {
+      homestays: [
+        { ...homestay, province: "chiang_mai", hero_image_url: "https://example.test/cm.jpg" },
+        { ...homestay, slug: "nan", name: "ริมน่าน", location: "อ.เมือง จ.น่าน", province: "nan" },
+      ],
+      reviews: [review],
+    },
+    locale,
+  );
 
 // Visible text: <nw> spans sit inside Thai phrases, so phrase checks read the text, not the markup.
 const text = (html: string) => html.replace(/<[^>]+>/g, "");
-// The guest "why" section runs from its id to the host band ("สำหรับเจ้าของที่พัก"); the host section follows.
-const hostBand = "สำหรับเจ้าของที่พัก";
-const guestSection = (html: string) => text(html.slice(html.indexOf('id="why-peaksnature"'), html.indexOf(hostBand)));
-const hostSection = (html: string) => text(html.slice(html.indexOf(hostBand)));
 
 describe("LandingContent server render", () => {
   it("renders the hero, search and homestay cards visible", () => {
@@ -43,236 +56,147 @@ describe("LandingContent server render", () => {
     expect(html).not.toMatch(/transform:\s*translateY\(100%\)/);
   });
 
-  // Owner's pick 2026-11-13: guests first, so the homestays follow the hero.
-  it("puts the homestays before the why and host sections", () => {
-    const html = serverHtml();
-    const at = (id: string) => html.indexOf(`id="${id}"`);
-    expect(at("unique-homestays")).toBeGreaterThan(html.indexOf("<h1"));
-    expect(at("unique-homestays")).toBeLessThan(at("why-peaksnature"));
-    expect(at("why-peaksnature")).toBeLessThan(html.indexOf('href="/register"'));
+  // Owner's comp (2026-12-19): hero, homestays, provinces, steps, reviews, then the host banner.
+  it("follows the comp's order", () => {
+    const html = fullHtml();
+    const order = ["<h1", 'id="unique-homestays"', 'id="destinations"', 'id="steps-title"', 'id="reviews-title"', 'id="for-hosts"'].map((n) =>
+      html.indexOf(n),
+    );
+    expect(order.every((i) => i > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+  });
+
+  // The comp drops the stats band, the "why" list and the host feature list (owner: "follow the mockup first").
+  it("has no stats band, why list or host feature list", () => {
+    const html = fullHtml();
+    expect(html).not.toContain('id="why-peaksnature"');
+    expect(html).not.toMatch(/การจองที่ยืนยันแล้ว|ลดความเสี่ยงจากสลิปปลอม|งานประจำวัน/);
   });
 
   // DESIGN.md: no tracked, uppercased or slanted Thai; Mist Ridge text never lighter than Ink 3 (Line is for rules).
-  // Every string in these sections is Thai, so the classes alone are enough to check.
   it("keeps Thai upright and untracked, and text at Ink 3 or darker", () => {
-    const html = serverHtml();
-    // The one tracked thing is the chapter mark's Latin numeral ("01 ——"), aria-hidden: tracking breaks Thai, not digits.
-    const withoutMarks = html.replaceAll("tracking-[0.2em] text-ink-2 lining-nums [counter-increment:landing-section]", "");
-    expect(withoutMarks).not.toMatch(/\bitalic\b|\buppercase\b|tracking-\[|tracking-(tight|widest)/);
+    const html = fullHtml();
+    expect(html).not.toMatch(/\bitalic\b|\buppercase\b|tracking-\[|tracking-(tight|wide|widest)/);
     expect(html).not.toMatch(/(?<![\w-])text-line/);
   });
 
   // Owner, 2026-12-13: / joins /[slug] and /book on Mist Ridge, so no earth/brand class is left to drift back.
   it("uses the Mist Ridge palette, not earth or brand", () => {
-    // With stats, so the band (hidden when empty) is checked too.
-    const stats = [{ value: "172", label: "bookings" as const }, { value: "4.1", label: "rating" as const, count: "10", star: true }];
-    const html = renderToString(withIntl(createElement(LandingContent, { homestays: [homestay], stats })));
-    expect(html).toContain("172");
-    expect(html).not.toMatch(/(?<![\w-])(?:[\w-]+:)*(?:bg|text|border|ring|ring-offset|fill|divide|outline|selection)-(?:earth|brand)\b/);
+    expect(fullHtml()).not.toMatch(/(?<![\w-])(?:[\w-]+:)*(?:bg|text|border|ring|ring-offset|fill|divide|outline|selection)-(?:earth|brand)\b/);
   });
 
-  // Owner-approved copy (2026-11-13): only claims true for every host; no curation, luxury or deposit claims.
-  // Deposits are a host setting, so only the guest section is barred from them (the host rows name it, 2026-12-13).
-  it("pitches booking direct, without unverifiable claims", () => {
-    const html = serverHtml();
-    expect(html).toContain("โอนตรงเข้าบัญชีเจ้าของที่พัก");
-    expect(html).toContain("รีวิวจากผู้เข้าพักจริง");
-    expect(html).not.toMatch(/หรูหรา|คัดสรร|คัดเลือก|ยั่งยืน|ถูกสร้างขึ้น|ไม่มีค่าลงประกาศ/);
-    expect(guestSection(html)).not.toContain("มัดจำ");
+  // Owner, 2026-12-19: headings on / are bold sans; the serif stays on the homestay pages.
+  it("sets every heading in bold sans", () => {
+    const html = fullHtml();
+    expect(html).not.toContain("font-serif");
+    for (const [, cls] of html.matchAll(/<h[12] [^>]*class="([^"]*)"/g)) expect(cls).toMatch(/font-bold/);
   });
 
-  // Owner-approved (2026-12-13), each checked in code: no account (api/bookings), change requests before
-  // check-in with no host switch (api/bookings/change-dates), check-in by phone + email. No QR check-in exists.
-  it("tells guests they need no account and what they can do after booking", () => {
-    const html = serverHtml();
-    expect(guestSection(html)).toContain("ไม่ต้องสมัครสมาชิก");
-    expect(guestSection(html)).toContain("เลือกวันและบ้านพัก (จองหลายหลังได้)");
-    expect(guestSection(html)).toContain("ขอเปลี่ยนวันหรือบ้านพักได้ก่อนเช็คอิน");
+  // Only claims true for every listed host (copy rules 2026-11-13, kept): no curation, luxury or deposit claims, no QR.
+  it("makes no unverifiable claims", () => {
+    const html = fullHtml();
+    expect(html).not.toMatch(/หรูหรา|คัดสรร|คัดเลือก|ยั่งยืน|ถูกสร้างขึ้น|ไม่มีค่าลงประกาศ|มัดจำ|อัตโนมัติ/);
     expect(html).not.toContain("QR");
-  });
-
-  // Owner's picks (2026-12-13): all four host groups, no prices or rates (they live in platform_billing_config),
-  // and other channels named generically: nothing syncs with Agoda or Booking.com.
-  it("lists what hosts get, without prices or other sites' names", () => {
-    const html = serverHtml();
-    const hosts = hostSection(html);
-    for (const title of [
-      "หน้าจองของคุณเอง",
-      "ลดความเสี่ยงจากสลิปปลอม",
-      "งานแต่ละวันในที่เดียว",
-      "กันวันไม่ให้จองซ้อน",
-      "ตั้งราคาและเงื่อนไขได้เอง",
-      "เห็นตัวเลขของที่พัก",
-    ]) {
-      expect(hosts).toContain(title);
-    }
-    expect(hosts).not.toMatch(/฿|\d\s*%/);
     expect(html).not.toMatch(/Agoda|Booking\.com/i);
+    // No featured flag exists, so the list says what it is: all stays (owner, 2026-12-19).
+    expect(html).not.toContain("ที่พักแนะนำ");
+    expect(text(html)).toContain("ที่พักทั้งหมด");
   });
 
-  // Critique 2026-12-17 (owner: host chapter first): the guest/host switch is a label above the host heading,
-  // the six rows sit in three labelled pairs, and phones get a sign-up link before the list, not only the card at the end.
-  it("opens the host chapter with its label, three groups and an early sign-up link", () => {
+  // Owner's comp: four trust lines under the search, each true for every listed host.
+  it("puts the four trust lines under the search", () => {
     const html = serverHtml();
-    const host = html.slice(html.indexOf(hostBand));
-    const at = (needle: string) => host.indexOf(needle);
-    expect(host.startsWith(`${hostBand}</p></div><h2`)).toBe(true); // label shares the chapter mark's row, then the heading
-    expect(html).not.toContain("py-3 bg-mist text-center"); // the old 48px strip
-    const labels = ["รับจอง", "งานประจำวัน", "ราคาและตัวเลข"].map((label) => at(`>${label}</p>`));
-    expect(labels.every((i) => i > 0)).toBe(true);
-    expect([...labels].sort((a, b) => a - b)).toEqual(labels);
-    // The lg:hidden link comes before the first group; the card's link comes after the last row.
-    const links = [...host.matchAll(/href="\/register"/g)].map((m) => m.index!);
-    expect(links).toHaveLength(2);
-    expect(links[0]).toBeLessThan(labels[0]);
-    const early = at('<div class="mb-10 lg:hidden">');
-    expect(early).toBeGreaterThan(0);
-    expect(early).toBeLessThan(links[0]);
-    expect(links[1]).toBeGreaterThan(labels[2]);
-    expect(serverHtml("en")).toContain(">Get booked</p>");
+    const trust = text(html.slice(html.indexOf('aria-label="จองกับ Peaksnature"')));
+    for (const line of ["เจ้าของที่พัก\nผ่านการตรวจสอบ", "ชำระเงินตรงกับ\nเจ้าของที่พัก", "รีวิวจากผู้เข้าพักจริง", "จองง่าย\nไม่ต้องสมัครสมาชิก"]) {
+      expect(trust).toContain(line);
+    }
+    expect(html.indexOf('role="search"')).toBeLessThan(html.indexOf('aria-label="จองกับ Peaksnature"'));
   });
 
-  // Critique 2026-12-17 F16 (owner picked all 19; static mark only, the reveal motion stays /[slug]'s): the same
-  // "0N ——" chapter mark as the homestay pages, one per section, each before its heading.
-  it("numbers the three sections with the /[slug] chapter mark, ahead of their headings", () => {
+  // No date search yet (owner, 2026-12-19): availability is per homestay and /book reads no dates from a link.
+  it("searches by place and guests, with no date field", () => {
     const html = serverHtml();
-    const marks = [...html.matchAll(/\[counter-increment:landing-section\]/g)].map((m) => m.index!);
-    expect(marks).toHaveLength(3);
-    const at = (id: string) => html.indexOf(id);
-    expect(marks[0]).toBeGreaterThan(at('id="unique-homestays"'));
-    expect(marks[0]).toBeLessThan(at('id="why-peaksnature"'));
-    expect(marks[1]).toBeGreaterThan(at('id="why-peaksnature"'));
-    expect(marks[1]).toBeLessThan(at(hostBand));
-    expect(marks[2]).toBeLessThan(at(hostBand)); // the audience label sits on the mark's row
-    expect(html.slice(marks[2], at(hostBand))).not.toContain("<h2");
-    expect(html).not.toContain("data-reveal-pending"); // no RevealScope here: the rule is drawn in the server HTML
+    expect(html).toContain('id="landing-search"');
+    expect(html).toContain('<select id="landing-guests"');
+    expect(html).not.toMatch(/วันเข้าพัก|type="date"/);
+    // The guest menu stops at the most any homestay takes.
+    expect(html.match(/<option /g)).toHaveLength(1 + homestay.max_guests);
   });
 
-  // Critique 2026-12-17 F19: the scrolled navbar is 69px (py-3 + 44px buttons + border, measured in Chrome at 375);
-  // an 80px offset left 11px of hero photo showing under it after a search. Change both together if the navbar changes.
+  it("says how booking goes in four ordered steps", () => {
+    const html = fullHtml();
+    const steps = html.slice(html.indexOf('id="steps-title"'));
+    expect([...steps.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].slice(0, 4).map((m) => m[1])).toEqual([
+      "ค้นหาที่พัก",
+      "เลือกบ้านพัก",
+      "ชำระเงิน",
+      "ได้รับการยืนยัน",
+    ]);
+    expect(steps.indexOf("<ol")).toBeLessThan(steps.indexOf("<h3"));
+  });
+
+  // Real reviews only (DESIGN.md: never invent testimonials): no reviews, no section.
+  it("quotes real reviews by first name and homestay, and hides the section without any", () => {
+    const html = fullHtml();
+    expect(text(html)).toContain("“วิวสวยมาก เจ้าของใจดี”");
+    expect(text(html)).toContain("คุณออม · อิงเขา แคมปิ้ง");
+    expect(html).toContain("คะแนน 5 จาก 5");
+    expect(serverHtml()).not.toContain("reviews-title");
+  });
+
+  // Owner's comp: the host part is one banner, sign-up and the free month.
+  it("sends hosts to sign up from one banner", () => {
+    const html = fullHtml();
+    const banner = html.slice(html.indexOf('id="for-hosts"'));
+    expect(text(banner)).toContain("สำหรับเจ้าของที่พัก");
+    expect(text(banner)).toContain("เริ่มทดลองใช้งานฟรี 1 เดือน");
+    expect(banner).toContain('href="/register"');
+    expect(html.match(/href="\/register"/g)).toHaveLength(1);
+    expect(text(banner)).not.toMatch(/฿|\d\s*%/);
+  });
+
+  // Critique 2026-12-17 F19: the scrolled navbar is 69px; anchors land exactly under it.
   it("scrolls the search and menu anchors to exactly under the scrolled navbar", () => {
-    const html = serverHtml();
-    for (const id of ["unique-homestays", "why-peaksnature"]) {
-      expect(html).toMatch(new RegExp(`id="${id}" class="scroll-mt-\\[69px\\]`));
+    const html = fullHtml();
+    for (const id of ["unique-homestays", "destinations", "for-hosts"]) {
+      expect(html).toMatch(new RegExp(`id="${id}"[^>]*class="scroll-mt-\\[69px\\]`));
     }
   });
 
-  // Pine #1F3A33 inside Ink #17201D headings is about 1.4:1 apart: it read as a mistake, not an accent (owner, 2026-12-17).
-  it("sets section headings in one colour", () => {
-    expect(serverHtml()).not.toMatch(/<h[23][^>]*>(?:(?!<\/h[23]>)[\s\S])*text-pine/);
-  });
-
-  // Owner-approved copy (2026-12-13): the first view says what Peaksnature is.
-  it("puts the direct-booking promise in the hero", () => {
-    const hero = serverHtml().split('role="search"')[0];
-    expect(hero.replace(/<[^>]+>/g, "")).toContain("จองและชำระเงินกับเจ้าของโฮมสเตย์โดยตรง ไม่ผ่านคนกลาง");
-    // Chrome's Thai dictionary breaks โฮม|สเตย์ at 375px; the word stays whole.
-    expect(hero).toContain('<span class="whitespace-nowrap">โฮมสเตย์</span>');
-  });
-
-  // Owner-approved (2026-12-13). True in both booking modes: "send the slip" (upload or Messenger),
-  // "once confirmed" (system or host), and checkout always shows the cancellation terms.
-  it("says how booking works and that cancellation terms show before paying", () => {
+  it("keeps Thai compounds whole", () => {
     const html = serverHtml();
-    expect(html).toContain("ขั้นตอนการจอง");
-    expect(text(html)).toContain("เงื่อนไขการยกเลิกของแต่ละที่พักแสดงให้เห็นก่อนชำระเงิน");
-    expect(html).not.toContain("อัตโนมัติ");
-  });
-
-  // Owner-approved (2026-12-13): approval first, then 1 free month (api/admin/hosts/[id]/approve sets it);
-  // no host screens every booking, so no "คัดกรองก่อนตอบรับ".
-  it("tells hosts about approval and the free month", () => {
-    const html = serverHtml();
-    expect(html).toContain("ทีมงานตรวจสอบและอนุมัติก่อนเปิดหน้าจอง ใช้ฟรี 1 เดือนหลังอนุมัติ");
-    expect(html).toContain("ลดความเสี่ยงจากสลิปปลอม");
-    expect(html).not.toContain("คัดกรองก่อนตอบรับ");
-  });
-
-  // Critique 2026-12-17 F5 (owner-approved wording): the booking process is four numbered steps, then the cancellation note.
-  it("lists the booking process as four steps with the cancellation note after them", () => {
-    const html = serverHtml();
-    const steps = html.match(/<ol class="list-decimal[^>]*>([\s\S]*?)<\/ol>/);
-    expect(steps).toBeTruthy();
-    expect([...steps![1].matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => text(m[1]))).toEqual([
-      "เลือกวันและบ้านพัก (จองหลายหลังได้)",
-      "ระบบกันบ้านพักไว้ระหว่างชำระเงิน",
-      "โอนเงินแล้วส่งสลิป",
-      "รับอีเมลเมื่อยืนยันการจอง",
-    ]);
-    const after = html.slice(html.indexOf("</ol>"));
-    expect(text(after.slice(0, after.indexOf("</p>")))).toContain("เงื่อนไขการยกเลิกของแต่ละที่พักแสดงให้เห็นก่อนชำระเงิน");
-    // A list inside <p> is invalid HTML and React reports it as a hydration error.
-    expect(html).not.toMatch(/<p(?:\s[^>]*)?>(?:(?!<\/p>)[\s\S])*<ol/);
-  });
-
-  // Critique 2026-12-17 F2/F3 (owner-approved): the host section is the host's own booking page, not a listing,
-  // and "free" says for how long.
-  it("calls the host offer an own booking page and says the free period in the headline", () => {
-    const hosts = hostSection(serverHtml());
-    expect(hosts).toContain("เปิดหน้าจองโฮมสเตย์ของคุณเอง");
-    expect(hosts).toContain("เริ่มใช้ฟรี 1 เดือน");
-    expect(hosts).not.toMatch(/ลงประกาศ|สมัครฟรี/);
-    expect(serverHtml("en")).toContain("Open your homestay&#x27;s own booking page");
-    expect(text(serverHtml("en"))).toContain("Start free for 1 month");
-  });
-
-  // Chrome's Thai dictionary split these at 375–1280px (ราย|ได้, บริการ|เสริม, Walk-|in); <nw> keeps them whole.
-  it("keeps Thai compounds and the page URL on one line", () => {
-    const html = serverHtml();
-    for (const whole of ["รายได้", "บริการเสริม", "Walk-in", "peaksnature.com/ชื่อของคุณ", "ชำระเงิน"]) {
+    for (const whole of ["โฮมสเตย์", "เจ้าของที่พัก", "ที่คุณไม่ควรพลาด", "เริ่มต้นได้ในไม่กี่นาที"]) {
       expect(html).toContain(`<span class="whitespace-nowrap">${whole}</span>`);
     }
     expect(html).not.toContain("&lt;nw&gt;");
-    expect(serverHtml("en")).toContain('<span class="whitespace-nowrap">peaksnature.com/your-name</span>');
   });
 
   it("renders English on the English locale", () => {
-    const html = serverHtml("en");
+    const html = render({ homestays: [{ ...homestay, province: "chiang_mai" }, { ...homestay, slug: "b", province: "nan" }] }, "en");
     expect(html).toContain("Where are you going?");
-    expect(html).toContain("Book directly with ");
-    expect(html).toContain("Price");
+    expect(html).toContain("Book in 4 easy steps");
+    expect(html).toContain("Chiang Mai");
     // Only the homestay's own data (name, location) may stay Thai.
     const thai = html.replaceAll(homestay.name, "").replaceAll(homestay.location, "").match(/[ก-ฺเ-๛]+/g); // Thai letters, not the ฿ sign (U+0E3F)
     expect(thai).toBeNull();
   });
 
-  it("labels the stats band in the visitor's language", () => {
-    const stats = [
-      { value: "36", label: "homestays" as const },
-      { value: "4.8", label: "rating" as const, count: "11", star: true },
-    ];
-    const html = renderToString(withIntl(createElement(LandingContent, { homestays: [homestay], stats })));
-    expect(html).toContain("โฮมสเตย์ที่เปิดให้จอง");
-    expect(html).toContain("จาก 11 รีวิวผู้เข้าพักจริง");
-  });
-
-  // DESIGN.md Photo Scrim Rule: white text holds 4.5:1 over any photo. Flat black/55 over pure
-  // white gives L≈0.171, so 4.75:1; the old gradient was ~black/20–30 behind the subtitle.
-  it("puts the hero copy on a flat scrim that holds 4.5:1 over any photo", () => {
+  // DESIGN.md Photo Scrim Rule, kept where the words are: phones flat black/55 (4.75:1 over white); from md the copy
+  // sits in the left 65%, which holds black/55 or more, and the photo clears to the right (owner's comp).
+  it("keeps the hero copy on a scrim of black/55 or more", () => {
     const html = serverHtml();
-    expect(html).toContain("bg-black/55");
-    expect(html).not.toContain("bg-gradient");
+    expect(html).toContain("bg-black/55 md:bg-transparent md:bg-linear-to-r md:from-black/60 md:via-black/55 md:via-65% md:to-black/15");
+    expect(html).toMatch(/<h1 class="[^"]*max-w-3xl/);
   });
 
-  // Owner's pick 2026-11-13: phones get a vertical list, not a sideways carousel, and each card renders once.
-  it("lists homestays once, without a horizontal swipe row", () => {
+  it("lists homestays once, four to a row from lg, without a horizontal swipe row", () => {
     const html = serverHtml();
     expect(html.match(/href="\/ing-khoa"/g)).toHaveLength(1);
     expect(html).not.toContain("overflow-x-auto");
-    expect(html).toContain("aspect-[4/3] sm:aspect-[4/5]");
+    expect(html).toContain("grid gap-5 sm:grid-cols-2 lg:grid-cols-4");
   });
 
-  // With fewer than 3 homestays a 3-column grid left a hole at lg; two fill the row with wider photos.
-  it("fills the row when only two homestays are listed", () => {
-    const two = [homestay, { ...homestay, slug: "doi-view", name: "ดอยวิว" }];
-    const html = renderToString(withIntl(createElement(LandingContent, { homestays: two, stats: [] })));
-    expect(html).not.toContain("lg:grid-cols-3");
-    expect(html).toContain("lg:aspect-[4/3]");
-    expect(serverHtml()).not.toContain("lg:aspect-[4/3]"); // one homestay keeps the normal card
-  });
-
-  // images.unoptimized is settled, so phones need their own file: an 800×1200 portrait crop
-  // (111 KB) instead of the 2000px, 620 KB original. No preload, or phones fetch both.
+  // images.unoptimized is settled, so phones need their own file. No preload, or phones fetch both.
   it("serves phones the small portrait hero and preloads neither", () => {
     const html = serverHtml();
     expect(html).toMatch(/<source media="\(max-width: 767px\)" srcSet="\/hero-mountain-portrait\.jpg"\/>/);
@@ -280,8 +204,23 @@ describe("LandingContent server render", () => {
     // Vitest doesn't load next.config (no unoptimized), so match the file name, not the exact src.
     expect(html).toMatch(/<img[^>]*fetchPriority="high"[^>]*hero-mountain\.jpg/);
   });
+});
 
-  it("has no scroll progress bar", () => {
-    expect(serverHtml()).not.toContain("z-[60]");
+describe("topDestinations", () => {
+  const at = (slug: string, province: string | null, image: string | null = null) => ({ ...homestay, slug, province, hero_image_url: image });
+
+  it("ranks provinces by how many homestays they have, ties in list order, at most four", () => {
+    const list = [at("a", "nan"), at("b", "chiang_mai"), at("c", "chiang_mai"), at("d", "loei"), at("e", "phrae"), at("f", "lampang"), at("g", null)];
+    expect(topDestinations(list).map((d) => [d.province, d.count])).toEqual([["chiang_mai", 2], ["nan", 1], ["loei", 1], ["phrae", 1]]);
+  });
+
+  // No photos of places exist: the tile borrows the first homestay photo found in that province.
+  it("takes the first homestay photo in the province", () => {
+    const list = [at("a", "nan"), at("b", "nan", "https://example.test/b.jpg"), at("c", "nan", "https://example.test/c.jpg")];
+    expect(topDestinations(list)[0].image).toBe("https://example.test/b.jpg");
+  });
+
+  it("shows no tiles for a single province", () => {
+    expect(render({ homestays: [at("a", "nan"), at("b", "nan")] })).not.toContain('id="destinations"');
   });
 });

@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import { getLocale, getTranslations } from "next-intl/server";
 import { isHostBlocked } from "@/lib/plan-expiry";
 import { isHostApproved } from "@/lib/public-host";
-import { landingStats } from "@/lib/landing-stats";
+import { provinceFromAddress } from "@/lib/provinces";
 import { compareHomestays } from "@/lib/homestay-order";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { homestayPrice } from "@/lib/room-rates";
 import { homestayCapacity, homestayHouseCount } from "@/lib/homestay-capacity";
 import type { Room, RoomSeasonalPrice } from "@/types/database";
-import { getLandingRows, localizeLandingHomestays } from "./landing-data";
+import { getLandingRows, localizeLandingHomestays, pickReviewQuotes } from "./landing-data";
 import { LandingNavbar } from "@/components/landing/navbar";
 import { LandingContent } from "@/components/landing/landing-content";
 import { LandingFooter } from "@/components/landing/footer";
@@ -46,11 +46,13 @@ export const metadata: Metadata = {
 };
 
 export default async function Home({ searchParams }: { searchParams: Promise<{ [key: string]: string | string[] | undefined }> }) {
-  const { q } = await searchParams;
+  const { q, guests } = await searchParams;
   // Only the first value, trimmed and capped: this string is echoed on the page and matched against the list.
   const initialQuery = (Array.isArray(q) ? q[0] : q)?.trim().slice(0, 100) ?? "";
+  // A whole number of guests, 0 (any) when missing or nonsense.
+  const initialGuests = Math.min(99, Math.max(0, parseInt((Array.isArray(guests) ? guests[0] : guests) ?? "", 10) || 0));
   const tc = await getTranslations("common");
-  const { homestays, roomRows, hostRows, reviewRows, confirmedBookings, ...cached } = await getLandingRows();
+  const { homestays, roomRows, hostRows, reviewRows, quoteRows, ...cached } = await getLandingRows();
   const pastDueHostIds = new Set(cached.pastDueHostIds);
 
   const rooms = (roomRows as unknown as (Pick<Room, "id" | "homestay_id" | "price_per_night" | "max_guests" | "quantity"> & {
@@ -94,7 +96,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ [
     }
   }
 
-  const reviewData = (reviewRows as { homestay_id: string; rating: number; would_return: string | null }[]) || [];
+  const reviewData = (reviewRows as { homestay_id: string; rating: number }[]) || [];
   const reviewCountMap = new Map<string, number>();
   const reviewSumMap = new Map<string, number>();
   for (const rv of reviewData) {
@@ -105,16 +107,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ [
   // Filter out homestays whose host is soft-blocked (expired free plan past grace period)
   const activeHomestays = homestays.filter((h) => !blockedHostIds.has(h.host_id));
 
-  // shortcut: reviewRows stops at Supabase's 1000-row max_rows, so past 1000 reviews the count understates; move to an RPC aggregate before then.
-  const stats = landingStats({
-    homestays: activeHomestays.length,
-    confirmedBookings: confirmedBookings ?? 0,
-    reviews: reviewData,
-  });
-
   const locale = (await getLocale()) === "en" ? "en" : "th";
   const localizedHomestays = await localizeLandingHomestays(activeHomestays, locale);
 
+  // From the Thai address, before translation: the destination tiles and the search read it in either language.
+  const provinceMap = new Map(activeHomestays.map((h) => [h.id, provinceFromAddress(h.location ?? "")]));
+  // shortcut: reviewRows stops at Supabase's 1000-row max_rows, so past 1000 reviews the counts understate; move to an RPC aggregate before then.
   const homestayData = localizedHomestays.map((h) => {
     const count = reviewCountMap.get(h.id) || 0;
     const sum = reviewSumMap.get(h.id) || 0;
@@ -122,6 +120,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ [
       slug: h.slug,
       name: h.name,
       location: h.location,
+      province: provinceMap.get(h.id) ?? null,
       hero_image_url: h.hero_image_url,
       gallery: h.gallery || [],
       min_price: priceMap.get(h.id)?.price ?? null,
@@ -139,6 +138,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ [
 
   homestayData.sort(compareHomestays);
 
+  const nameMap = new Map(localizedHomestays.map((h) => [h.id, h.name]));
+  const reviews = pickReviewQuotes(quoteRows, new Set(activeHomestays.map((h) => h.id))).map((r) => ({
+    ...r,
+    homestayName: nameMap.get(r.homestayId) ?? "",
+  }));
+  // The header links to the destination tiles only when they show (two provinces or more).
+  const hasDestinations = new Set(homestayData.map((h) => h.province).filter(Boolean)).size >= 2;
+
   return (
     <RespectReducedMotion>
       <div className="min-h-screen bg-mist font-sans text-ink selection:bg-pine-mist">
@@ -149,10 +156,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ [
         >
           {tc("skipToContent")}
         </a>
-        <LandingNavbar />
-        {/* Resets the counter that numbers each SectionMark (01 homestays, 02 why, 03 hosts). */}
-        <main id="main" className="[counter-reset:landing-section]">
-          <LandingContent homestays={homestayData} stats={stats} initialQuery={initialQuery} />
+        <LandingNavbar hasDestinations={hasDestinations} />
+        <main id="main">
+          <LandingContent homestays={homestayData} reviews={reviews} initialQuery={initialQuery} initialGuests={initialGuests} />
         </main>
         <LandingFooter />
       </div>
