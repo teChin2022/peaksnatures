@@ -222,8 +222,8 @@ From earlier sessions with the owner:
     the photos (a 5-photo grid from lg, a carousel with thumbnails below);
     tagline, description (2-3 lines, read more), four facts (capacity and
     the first three amenities); the booking card beside them from lg. Then
-    "เลือกบ้านพักของคุณ"; the amenities strip; the house rules as a
-    full-width card (columns from sm); four cards in a row from xl (host,
+    "เลือกบ้านพักของคุณ"; the amenities strip; the house rules in the same
+    strip (one component); four cards in a row from xl (host,
     reviews summary, FAQ's first four, "ข้อมูลสำคัญก่อนเข้าพัก"); the map,
     full width, headed "ที่ที่คุณจะไป" over the homestay's name; check-in
     and policies (in full) as cards; the footer. No full-screen hero, no

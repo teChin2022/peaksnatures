@@ -12,7 +12,7 @@ import { galleryPhotos } from "@/lib/gallery-layout";
 import { BookingHeader } from "@/components/booking/booking-header";
 import { BookingFooter } from "@/components/booking/booking-footer";
 import { LandingIntro } from "@/components/booking/landing-hero";
-import { AmenityStrip, RulesCard } from "@/components/booking/about-section";
+import { AmenityStrip, RulesStrip } from "@/components/booking/about-section";
 import { HostCard, LocationCard } from "@/components/booking/host-location-section";
 import { CheckInInfoSection } from "@/components/booking/check-in-info-section";
 import { PoliciesSection } from "@/components/booking/policies-section";
@@ -214,7 +214,7 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <AmenityStrip labels={homestay.amenities} icons={amenityIcons} />
           {/* Under the amenities (owner, 2026-12-21): what the place has, then what it asks. */}
-          <RulesCard labels={homestay.prohibitions} icons={prohibitionIcons} />
+          <RulesStrip labels={homestay.prohibitions} icons={prohibitionIcons} />
 
           {/* Four across from xl: at 1024 each card was ~225px and the row stood 416px tall around one long card.
               Host first, then reviews (owner, 2026-12-21). */}

@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AmenityStrip, RulesCard } from "@/components/booking/about-section";
+import { AmenityStrip, RulesStrip } from "@/components/booking/about-section";
 
 const intl = vi.hoisted(() => ({ locale: "th" }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key, useLocale: () => intl.locale }));
@@ -27,13 +27,13 @@ afterEach(() => {
 
 const items = (count: number) => Array.from({ length: count }, (_, i) => `Item ${i + 1}`);
 const amenities = (labels: string[]) => act(() => root.render(createElement(AmenityStrip, { labels })));
-const rules = (labels: string[]) => act(() => root.render(createElement(RulesCard, { labels })));
+const rules = (labels: string[]) => act(() => root.render(createElement(RulesStrip, { labels })));
 const rows = () => container.querySelectorAll("li");
 const toggle = () => container.querySelector<HTMLButtonElement>("button[aria-expanded]");
 
 describe.each([
   ["AmenityStrip", amenities, "amenities", 6],
-  ["RulesCard", rules, "rules", 5],
+  ["RulesStrip", rules, "rules", 5],
 ] as const)("%s", (_, render, id, visible) => {
   it("is its own section with a heading, and renders nothing when empty", () => {
     render(items(2));
@@ -84,8 +84,13 @@ it("lays the amenities in two columns on phones and one row from lg", () => {
   expect(container.querySelector("ul")!.className).toMatch(/\bgrid-cols-2\b.*\blg:flex\b/);
 });
 
-// Owner, 2026-12-21: the rules left the map's side for a full-width card under the amenities; one column left it empty.
-it("flows the rules into two columns from sm and three from lg", () => {
-  rules(items(5));
-  expect(container.querySelector("ul")!.className).toMatch(/\bsm:grid-cols-2\b.*\blg:grid-cols-3\b/);
+// Owner, 2026-12-21: the rules under the amenities, in the amenities' strip: same band, heading, row and items.
+it("gives the rules the amenities' strip", () => {
+  // Classes minus lucide's icon name (lucide-bed-double, lucide-scroll-text): the icons differ, the look doesn't.
+  const look = () => ["section", "h2", "h2 svg", "ul", "li", "li svg"].map((sel) => container.querySelector(sel)?.getAttribute("class")?.replace(/\blucide-[\w-]+/g, ""));
+  amenities(items(3));
+  const strip = look();
+  rules(items(3));
+  expect(look()).toEqual(strip);
+  expect(strip.every(Boolean)).toBe(true);
 });

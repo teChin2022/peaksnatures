@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BedDouble } from "lucide-react";
+import { BedDouble, ScrollText, type LucideIcon } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { ListIcon } from "@/components/booking/list-icon";
 import { autoIconKey, withoutLatinGloss, type ListKind } from "@/lib/list-icons";
@@ -40,58 +40,45 @@ function ShowAll({ count, kind, expanded, controls, onClick }: { count: number; 
   );
 }
 
-/** สิ่งอำนวยความสะดวก as a strip under the houses (redesign 2026-12-20): one row from lg, two columns on phones. */
-export function AmenityStrip({ labels, icons }: { labels: string[]; icons?: string[] }) {
-  const t = useTranslations("about");
+/**
+ * One strip for both lists (redesign 2026-12-20): one row from lg, two columns on phones. The house rules took the
+ * amenities' look under them (owner, 2026-12-21); unmatched rules get the ban icon (owner).
+ */
+function ListStrip({ id, kind, title, Icon, labels, icons }: { id: string; kind: ListKind; title: string; Icon: LucideIcon; labels: string[]; icons?: string[] }) {
   const [expanded, setExpanded] = useState(false);
-  const items = useListItems(labels, icons, "amenity");
+  const items = useListItems(labels, icons, kind);
   if (items.length === 0) return null;
-  const shown = expanded ? items : items.slice(0, VISIBLE.amenity);
+  const shown = expanded ? items : items.slice(0, VISIBLE[kind]);
 
   return (
-    <section id="amenities" className="mt-5 flex scroll-mt-20 flex-col gap-3.5 rounded-[14px] bg-pine-mist p-4 lg:flex-row lg:items-center lg:gap-0 lg:px-5 lg:py-3.5">
+    <section id={id} className="mt-5 flex scroll-mt-20 flex-col gap-3.5 rounded-[14px] bg-pine-mist p-4 lg:flex-row lg:items-center lg:gap-0 lg:px-5 lg:py-3.5">
       <h2 className="flex shrink-0 items-center gap-2.5 text-[15px] font-bold text-ink lg:mr-2 lg:self-stretch lg:border-r lg:border-pine/15 lg:pr-6">
-        <BedDouble aria-hidden className="size-6 text-pine" />
-        {t("amenities")}
+        <Icon aria-hidden className="size-6 text-pine" />
+        {title}
       </h2>
-      <ul id="amenities-list" className={`grid grid-cols-2 gap-x-4 gap-y-3 lg:flex-1 ${expanded ? "lg:grid-cols-4" : "lg:flex lg:gap-0"}`}>
+      <ul id={`${id}-list`} className={`grid grid-cols-2 gap-x-4 gap-y-3 lg:flex-1 ${expanded ? "lg:grid-cols-4" : "lg:flex lg:gap-0"}`}>
         {shown.map((item) => (
           <li key={item.label} className={`flex items-center gap-2.5 text-sm text-ink ${expanded ? "" : "lg:flex-1 lg:justify-center"}`}>
-            <ListIcon name={item.icon} kind="amenity" className="size-5 shrink-0 text-pine" />
+            <ListIcon name={item.icon} kind={kind} className="size-5 shrink-0 text-pine" />
             {item.label}
           </li>
         ))}
       </ul>
       <div className="lg:pl-4">
-        <ShowAll count={items.length} kind="amenity" expanded={expanded} controls="amenities-list" onClick={() => setExpanded((open) => !open)} />
+        <ShowAll count={items.length} kind={kind} expanded={expanded} controls={`${id}-list`} onClick={() => setExpanded((open) => !open)} />
       </div>
     </section>
   );
 }
 
-/**
- * กฎของที่พัก as a full-width card under the amenity strip (owner, 2026-12-21; beside the map before). Columns so the
- * list doesn't leave the wide card empty. Unmatched rules get the ban icon (owner).
- */
-export function RulesCard({ labels, icons }: { labels: string[]; icons?: string[] }) {
+/** สิ่งอำนวยความสะดวก, under the houses. */
+export function AmenityStrip({ labels, icons }: { labels: string[]; icons?: string[] }) {
   const t = useTranslations("about");
-  const [expanded, setExpanded] = useState(false);
-  const items = useListItems(labels, icons, "rule");
-  if (items.length === 0) return null;
-  const shown = expanded ? items : items.slice(0, VISIBLE.rule);
+  return <ListStrip id="amenities" kind="amenity" title={t("amenities")} Icon={BedDouble} labels={labels} icons={icons} />;
+}
 
-  return (
-    <section id="rules" className="mt-3.5 scroll-mt-20 rounded-[14px] bg-white p-5 shadow-soft lg:mt-5">
-      <h2 className="mb-2 text-base font-bold text-ink">{t("rules")}</h2>
-      <ul id="rules-list" className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
-        {shown.map((item) => (
-          <li key={item.label} className="flex items-start gap-2.5 py-2 text-sm text-ink">
-            <ListIcon name={item.icon} kind="rule" className="mt-px size-[18px] shrink-0 text-ink-2" />
-            {item.label}
-          </li>
-        ))}
-      </ul>
-      <ShowAll count={items.length} kind="rule" expanded={expanded} controls="rules-list" onClick={() => setExpanded((open) => !open)} />
-    </section>
-  );
+/** กฎของที่พัก, under the amenities. */
+export function RulesStrip({ labels, icons }: { labels: string[]; icons?: string[] }) {
+  const t = useTranslations("about");
+  return <ListStrip id="rules" kind="rule" title={t("rules")} Icon={ScrollText} labels={labels} icons={icons} />;
 }
