@@ -217,8 +217,10 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           <RulesStrip labels={homestay.prohibitions} icons={prohibitionIcons} />
 
           {/* Four across from xl: at 1024 each card was ~225px and the row stood 416px tall around one long card.
-              Host first, then reviews (owner, 2026-12-21). */}
-          <div className="grid gap-3.5 pt-6 md:grid-cols-2 lg:gap-5 lg:pt-8 xl:grid-cols-[1fr_1.15fr_1.1fr_1fr]">
+              Host first, then reviews (owner, 2026-12-21). One even column per card shown (layout A, owner
+              2026-12-21): a fixed four left a homestay without reviews an empty last column. Two by two from md, an
+              odd last card full width. */}
+          <div className="grid gap-3.5 pt-6 md:grid-cols-2 md:max-xl:[&>:last-child:nth-child(odd)]:col-span-2 lg:gap-5 lg:pt-8 xl:grid-flow-col xl:grid-cols-none xl:auto-cols-fr">
             <HostCard
               hostName={homestay.host.name}
               hostPhone={homestay.host.phone}

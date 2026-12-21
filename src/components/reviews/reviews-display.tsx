@@ -14,6 +14,7 @@ import {
 import { StarRating } from "@/components/reviews/star-rating";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { ProvinceLabel } from "@/components/reviews/province-label";
+import { getProvinceLabel } from "@/lib/provinces";
 import { fmtDateStr } from "@/lib/format-date";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { getInitials } from "@/lib/utils";
@@ -50,24 +51,21 @@ const WOULD_RETURN_CONFIG: Record<string, { icon: typeof ThumbsUp; color: string
   no: { icon: ThumbsDown, color: "text-ink-2", label: "wouldReturnNo" },
 };
 
-// Filled Pine is the booking action on /[slug] (§9), so the page's summary card draws its bars in the star colour.
-const BAR_TONE = { pine: { track: "bg-pine/15", fill: "bg-pine" }, star: { track: "bg-star/15", fill: "bg-star" } };
-
-/** average: a guests' average, read with one decimal like the overall score (4.0 beside 3.5, not 4). */
-function RatingBar({ value, label, tone = "pine", average = false }: { value: number; label: string; tone?: keyof typeof BAR_TONE; average?: boolean }) {
+/** One guest's score for a category, in the full review. */
+function RatingBar({ value, label }: { value: number; label: string }) {
   const pct = value > 0 ? (value / 5) * 100 : 0;
   return (
     <div className="flex items-center gap-2">
       <span className="w-24 shrink-0 truncate text-xs text-ink-2" title={label}>{label}</span>
-      <div className={`h-1 flex-1 overflow-hidden rounded-full ${BAR_TONE[tone].track}`}>
+      <div className="h-1 flex-1 overflow-hidden rounded-full bg-pine/15">
         {pct > 0 && (
           <div
-            className={`h-full rounded-full ${BAR_TONE[tone].fill}`}
+            className="h-full rounded-full bg-pine"
             style={{ width: `${pct}%` }}
           />
         )}
       </div>
-      <span className="w-6 text-right text-xs font-medium text-ink-2 lining-nums">{average ? value.toFixed(1) : value}</span>
+      <span className="w-6 text-right text-xs font-medium text-ink-2 lining-nums">{value}</span>
     </div>
   );
 }
@@ -364,55 +362,69 @@ export function ReviewsDisplay({
 
   return (
     <>
-      {/* "รีวิวจากผู้เข้าพัก" as a card in the row under the houses (redesign 2026-12-20): the score, the latest
-          review, and every review in the dialog. The page renders it only with reviews. */}
+      {/* "รีวิวจากผู้เข้าพัก" as a card in the row under the houses (redesign 2026-12-20; layout A of the four-card mock,
+          owner 2026-12-21): the score, the guests' averages, the latest guest's words, and every review in the dialog.
+          The page renders it only with reviews. */}
       <article id="reviews" className="flex scroll-mt-20 flex-col rounded-[14px] bg-white p-5 shadow-soft">
         <h2 className="mb-4 flex items-center gap-2.5 text-base font-bold text-ink">
           <Star aria-hidden className="size-[18px] fill-star text-star" />
           {t("fromGuests")}
         </h2>
-        {/* The comp: the score on the left, one guest's words on the right. */}
-        <div className="flex items-start gap-4">
-          <div className="shrink-0">
-            {/* Screen readers hear the score with its scale (re-critique 2026-12-16). */}
-            <p aria-hidden="true" className="text-[30px] leading-[1.1] font-bold text-pine lining-nums">
-              {averageRating.toFixed(1)} <span className="text-lg font-medium text-ink-2">/ 5</span>
-            </p>
-            <span className="sr-only">{t("averageOutOf5", { score: averageRating })}</span>
-            <div className="mt-1.5">
-              <StarRating rating={averageRating} size={14} />
-            </div>
+        <div className="flex items-center gap-3.5">
+          {/* Screen readers hear the score with its scale (re-critique 2026-12-16). */}
+          <p aria-hidden="true" className="text-[40px] leading-none font-bold text-pine lining-nums">
+            {averageRating.toFixed(1)}
+          </p>
+          <span className="sr-only">{t("averageOutOf5", { score: averageRating })}</span>
+          <div>
+            <StarRating rating={averageRating} size={16} />
             <p className="mt-1 text-[13px] whitespace-nowrap text-ink-2">
               {totalCount} {totalCount === 1 ? t("review") : t("reviewPlural")}
             </p>
           </div>
-          {quoted && (
-            <figure className="min-w-0 flex-1 border-l border-line pl-4">
-              {/* The whole review (photos, ratings) opens from its words. */}
-              <button
-                type="button"
-                onClick={() => setSelectedReview(quoted)}
-                className="block w-full rounded-sm text-left text-[15px] leading-[1.55] text-pretty text-ink hover:text-ink-2 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
-              >
-                <span className="line-clamp-4">
-                  <q>{quoted.comment}</q>
-                </span>
-                <span className="sr-only">{t("readMore")}</span>
-              </button>
-              <figcaption className="mt-1.5 text-[13px] text-ink-2">
-                {quoted.guest_name} ·{" "}
+        </div>
+        {/* The guests' average per category, one decimal; in the star colour, as filled Pine is the booking action (§9). */}
+        {categories.length > 0 && (
+          <ul className="mt-4 grid gap-2">
+            {categories.map(([key, value]) => {
+              const label = t(CATEGORY_I18N[key].label);
+              return (
+                <li key={key} className="grid grid-cols-[84px_1fr_26px] items-center gap-2.5 text-[13px] text-ink-2">
+                  <span className="truncate" title={label}>{label}</span>
+                  <span className="h-1.5 overflow-hidden rounded-full bg-star/15">
+                    <span className="block h-full rounded-full bg-star" style={{ width: `${(value / 5) * 100}%` }} />
+                  </span>
+                  <span className="text-right font-semibold text-ink lining-nums">{value.toFixed(1)}</span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {quoted && (
+          <figure className="mt-4 rounded-[10px] bg-mist px-4 py-3.5">
+            {/* The whole review (photos, ratings) opens from its words. */}
+            <button
+              type="button"
+              onClick={() => setSelectedReview(quoted)}
+              className="block w-full rounded-sm text-left text-[15px] leading-[1.55] text-pretty text-ink hover:text-ink-2 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+            >
+              <span className="line-clamp-3">
+                <q>{quoted.comment}</q>
+              </span>
+              <span className="sr-only">{t("readMore")}</span>
+            </button>
+            <figcaption className="mt-3 flex items-center gap-2.5 text-[13px] text-ink-2">
+              <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white font-semibold text-ink">
+                {getInitials(quoted.guest_name)}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-ink">{quoted.guest_name}</span>
+                {quoted.bookings?.guest_province && <>{getProvinceLabel(quoted.bookings.guest_province, locale)} · </>}
                 {/* The Bangkok day of the instant: the UTC day was a day early before 07:00 (critique 2026-12-15). */}
                 <span className="whitespace-nowrap">{fmtDateStr(billingTodayStr(new Date(quoted.created_at)), "d MMM yyyy", locale)}</span>
-              </figcaption>
-            </figure>
-          )}
-        </div>
-        {categories.length > 0 && (
-          <div className="mt-4 space-y-2 border-t border-line pt-4">
-            {categories.map(([key, value]) => (
-              <RatingBar key={key} value={value} label={t(CATEGORY_I18N[key].label)} tone="star" average />
-            ))}
-          </div>
+              </span>
+            </figcaption>
+          </figure>
         )}
         <p className="mt-auto pt-3">
           <button
@@ -420,7 +432,7 @@ export function ReviewsDisplay({
             onClick={openModal}
             className="inline-flex min-h-11 items-center gap-1 rounded-sm text-sm font-semibold text-pine hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
           >
-            {t("viewAll")}
+            {t("seeAllReviews", { count: totalCount })}
             <ArrowRight aria-hidden className="size-4" />
           </button>
         </p>

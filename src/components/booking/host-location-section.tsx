@@ -2,7 +2,7 @@
 
 import { Fragment } from "react";
 import Image from "next/image";
-import { Phone, BadgeCheck, ExternalLink, Map as MapIcon, MapPin, MessageCircle, User } from "lucide-react";
+import { Phone, BadgeCheck, ChevronRight, ExternalLink, Map as MapIcon, MapPin, MessageCircle, User } from "lucide-react";
 
 import { useTranslations } from "next-intl";
 import { getInitials, lineUrl } from "@/lib/utils";
@@ -25,13 +25,17 @@ interface HostCardProps {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const CONTACT_PILL =
-  "inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-line-strong px-4 text-[13px] font-semibold text-ink transition-colors hover:bg-mist outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2";
+// One tappable row per way to reach the host (layout A, owner 2026-12-21). The icon sits on Pine Mist: filled Pine is
+// the booking action only.
+const CONTACT_ROW =
+  "group flex min-h-13 items-center gap-3 border-b border-line text-sm font-semibold text-ink outline-none focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-pine";
+const CONTACT_ICON = "flex size-9 shrink-0 items-center justify-center rounded-full bg-pine-mist text-pine";
+const CONTACT_GO = "ml-auto size-[18px] shrink-0 text-ink-3 group-hover:text-ink";
 
 /**
- * "เจ้าของที่พัก" (redesign 2026-12-20): who the host is, their track record in one line, and how to reach them.
- * Verification is shown when earned, never flagged when missing. No "last booking" line: the comp has none (owner,
- * 2026-12-21).
+ * "เจ้าของที่พัก" (redesign 2026-12-20; layout A of the four-card mock, owner 2026-12-21): the host centred, photo over
+ * name, their record as two figures, and a row per way to reach them. Verification is shown when earned, never flagged
+ * when missing. No "last booking" line: the comp has none (owner, 2026-12-21).
  */
 export function HostCard({
   hostName,
@@ -69,18 +73,18 @@ export function HostCard({
         <User aria-hidden className="size-[18px] text-pine" />
         {t("title")}
       </h2>
-      <div className="flex items-center gap-3.5">
+      <div className="flex flex-col items-center gap-2.5 text-center">
         {/* Initials on Mist 2 like the review cards: filled Pine is the booking action only (re-critique 2026-12-16). */}
-        <div className="size-16 shrink-0 overflow-hidden rounded-full bg-mist-2">
+        <div className="size-22 shrink-0 overflow-hidden rounded-full bg-mist-2">
           {hostAvatarUrl ? (
-            <Image src={hostAvatarUrl} alt={hostName} width={64} height={64} className="size-full object-cover" />
+            <Image src={hostAvatarUrl} alt={hostName} width={88} height={88} className="size-full object-cover" />
           ) : (
-            <div className="flex size-full items-center justify-center text-xl font-semibold text-ink">{getInitials(hostName)}</div>
+            <div className="flex size-full items-center justify-center text-2xl font-semibold text-ink">{getInitials(hostName)}</div>
           )}
         </div>
         <div className="min-w-0">
           {/* Words stay whole, so a Thai name wraps between first and last name, not mid-word. */}
-          <p className="text-base font-bold text-ink">
+          <p className="text-[17px] font-bold text-ink">
             {hostName.split(" ").map((word, i) => (
               <Fragment key={i}>
                 {i > 0 && " "}
@@ -90,7 +94,7 @@ export function HostCard({
           </p>
           {isVerified && (
             <span className="mt-0.5 inline-flex items-center gap-1 text-[13px] font-semibold text-pine">
-              <BadgeCheck aria-hidden className="size-3.5" />
+              <BadgeCheck aria-hidden className="size-4" />
               {t("verifiedHost")}
             </span>
           )}
@@ -100,34 +104,40 @@ export function HostCard({
       <div className="mt-4 grid auto-cols-fr grid-flow-col divide-x divide-line rounded-[10px] bg-mist py-3 text-center">
         {stats.map((stat) => (
           <p key={stat.label ?? stat.value} className="flex flex-col px-2">
-            <span className="text-lg leading-tight font-bold text-ink lining-nums">{stat.value}</span>
+            <span className="text-xl leading-tight font-bold text-ink lining-nums">{stat.value}</span>
             {stat.label && <span className="mt-0.5 text-xs text-ink-2">{stat.label}</span>}
           </p>
         ))}
       </div>
 
       {(hostPhone || chat || line) && (
-        <div className="mt-auto flex flex-wrap gap-2 pt-4">
-          {/* Chat first: Messenger when the page address allows it, else the Facebook page itself (hostContactLink
-              never turns a non-Facebook address into a button). Outline pills: Pine fills only the booking action. */}
-          {chat && (
-            <a href={chat.href} target="_blank" rel="noopener noreferrer" className={CONTACT_PILL}>
-              <MessageCircle aria-hidden className="size-4" />
-              {chat.kind === "messenger" ? t("chatOnMessenger") : t("openFacebookPage")}
-            </a>
-          )}
-          {line && (
-            <a href={line} target="_blank" rel="noopener noreferrer" className={CONTACT_PILL}>
-              <MessageCircle aria-hidden className="size-4" />
-              {t("chatOnLine")}
-            </a>
-          )}
-          {hostPhone && (
-            <a href={`tel:${hostPhone}`} className={CONTACT_PILL}>
-              <Phone aria-hidden className="size-4" />
-              {formatThaiPhone(hostPhone)}
-            </a>
-          )}
+        // At the card's foot, so the rows line up across the row of four whatever the host's record says.
+        <div className="mt-auto pt-4">
+          <div className="border-t border-line">
+            {/* Chat first: Messenger when the page address allows it, else the Facebook page itself (hostContactLink
+                never turns a non-Facebook address into a button). */}
+            {chat && (
+              <a href={chat.href} target="_blank" rel="noopener noreferrer" className={CONTACT_ROW}>
+                <span className={CONTACT_ICON}><MessageCircle aria-hidden className="size-[18px]" /></span>
+                {chat.kind === "messenger" ? t("chatOnMessenger") : t("openFacebookPage")}
+                <ChevronRight aria-hidden className={CONTACT_GO} />
+              </a>
+            )}
+            {line && (
+              <a href={line} target="_blank" rel="noopener noreferrer" className={CONTACT_ROW}>
+                <span className={CONTACT_ICON}><MessageCircle aria-hidden className="size-[18px]" /></span>
+                {t("chatOnLine")}
+                <ChevronRight aria-hidden className={CONTACT_GO} />
+              </a>
+            )}
+            {hostPhone && (
+              <a href={`tel:${hostPhone}`} className={CONTACT_ROW}>
+                <span className={CONTACT_ICON}><Phone aria-hidden className="size-[18px]" /></span>
+                {formatThaiPhone(hostPhone)}
+                <ChevronRight aria-hidden className={CONTACT_GO} />
+              </a>
+            )}
+          </div>
         </div>
       )}
     </article>

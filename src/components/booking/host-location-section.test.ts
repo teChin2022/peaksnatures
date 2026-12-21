@@ -86,14 +86,16 @@ describe("HostCard", () => {
     expect(call.getAttribute("href")).toBe("tel:0622066259");
   });
 
-  // Critique 2026-12-15 (F2): a filled Pine phone button sat on screen with the Pine Book bar.
-  it("keeps Pine for booking: the phone is an outline pill like the chat", () => {
+  // Critique 2026-12-15 (F2): a filled Pine phone button sat on screen with the Pine Book bar. Layout A (owner,
+  // 2026-12-21): the phone and the chat are rows alike, their icons on Pine Mist.
+  it("keeps Pine for booking: the phone is a row like the chat, its icon on Pine Mist", () => {
     render({ hostPhone: "0622066259", facebookUrl: "https://www.facebook.com/baanmonmok" });
     const call = container.querySelector('a[href^="tel:"]')!;
     const chat = container.querySelector('a[href="https://m.me/baanmonmok"]')!;
     expect(call.className).not.toMatch(/\bbg-pine\b/);
-    expect(call.className).toContain("border-line-strong");
     expect(call.className).toBe(chat.className);
+    expect(call.querySelector("span")!.className).toMatch(/\bbg-pine-mist\b/);
+    expect(call.querySelector('[class*="bg-pine "], [class$="bg-pine"]')).toBeNull();
   });
 
   it("offers a Messenger chat beside the phone, opening outside the page, and no LINE button", () => {

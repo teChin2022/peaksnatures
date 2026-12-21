@@ -103,7 +103,7 @@ describe("ReviewsDisplay all-reviews modal", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(Array.from({ length: 7 }, (_, i) => review({ id: `g${i}` })));
 
-    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "viewAll")!.click());
+    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "seeAllReviews")!.click());
 
     expect(fetchMock).toHaveBeenCalledWith("/api/reviews?homestay_id=homestay-1&page=1&limit=20");
     expect(dialogs()[0].textContent).toContain(getProvinceLabel("เชียงใหม่", "en"));
@@ -118,7 +118,7 @@ describe("ReviewsDisplay all-reviews modal", () => {
     vi.stubGlobal("fetch", fetchMock);
     render(Array.from({ length: 7 }, (_, i) => review({ id: `g${i}` })));
 
-    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "viewAll")!.click());
+    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "seeAllReviews")!.click());
 
     const dialog = dialogs()[0];
     expect(dialog.querySelector('[role="alert"]')?.textContent).toBe("loadError");
@@ -151,16 +151,16 @@ describe("ReviewsDisplay photo viewer", () => {
   });
 });
 
-// Redesign 2026-12-20 (the comp, matched 2026-12-21): the score on the left, one guest's words beside it, and every
-// review one tap away.
+// Redesign 2026-12-20; layout A of the four-card mock (owner, 2026-12-21): the score with its stars, the guests'
+// averages, one guest's words with who and when, and every review one tap away.
 describe("ReviewsDisplay summary card", () => {
   it("is the page's #reviews card, with the score out of 5 and the count", () => {
     render([review(), review({ id: "review-2", booking_id: "booking-2" })]);
     const card = container.querySelector("article#reviews")!;
     expect(card.querySelector("h2")!.textContent).toBe("fromGuests");
-    expect(card.querySelector(".lining-nums")!.textContent).toBe("4.5 / 5");
+    expect(card.querySelector(".lining-nums")!.textContent).toBe("4.5");
     expect(card.textContent).toContain("2 reviewPlural");
-    expect([...card.querySelectorAll("button")].some((b) => b.textContent === "viewAll")).toBe(true);
+    expect([...card.querySelectorAll("button")].some((b) => b.textContent === "seeAllReviews")).toBe(true);
   });
 
   // Re-critique 2026-12-16 (F15): screen readers heard "4.1" with no scale (the stars are hidden).
@@ -189,9 +189,18 @@ describe("ReviewsDisplay summary card", () => {
     expect(container.querySelector("#reviews figcaption")!.textContent).toContain("29 Mar 2026");
   });
 
-  it("cuts the quote to four lines in the body text colour; its words open the whole review", () => {
+  it("gives the quoted guest's initials and province beside their name, and no province when the booking has none", () => {
+    render([review({ guest_name: "Talking Guest", comment: "Lovely mist.", bookings: { guest_province: "bangkok" } })]);
+    const caption = container.querySelector("#reviews figcaption")!;
+    expect(caption.querySelector('[aria-hidden="true"]')!.textContent).toBe("TG");
+    expect(caption.textContent).toContain("Talking GuestBangkok · ");
+    render([review({ guest_name: "Talking Guest", comment: "Lovely mist." })]);
+    expect(container.querySelector("#reviews figcaption")!.textContent).not.toContain(" · ");
+  });
+
+  it("cuts the quote to three lines in the body text colour; its words open the whole review", () => {
     render([review({ rating_environment: 4, would_return: "yes" })]);
-    expect(quote().querySelector(".line-clamp-4")).not.toBeNull();
+    expect(quote().querySelector(".line-clamp-3")).not.toBeNull();
     expect(quote().className).toContain("text-ink ");
     expect(container.querySelector("#reviews")!.textContent).not.toContain("categoryEnvironment");
 
@@ -207,7 +216,7 @@ describe("ReviewsDisplay summary card", () => {
 
 // Owner, 2026-12-21: beside the other three cards the summary sat half empty; the guests' averages per category fill it.
 describe("ReviewsDisplay category averages", () => {
-  const bars = () => [...container.querySelectorAll("#reviews .space-y-2 > div")];
+  const bars = () => [...container.querySelectorAll("#reviews ul > li")];
   it("shows each category a guest rated, with one decimal, and none without ratings", () => {
     render([review()], { environment: 4, cleanliness: 0, service: 3.5, value: 4.3 });
     expect(bars().map((b) => b.textContent)).toEqual(["categoryEnvironment4.0", "categoryService3.5", "categoryValue4.3"]);

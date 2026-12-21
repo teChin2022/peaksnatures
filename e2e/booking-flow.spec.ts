@@ -366,7 +366,10 @@ test.describe("landing booking facts", () => {
     const quickOnly = mode === "quick";
 
     await page.goto(`/${slug}`);
-    await expect(page.locator("#before-stay")).toContainText(quickOnly ? T.rooms.paymentNoteQuick : T.rooms.paymentNote);
+    // Paying in three steps since layout A (owner, 2026-12-21); the last one says who confirms.
+    const card = page.locator("#before-stay");
+    await expect(card).toContainText(quickOnly ? T.rooms.paymentStepHostConfirms : T.rooms.paymentStepAutoConfirm);
+    await expect(card).not.toContainText(quickOnly ? T.rooms.paymentStepAutoConfirm : T.rooms.paymentStepHostConfirms);
   });
 
   // The stay times and the cancellation window sat only in the host's prose; since the redesign of 2026-12-20 the landing
@@ -421,10 +424,12 @@ test.describe("landing booking facts", () => {
       for (const card of row) expect(card.top, card.id).toBe(row[0].top);
       // Host first, left to right.
       for (let i = 1; i < row.length; i++) expect(row[i].left, row[i].id).toBeGreaterThan(row[i - 1].left);
-      // Full width now that nothing sits beside them: the edges of the cards' grid (a homestay without reviews leaves
-      // its last column empty, so not the last card's).
+      // Full width now that nothing sits beside them: the edges of the cards' grid.
       const grid = (await page.locator("#host").locator("..").boundingBox())!;
       for (const card of [rules, map]) if (card) expect([card.left, card.right], card.id).toEqual([Math.round(grid.x), Math.round(grid.x + grid.width)]);
+      // One column per card shown (layout A, owner 2026-12-21): a fixed four left a homestay without reviews (or FAQ)
+      // an empty last column, so the last card ends at the grid's edge too.
+      expect(row.at(-1)!.right, row.at(-1)!.id).toBe(Math.round(grid.x + grid.width));
     } else {
       for (const card of row) expect(card.left, card.id).toBe(16);
       for (let i = 1; i < row.length; i++) expect(row[i].top).toBeGreaterThanOrEqual(row[i - 1].bottom);

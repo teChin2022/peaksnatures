@@ -3,7 +3,7 @@
 import { Fragment, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Banknote, BedDouble, CalendarClock, CircleCheck, House, LogIn, LogOut, Users } from "lucide-react";
+import { ArrowRight, BedDouble, CalendarClock, CircleCheck, House, LogIn, LogOut, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { PhotoViewer } from "@/components/booking/gallery-section";
 
@@ -158,9 +158,22 @@ interface BeforeStayCardProps {
   bookingDisabled?: boolean;
 }
 
+/** Breaks only at the copy's spaces, so a Thai phrase never splits across lines. */
+function Phrases({ text }: { text: string }) {
+  return text.split(" ").map((phrase, i) => (
+    <Fragment key={i}>
+      {i > 0 && " "}
+      <span className="inline-block">{phrase}</span>
+    </Fragment>
+  ));
+}
+
+const PAYMENT_STEPS = ["paymentStepTransfer", "paymentStepUploadSlip", "paymentStepAutoConfirm"] as const;
+const PAYMENT_STEPS_QUICK = ["paymentStepTransfer", "paymentStepSendSlip", "paymentStepHostConfirms"] as const;
+
 /**
- * "ข้อมูลสำคัญก่อนเข้าพัก" (redesign 2026-12-20): the stay times, the cancellation window and how paying works, each
- * worded as /book's "before you stay" words it. They sat in a list above the houses before.
+ * "ข้อมูลสำคัญก่อนเข้าพัก" (redesign 2026-12-20; layout A of the four-card mock, owner 2026-12-21): the stay times, the
+ * cancellation window and how paying works in three steps, the times worded as /book's "before you stay" words them.
  */
 export function BeforeStayCard({
   checkInTime = null,
@@ -174,32 +187,42 @@ export function BeforeStayCard({
   const tb = useTranslations("booking");
   const tl = useTranslations("landing");
   if (!checkInTime && !checkOutTime && bookingDisabled && !hasPolicies) return null;
-  // The time and what follows it in bold, as the comp sets "เช็คอินหลัง **14:00 น.**".
-  const boldTime = (text: string, time: string) => {
+  // "เช็คอินหลัง 14:00 น." as its words, then the time in bold with what follows it ("น.") a size down.
+  const times = [
+    { time: checkInTime, text: checkInTime && tb("checkInTime", { time: checkInTime }), Icon: LogIn },
+    { time: checkOutTime, text: checkOutTime && tb("checkOutTime", { time: checkOutTime }), Icon: LogOut },
+  ].flatMap(({ time, text, Icon }) => {
+    if (!time || !text) return [];
     const at = text.indexOf(time);
-    return at < 0 ? text : <>{text.slice(0, at)}<b className="font-semibold">{text.slice(at)}</b></>;
-  };
+    return [at < 0 ? { Icon, label: text, time: "", rest: "" } : { Icon, label: text.slice(0, at), time, rest: text.slice(at + time.length) }];
+  });
 
   return (
-    <article id="before-stay" className="flex flex-col rounded-[14px] bg-white p-5 shadow-soft">
+    <article id="before-stay" className="@container flex flex-col rounded-[14px] bg-white p-5 shadow-soft">
       <h2 className="mb-4 flex items-center gap-2.5 text-base font-bold text-ink">
         <CalendarClock aria-hidden className="size-[18px] text-pine" />
         {tl("beforeStay")}
       </h2>
-      {(checkInTime || checkOutTime) && (
-        <ul className="grid gap-2.5 text-sm text-ink">
-          {checkInTime && (
-            <li className="flex items-center gap-3">
-              <LogIn aria-hidden className="size-[18px] text-ink-2" />
-              <span>{boldTime(tb("checkInTime", { time: checkInTime }), checkInTime)}</span>
+      {/* A narrow card (the row of four, phones) lists the two times in one box; from 360px wide they stand as tiles. */}
+      {times.length > 0 && (
+        <ul className="grid divide-y divide-line rounded-[10px] border border-line text-sm @min-[360px]:grid-cols-2 @min-[360px]:gap-2.5 @min-[360px]:border-0">
+          {times.map(({ Icon, label, time, rest }) => (
+            <li
+              key={label}
+              className="flex items-center justify-between gap-2 px-3.5 py-2.5 @min-[360px]:block @min-[360px]:rounded-[10px] @min-[360px]:border @min-[360px]:border-line @min-[360px]:py-3"
+            >
+              <span className="flex items-center gap-1.5 text-ink-2 @min-[360px]:text-[13px]">
+                <Icon aria-hidden className="size-4 shrink-0" />
+                {label}
+              </span>
+              {time && (
+                <b className="text-lg leading-tight font-bold whitespace-nowrap text-ink tabular-nums lining-nums @min-[360px]:mt-1 @min-[360px]:block @min-[360px]:text-[22px]">
+                  {time}
+                  <span className="text-sm font-semibold">{rest}</span>
+                </b>
+              )}
             </li>
-          )}
-          {checkOutTime && (
-            <li className="flex items-center gap-3">
-              <LogOut aria-hidden className="size-[18px] text-ink-2" />
-              <span>{boldTime(tb("checkOutTime", { time: checkOutTime }), checkOutTime)}</span>
-            </li>
-          )}
+          ))}
         </ul>
       )}
       {!bookingDisabled && (
@@ -213,18 +236,21 @@ export function BeforeStayCard({
                 : t.rich("cancellationNone", { nw: (chunks) => <span className="whitespace-nowrap">{chunks}</span> })}
             </span>
           </p>
-          <p className="mt-2.5 flex gap-2 text-[13px] leading-normal text-ink-2">
-            <Banknote aria-hidden className="mt-px size-4 shrink-0" />
-            <span>
-              {/* Breaks only at the copy's spaces, so a Thai phrase never splits across lines. */}
-              {t(quickOnly ? "paymentNoteQuick" : "paymentNote").split(" ").map((phrase, i) => (
-                <Fragment key={i}>
-                  {i > 0 && " "}
-                  <span className="inline-block">{phrase}</span>
-                </Fragment>
-              ))}
-            </span>
-          </p>
+          {/* How paying works, in order. A quick-only host confirms by hand, so "confirmed automatically" would be false
+              there (critique 2026-12-13). */}
+          <p className="mt-4 text-[13px] font-semibold text-ink-2">{t("paymentHow")}</p>
+          <ol className="mt-2">
+            {(quickOnly ? PAYMENT_STEPS_QUICK : PAYMENT_STEPS).map((key, i, steps) => (
+              <li key={key} className="relative flex gap-3 pb-3 text-[13px] leading-normal text-ink last:pb-0">
+                {/* The line from this step's number down to the next one's. */}
+                {i < steps.length - 1 && <span aria-hidden className="absolute top-6 bottom-0 left-[11.5px] w-px bg-line" />}
+                <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full border border-line-strong bg-white text-xs font-semibold lining-nums">
+                  {i + 1}
+                </span>
+                <span className="pt-0.5"><Phrases text={t(key)} /></span>
+              </li>
+            ))}
+          </ol>
         </>
       )}
       {hasPolicies && (

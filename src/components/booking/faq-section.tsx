@@ -19,7 +19,11 @@ interface FaqItem {
 /** Questions before "show all": the card keeps the row of four cards level. */
 const VISIBLE = 4;
 
-/** "คำถามที่พบบ่อย" as a card in the row under the houses (redesign 2026-12-20). The rest open in place. */
+/**
+ * "คำถามที่พบบ่อย" as a card in the row under the houses (redesign 2026-12-20). The first answer shows from the start
+ * (layout A of the four-card mock, owner 2026-12-21), so the card is never half empty beside its row; the rest open in
+ * place.
+ */
 export function FaqSection({ items }: { items: FaqItem[] }) {
   const t = useTranslations("faq");
   const ta = useTranslations("about");
@@ -32,15 +36,15 @@ export function FaqSection({ items }: { items: FaqItem[] }) {
 
   return (
     <article id="faq" className="flex scroll-mt-20 flex-col rounded-[14px] bg-white p-5 shadow-soft">
-      <h2 className="mb-2 flex items-center gap-2.5 text-base font-bold text-ink">
+      <h2 className="mb-4 flex items-center gap-2.5 text-base font-bold text-ink">
         <CircleHelp aria-hidden className="size-[18px] text-pine" />
         {t("title")}
       </h2>
-      <Accordion id="faq-list" type="single" collapsible className="w-full">
+      <Accordion id="faq-list" type="single" collapsible defaultValue="faq-0" className="w-full border-t border-line">
         {visible.map((item, i) => (
           // Past the fourth, hidden until "show all", but still in the HTML for crawlers that don't run JS.
-          <AccordionItem key={i} value={`faq-${i}`} className={`border-line ${i >= VISIBLE && !expanded ? "hidden" : ""}`}>
-            <AccordionTrigger className="min-h-11 rounded-sm py-2.5 text-sm font-normal text-ink outline-none hover:no-underline hover:text-ink-2 focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 [&>svg]:size-[18px] [&>svg]:text-ink-2">
+          <AccordionItem key={i} value={`faq-${i}`} className={`border-line last:border-b ${i >= VISIBLE && !expanded ? "hidden" : ""}`}>
+            <AccordionTrigger className="min-h-12 rounded-sm py-2 text-sm font-medium text-ink outline-none hover:no-underline hover:text-ink-2 focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 data-[state=open]:font-semibold [&>svg]:size-[18px] [&>svg]:text-ink-2">
               {item.question}
             </AccordionTrigger>
             {/* forceMount keeps closed answers in the HTML for crawlers that don't run JS */}

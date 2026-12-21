@@ -170,12 +170,13 @@ describe("BeforeStayCard", () => {
   });
 
   // A quick-only host confirms by hand, so "confirmed automatically" would be false there (critique 2026-12-13).
+  // Layout A (owner, 2026-12-21): the one long sentence became three numbered steps.
   it("promises automatic confirmation only when the host takes slip bookings", () => {
     renderCard();
-    expect(container.textContent).toContain("paymentNote");
-    expect(container.textContent).not.toContain("paymentNoteQuick");
+    const steps = () => [...container.querySelectorAll("ol > li")].map((li) => li.textContent);
+    expect(steps()).toEqual(["1paymentStepTransfer", "2paymentStepUploadSlip", "3paymentStepAutoConfirm"]);
     renderCard({ quickOnly: true });
-    expect(container.textContent).toContain("paymentNoteQuick");
+    expect(steps()).toEqual(["1paymentStepTransfer", "2paymentStepSendSlip", "3paymentStepHostConfirms"]);
   });
 
   it("sets each time in bold, as the comp does", () => {
@@ -187,7 +188,7 @@ describe("BeforeStayCard", () => {
   it("drops paying and cancelling while bookings are off, but keeps the times", () => {
     renderCard({ bookingDisabled: true, checkInTime: "14:00", cancellationDays: 7 });
     expect(container.textContent).toContain("checkInTime");
-    for (const key of ["paymentNote", "cancellationPolicyNote"]) expect(container.textContent).not.toContain(key);
+    for (const key of ["paymentHow", "paymentStepTransfer", "cancellationPolicyNote"]) expect(container.textContent).not.toContain(key);
   });
 
   it("links to the policies only when the host wrote them", () => {

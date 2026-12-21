@@ -57,6 +57,16 @@ describe("FaqSection", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
   });
 
+  // Layout A of the four-card mock (owner, 2026-12-21): the card was half empty beside its row with every answer shut.
+  it("shows the first answer from the start, the others shut, and still lets the guest close it", () => {
+    const items = Array.from({ length: 3 }, (_, i) => ({ question: `Q${i + 1}?`, answer: `A${i + 1}` }));
+    act(() => root.render(createElement(FaqSection, { items })));
+    const states = () => [...container.querySelectorAll("#faq-list button")].map((b) => b.getAttribute("data-state"));
+    expect(states()).toEqual(["open", "closed", "closed"]);
+    act(() => container.querySelector<HTMLButtonElement>("#faq-list button")!.click());
+    expect(states()).toEqual(["closed", "closed", "closed"]);
+  });
+
   it("needs no 'show all' for four questions or fewer", () => {
     const items = Array.from({ length: 4 }, (_, i) => ({ question: `Q${i + 1}?`, answer: `A${i + 1}` }));
     act(() => root.render(createElement(FaqSection, { items })));

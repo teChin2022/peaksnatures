@@ -257,6 +257,16 @@ From earlier sessions with the owner:
     moved from the before-stay card to the houses' subtitle; four across
     from xl, two by two from md (at 1024 a card was ~225px wide). At 1280
     the largest gap is the FAQ's 29px.
+  - Layout A of the four-card mock (owner, 2026-12-21,
+    `.impeccable/mocks/proto/slug-cards.html`): the host centred, photo
+    over name, contact as rows; reviews: score with stars, the category
+    bars, the latest quote on Mist with initials, province and date; the
+    FAQ's first answer open; the stay times in one box (two tiles once the
+    card is 360px wide) and paying as three numbered steps (quick-only
+    hosts get their own). One even column per card from xl, so a homestay
+    without reviews or FAQ has no empty column; an odd last card spans
+    both columns from md. Layout B (host and reviews as full-width bands)
+    was not chosen.
   - Copy that had to move: the host's check-in text card is now
     "รายละเอียดการเช็คอิน" / "Check-in details" (it shared
     "ข้อมูลสำคัญก่อนเข้าพัก" with the comp's card); the footer's policies
