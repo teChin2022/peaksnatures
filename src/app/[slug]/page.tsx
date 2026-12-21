@@ -62,7 +62,7 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
     notFound();
   }
 
-  const { homestay, rooms, seasonalPrices, reviews, averageRating, categoryAverages, reviewCount, totalBookings, lastBookingDate, amenityIcons, prohibitionIcons, bookingDisabled } = data;
+  const { homestay, rooms, seasonalPrices, reviews, averageRating, categoryAverages, reviewCount, totalBookings, amenityIcons, prohibitionIcons, bookingDisabled } = data;
 
   const activeRooms = rooms.filter((r) => r.is_active);
   // No open house means nothing to book: the landing shows the booking-off notice instead of Book links. /book is unchanged.
@@ -234,7 +234,6 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
               isVerified={homestay.host.is_verified}
               hostCreatedAt={homestay.host.created_at}
               totalBookings={totalBookings}
-              lastBookingDate={lastBookingDate}
             />
             <FaqSection items={homestay.faq} />
             <BeforeStayCard

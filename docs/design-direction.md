@@ -242,6 +242,10 @@ From earlier sessions with the owner:
     Deep, ridge, link columns), the homestay's own content (white-label):
     its section links (`/book`: back to the landing), the booking tools,
     policies and legal, contact.
+  - The row of four as the comp draws it (owner, 2026-12-21): reviews are
+    the score beside one guest's words (the quote opens the whole review),
+    not a full review card; the host card has no "last booking" line; the
+    stay times are bold.
   - Copy that had to move: the host's check-in text card is now
     "รายละเอียดการเช็คอิน" / "Check-in details" (it shared
     "ข้อมูลสำคัญก่อนเข้าพัก" with the comp's card); the footer's policies

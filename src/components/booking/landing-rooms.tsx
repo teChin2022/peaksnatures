@@ -174,6 +174,11 @@ export function BeforeStayCard({
   const tb = useTranslations("booking");
   const tl = useTranslations("landing");
   if (!checkInTime && !checkOutTime && bookingDisabled && !hasPolicies) return null;
+  // The time and what follows it in bold, as the comp sets "เช็คอินหลัง **14:00 น.**".
+  const boldTime = (text: string, time: string) => {
+    const at = text.indexOf(time);
+    return at < 0 ? text : <>{text.slice(0, at)}<b className="font-semibold">{text.slice(at)}</b></>;
+  };
 
   return (
     <article id="before-stay" className="flex flex-col rounded-[14px] bg-white p-5 shadow-soft">
@@ -186,13 +191,13 @@ export function BeforeStayCard({
           {checkInTime && (
             <li className="flex items-center gap-3">
               <LogIn aria-hidden className="size-[18px] text-ink-2" />
-              {tb("checkInTime", { time: checkInTime })}
+              <span>{boldTime(tb("checkInTime", { time: checkInTime }), checkInTime)}</span>
             </li>
           )}
           {checkOutTime && (
             <li className="flex items-center gap-3">
               <LogOut aria-hidden className="size-[18px] text-ink-2" />
-              {tb("checkOutTime", { time: checkOutTime })}
+              <span>{boldTime(tb("checkOutTime", { time: checkOutTime }), checkOutTime)}</span>
             </li>
           )}
         </ul>

@@ -43,7 +43,6 @@ const render = (props: Partial<Props>) => {
           isVerified: true,
           hostCreatedAt: "2024-01-01T00:00:00Z",
           totalBookings: 12,
-          lastBookingDate: null,
           ...host,
         }),
         createElement(LocationCard, { location, mapEmbedUrl }),
@@ -152,31 +151,9 @@ describe("HostCard", () => {
     expect(initials.className).toMatch(/\btext-ink\b/);
   });
 
-  it("marks the last booking with a quiet ink dot, not Pine", () => {
-    render({ lastBookingDate: "2026-11-01T00:00:00Z" });
-    const line = [...container.querySelectorAll("p")].find((p) => p.textContent?.includes("lastBooking"))!;
-    const dot = line.querySelector("span[aria-hidden]")!;
-    expect(dot.className).toMatch(/\bbg-ink-2\b/);
-    expect(dot.className).not.toMatch(/\bbg-pine\b/);
-  });
-
-  // The comp: "N months hosting · N bookings" in one line; zero bookings are left out rather than shown as a gap.
-  it("sums up the track record in one line, leaving out zero bookings", () => {
-    render({ hostCreatedAt: "2026-01-01T00:00:00Z" });
-    const line = [...container.querySelectorAll("p")].find((p) => p.textContent?.includes("monthsHosting"))!;
-    expect(line.textContent).toBe("10 monthsHosting · 12 totalBookings");
-    render({ totalBookings: 0, hostCreatedAt: "2023-01-01T00:00:00Z" });
-    const quiet = [...container.querySelectorAll("p")].find((p) => p.textContent?.includes("yearsHosting"))!;
-    expect(quiet.textContent).toBe("3 yearsHosting");
-  });
-
-  it("shows a last booking from the past 30 days", () => {
-    render({ lastBookingDate: "2026-10-26T03:00:00Z" });
-    expect(container.textContent).toContain("lastBooking");
-  });
-
-  it("hides a last booking older than 30 days: a stale date reads as a quiet listing", () => {
-    render({ lastBookingDate: "2026-09-26T03:00:00Z" });
+  // The comp has no "last booking" line (owner, 2026-12-21): the card is the host, their record and their contact.
+  it("shows no last-booking line", () => {
+    render({});
     expect(container.textContent).not.toContain("lastBooking");
   });
 });

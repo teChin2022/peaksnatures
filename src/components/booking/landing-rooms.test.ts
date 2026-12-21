@@ -6,9 +6,13 @@ import { BeforeStayCard, LandingRooms, type LandingRoom } from "@/components/boo
 
 vi.mock("next-intl", () => ({
   useTranslations: () =>
-    Object.assign((key: string, values?: Record<string, unknown>) => (values && "count" in values ? `${key}(${values.count})` : key), {
-      rich: (key: string) => key,
-    }),
+    Object.assign(
+      (key: string, values?: Record<string, unknown>) =>
+        values && "count" in values ? `${key}(${values.count})` : values && "time" in values ? `${key} ${values.time} น.` : key,
+      {
+        rich: (key: string) => key,
+      },
+    ),
 }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children?: ReactNode }) => createElement("a", { href, ...rest }, children),
@@ -168,6 +172,12 @@ describe("BeforeStayCard", () => {
     expect(container.textContent).not.toContain("severalHouses");
     renderCard({ severalHouses: true });
     expect(container.textContent).toContain("severalHouses");
+  });
+
+  it("sets each time in bold, as the comp does", () => {
+    renderCard({ checkInTime: "14:00" });
+    expect(container.querySelector("li")!.textContent).toBe("checkInTime 14:00 น.");
+    expect(container.querySelector("li b")!.textContent).toBe("14:00 น.");
   });
 
   it("drops paying and cancelling while bookings are off, but keeps the times", () => {

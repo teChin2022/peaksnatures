@@ -4,10 +4,9 @@ import { Fragment } from "react";
 import Image from "next/image";
 import { Phone, BadgeCheck, ExternalLink, MapPin, MessageCircle, User } from "lucide-react";
 
-import { useTranslations, useLocale } from "next-intl";
+import { useTranslations } from "next-intl";
 import { getInitials, lineUrl } from "@/lib/utils";
 import { hostContactLink } from "@/lib/quick-booking";
-import { fmtDateStr } from "@/lib/format-date";
 import { formatThaiPhone } from "@/lib/format-phone";
 import { directionsUrl, isMapEmbedUrl } from "@/lib/map-links";
 
@@ -22,19 +21,17 @@ interface HostCardProps {
   isVerified: boolean;
   hostCreatedAt: string;
   totalBookings: number;
-  lastBookingDate: string | null;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Older than this, "last booking" reads as a quiet listing rather than a lively one, so it is left out. */
-const RECENT_BOOKING_DAYS = 30;
 
 const CONTACT_PILL =
   "inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border border-line-strong px-4 text-[13px] font-semibold text-ink transition-colors hover:bg-mist outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2";
 
 /**
  * "เจ้าของที่พัก" (redesign 2026-12-20): who the host is, their track record in one line, and how to reach them.
- * Verification is shown when earned, never flagged when missing.
+ * Verification is shown when earned, never flagged when missing. No "last booking" line: the comp has none (owner,
+ * 2026-12-21).
  */
 export function HostCard({
   hostName,
@@ -45,10 +42,8 @@ export function HostCard({
   isVerified,
   hostCreatedAt,
   totalBookings,
-  lastBookingDate,
 }: HostCardProps) {
   const t = useTranslations("hostCard");
-  const locale = useLocale();
 
   const chat = hostContactLink(facebookUrl);
   // LINE stands in only without a usable Facebook page (owner, critique 2026-12-15), and only to a LINE address.
@@ -63,8 +58,6 @@ export function HostCard({
       : years < 1
         ? `${totalMonths} ${t("monthsHosting", { count: totalMonths })}`
         : `${years} ${t("yearsHosting", { count: years })}`;
-  const recentBookingDate =
-    lastBookingDate && now - new Date(lastBookingDate).getTime() <= RECENT_BOOKING_DAYS * DAY_MS ? lastBookingDate : null;
 
   return (
     <article id="host" className="flex scroll-mt-20 flex-col rounded-[14px] bg-white p-5 shadow-soft">
@@ -109,12 +102,6 @@ export function HostCard({
               </>
             )}
           </p>
-          {recentBookingDate && (
-            <p className="mt-1 inline-flex items-center gap-2 text-[13px] text-ink-2">
-              <span aria-hidden className="inline-flex size-2 rounded-full bg-ink-2" />
-              {t("lastBooking")} {fmtDateStr(recentBookingDate, "d MMM yyyy", locale)}
-            </p>
-          )}
         </div>
       </div>
 

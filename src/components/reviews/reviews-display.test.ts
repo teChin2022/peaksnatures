@@ -133,11 +133,14 @@ describe("ReviewsDisplay all-reviews modal", () => {
   });
 });
 
+// The summary card quotes one review; its words open the whole review (photos, ratings) in a dialog.
+const quote = () => container.querySelector<HTMLButtonElement>("#reviews figure button")!;
+const openQuoted = () => act(() => quote().click());
+
 describe("ReviewsDisplay photo viewer", () => {
   it("layers over the review it was opened from, and Escape closes only the viewer", () => {
     render([review({ photos: ["/p1.jpg", "/p2.jpg"] })]);
-    layout(91, 68);
-    act(() => readMoreButton()!.click());
+    openQuoted();
     act(() => dialogs()[0].querySelector("button img")!.closest("button")!.click());
 
     expect(dialogs()).toHaveLength(2);
@@ -148,7 +151,8 @@ describe("ReviewsDisplay photo viewer", () => {
   });
 });
 
-// Redesign 2026-12-20: a card in the row of four, with the score, the latest review and every review one tap away.
+// Redesign 2026-12-20 (the comp, matched 2026-12-21): the score on the left, one guest's words beside it, and every
+// review one tap away.
 describe("ReviewsDisplay summary card", () => {
   it("is the page's #reviews card, with the score out of 5 and the count", () => {
     render([review(), review({ id: "review-2", booking_id: "booking-2" })]);
@@ -156,116 +160,89 @@ describe("ReviewsDisplay summary card", () => {
     expect(card.querySelector("h2")!.textContent).toBe("fromGuests");
     expect(card.querySelector(".lining-nums")!.textContent).toBe("4.5 / 5");
     expect(card.textContent).toContain("2 reviewPlural");
+    expect([...card.querySelectorAll("button")].some((b) => b.textContent === "viewAll")).toBe(true);
   });
 
-  it("quotes the latest review with words, and offers every review even with one", () => {
-    render([review({ id: "silent", guest_name: "Quiet Guest", comment: null }), review({ id: "review-2", guest_name: "Talking Guest" })]);
-    const quoted = container.querySelector("#reviews .border-t")!;
-    expect(quoted.textContent).toContain("Talking Guest");
-    expect(quoted.textContent).not.toContain("Quiet Guest");
+  // Re-critique 2026-12-16 (F15): screen readers heard "4.1" with no scale (the stars are hidden).
+  it("reads the score with its scale, not the bare number", () => {
     render([review()]);
-    expect([...container.querySelectorAll("button")].some((b) => b.textContent === "viewAll")).toBe(true);
-    expect(container.textContent).toContain("1 review");
+    const summary = container.querySelector(".lining-nums")!;
+    expect(summary.getAttribute("aria-hidden")).toBe("true");
+    expect(summary.nextElementSibling!.className).toBe("sr-only");
+    expect(summary.nextElementSibling!.textContent).toBe("averageOutOf5");
   });
-});
 
-// The quoted review in the summary card.
-const quotedCard = () => container.querySelector("#reviews .border-t > div")!;
-
-describe("ReviewsDisplay cards", () => {
-  // "Read more" once needed over 150 characters, but three lines hold about 100 Thai characters on a phone
-  // card: a 120-character review was cut with no way to read the rest.
-  it("offer read more whenever the comment is cut, however short", () => {
-    render([review({ comment: "ตื่นมาเจอทะเลหมอก อากาศเย็นสบาย ".repeat(4) })]);
-    layout(91, 68);
-    expect(readMoreButton()).toBeDefined();
+  it("quotes the latest review with words, with whose it is and when, and leaves the quote out with none", () => {
+    render([review({ id: "silent", guest_name: "Quiet Guest", comment: null }), review({ id: "review-2", guest_name: "Talking Guest", comment: "Lovely mist." })]);
+    expect(container.querySelector("#reviews q")!.textContent).toBe("Lovely mist.");
+    expect(container.querySelector("#reviews figcaption")!.textContent).toContain("Talking Guest");
+    expect(container.textContent).not.toContain("Quiet Guest");
+    render([review({ comment: null })]);
+    expect(container.querySelector("#reviews figure")).toBeNull();
+    expect(container.textContent).toContain("1 review");
   });
 
   // Critique 2026-12-15 (F28): the date was created_at's UTC day, so a review written before 07:00 Bangkok showed
   // the day before. The instant must be read on the Bangkok calendar, whatever the process's time zone.
-  it("dates a review by its Bangkok day: 03:30 on 29 March, not the UTC 28th", () => {
+  it("dates the quote by its Bangkok day: 03:30 on 29 March, not the UTC 28th", () => {
     render([review({ created_at: "2026-03-28T20:30:00Z" })]);
-    expect(container.textContent).toContain("29 Mar 2026");
-    expect(container.textContent).not.toContain("28 Mar 2026");
+    expect(container.querySelector("#reviews figcaption")!.textContent).toContain("29 Mar 2026");
   });
 
-  // Re-critique 2026-12-16 (F15): screen readers heard "4.1" and a card's "5" with no scale (the stars are hidden).
-  it("reads each score with its scale, not the bare number", () => {
-    render([review({ rating: 4 })]);
-    const card = quotedCard();
-    expect(card.querySelector(".sr-only")?.textContent).toBe("ratingOutOf5");
-    const score = [...card.querySelectorAll("span")].find((s) => s.textContent === "4")!;
-    expect(score.getAttribute("aria-hidden")).toBe("true");
-    // Positioned, so the absolute sr-only text stays in the card, not out past the phone swipe row's edge.
-    expect(score.parentElement!.className).toMatch(/\brelative\b/);
-    const summary = container.querySelector(".lining-nums")!;
-    expect(summary.getAttribute("aria-hidden")).toBe("true");
-    // The summary's figure is hidden; its sr-only twin says it with the scale.
-    expect([...summary.parentElement!.children].find((c) => c.classList.contains("sr-only"))?.textContent).toBe("averageOutOf5");
-  });
-
-  it("offer no read more when the whole comment fits", () => {
-    render([review()]);
-    layout(68, 68);
-    expect(readMoreButton()).toBeUndefined();
-  });
-
-  it("leave out the rating bars and the would-return line when the guest left them blank", () => {
-    render([review()]);
-    expect(container.textContent).not.toContain("categoryEnvironment");
-    expect(container.textContent).not.toContain("wouldReturn");
-  });
-
-  // Owner 2026-12-13: the card leads with the guest's words; the bars wait in the full review, one tap away
-  // even when the comment fits (a homestay with six reviews or fewer has no "see all").
-  it("keep the rating bars off the card and offer them through read more, even when the comment fits", () => {
+  it("cuts the quote to four lines in the body text colour; its words open the whole review", () => {
     render([review({ rating_environment: 4, would_return: "yes" })]);
-    layout(68, 68);
-    expect(container.textContent).not.toContain("categoryEnvironment");
-    expect(container.textContent).not.toContain("wouldReturnDisplay");
+    expect(quote().querySelector(".line-clamp-4")).not.toBeNull();
+    expect(quote().className).toContain("text-ink ");
+    expect(container.querySelector("#reviews")!.textContent).not.toContain("categoryEnvironment");
 
-    act(() => readMoreButton()!.click());
-
+    openQuoted();
     const full = dialogs()[0].textContent;
+    expect(full).toContain("Woke up to a sea of mist.");
     expect(full).toContain("categoryEnvironment");
     expect(full).not.toContain("categoryCleanliness");
     expect(full).toContain("wouldReturnDisplay");
     expect(full).toContain("wouldReturnYes");
   });
+});
 
-  it("lead with the comment in the body text colour, and are not stretched to the row's tallest card", () => {
-    render([review(), review({ id: "review-2", booking_id: "booking-2" }), review({ id: "review-3", booking_id: "booking-3" })]);
-    const card = quotedCard();
-    expect(card.className).not.toContain("h-full");
-    expect(card.querySelector("p")!.className).toContain("text-ink ");
-    expect(card.querySelector("p")!.className).not.toContain("text-ink-2");
-    // No lone word on the comment's last line (critique 2026-12-15, F33).
-    expect(card.querySelector("p")!.className).toContain("text-pretty");
+// The whole review, as the quote and "see all" open it.
+describe("ReviewsDisplay full review", () => {
+  it("leaves out the rating bars and the would-return line when the guest left them blank", () => {
+    render([review()]);
+    openQuoted();
+    expect(dialogs()[0].textContent).not.toContain("categoryEnvironment");
+    expect(dialogs()[0].textContent).not.toContain("wouldReturn");
   });
 
-  it("describe review photos in the visitor's language, by whose review they are from", () => {
+  it("reads the guest's score with its scale, not the bare number", () => {
+    render([review({ rating: 4 })]);
+    openQuoted();
+    const score = [...dialogs()[0].querySelectorAll("span")].find((s) => s.textContent === "4")!;
+    expect(score.getAttribute("aria-hidden")).toBe("true");
+    expect(score.parentElement!.querySelector(".sr-only")!.textContent).toBe("ratingOutOf5");
+  });
+
+  it("describes review photos in the visitor's language, by whose review they are from", () => {
     render([review({ photos: ["/p1.jpg"] })]);
-    expect(container.querySelector("button img")!.getAttribute("alt")).toBe("photoAlt");
+    openQuoted();
+    expect(dialogs()[0].querySelector("button img")!.getAttribute("alt")).toBe("photoAlt");
   });
 
-  it("start a Thai name's avatar at its consonant", () => {
+  it("starts a Thai name's avatar at its consonant", () => {
     render([review({ guest_name: "เตเต้" })]);
-    expect(container.querySelector("div.rounded-full.bg-mist-2")!.textContent).toBe("ต");
+    openQuoted();
+    expect(dialogs()[0].querySelector("div.rounded-full.bg-mist-2")!.textContent).toBe("ต");
   });
 
-  // Critique 2026-12-15 (F10, F14, F15): Pine is the booking colour, chips carried a sparkle each, and "read more" was
-  // 12px Thai with an arrow while every other "more" on the page is 15px and underlined.
-  it("spend no Pine fill on a card, keep chips plain and use the page's read-more style", () => {
-    render([review({ rating: 5, impression_tags: ["view"], comment: "ดีมาก", rating_service: 5 })]);
-    const card = quotedCard();
+  // Critique 2026-12-15 (F10, F14): Pine is the booking colour, and chips carried a sparkle each. (The rating bars, when
+  // the guest left any, have their own Pine fill; this review has none.)
+  it("spends no Pine fill on the review and keeps chips plain", () => {
+    render([review({ rating: 5, impression_tags: ["view"], comment: "ดีมาก" })]);
+    openQuoted();
+    const card = dialogs()[0];
     expect(card.querySelector('[class*="bg-pine"]')).toBeNull();
-    expect(card.querySelector("svg.fill-star")).not.toBeNull();
     const chip = [...card.querySelectorAll("span.rounded-full")].find((el) => el.closest("div.flex-wrap.gap-1"));
     expect(chip).toBeDefined();
     expect(chip!.querySelector("svg")).toBeNull();
-    const more = readMoreButton()!;
-    expect(more.className).toContain("text-[15px]");
-    expect(more.className).toContain("underline");
-    expect(more.textContent).toBe("readMore");
   });
 });

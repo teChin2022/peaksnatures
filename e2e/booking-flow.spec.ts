@@ -679,19 +679,19 @@ test.describe("Back with a viewer or dialog open", () => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}`);
-    const card = page
-      .locator("#reviews .border-t > div")
-      .filter({ has: page.getByRole("button", { name: T.reviews.readMore, exact: true }) })
-      .filter({ has: page.locator("button img") });
-    // "Read more" appears once the page measures the clamped comment (after hydration): wait before deciding to skip.
-    await card.first().waitFor({ timeout: 8000 }).catch(() => {});
-    test.skip((await card.count()) === 0, "The E2E homestay needs a review with photos and a read more.");
-    await card.first().scrollIntoViewIfNeeded();
-    await card.first().getByRole("button", { name: T.reviews.readMore, exact: true }).click();
+    // The summary card's quote opens the whole review (redesign 2026-12-20, matched to the comp 2026-12-21).
+    const quote = page.locator("#reviews figure button");
+    test.skip((await quote.count()) === 0, "The E2E homestay needs a review with words.");
+    // A tap before hydration does nothing: wait for the page to settle.
+    await page.waitForLoadState("networkidle");
+    await quote.scrollIntoViewIfNeeded();
+    await quote.click();
     // By element, not role: the photo's dialog hides the review's from the accessibility tree (aria-hidden).
     const dialogs = page.locator('[role="dialog"]');
     await expect(dialogs).toHaveCount(1);
-    await dialogs.first().locator("button img").first().click();
+    const photos = dialogs.first().locator("button img");
+    test.skip((await photos.count()) === 0, "The quoted review has no photos.");
+    await photos.first().click();
     await expect(dialogs).toHaveCount(2);
 
     await page.goBack();

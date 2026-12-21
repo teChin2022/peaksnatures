@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useRef } from "react";
 import { Star, Loader2, ThumbsUp, Minus, ThumbsDown, Quote, ChevronLeft, ChevronRight, X, ArrowRight } from "lucide-react";
 import { useTranslations, useLocale } from "next-intl";
 import { useSwipe } from "@/hooks/use-swipe";
@@ -265,76 +265,6 @@ function ReviewRatings({ review, t }: { review: ReviewWithProvince; t: ReturnTyp
   );
 }
 
-function ReviewCard({
-  review,
-  locale,
-  t,
-  onReadMore,
-  onPhotoClick,
-  className = "rounded-[20px] bg-white p-[22px]",
-}: {
-  /** The card's own frame; the summary card shows the review inside its own. */
-  className?: string;
-  review: ReviewWithProvince;
-  locale: string;
-  t: ReturnType<typeof useTranslations>;
-  onReadMore: (review: ReviewWithProvince) => void;
-  onPhotoClick: (photos: string[], index: number, name: string) => void;
-}) {
-  const tg = useTranslations("gallery");
-  // Measured, not counted: how much of a comment three lines hold depends on the script and the card's width.
-  const commentRef = useRef<HTMLParagraphElement>(null);
-  const [commentCut, setCommentCut] = useState(false);
-  useEffect(() => {
-    const el = commentRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => setCommentCut(el.scrollHeight > el.clientHeight));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [review.comment]);
-  // The rating bars live in the full review (critique 2026-12-13: on the card they buried the guest's words),
-  // so "read more" also shows when the card hides some.
-  const hasRatings =
-    [review.rating_environment, review.rating_cleanliness, review.rating_service, review.rating_value].some((v) => v != null) ||
-    !!(review.would_return && WOULD_RETURN_CONFIG[review.would_return]);
-
-  return (
-    <div className={`flex flex-col ${className}`}>
-      <ReviewHeader review={review} locale={locale} />
-
-      {/* The guest's words first; the scores support them. */}
-      {review.comment && (
-        // text-pretty: no lone word on the last line ("สดชื่น / มาก" at 768 and 1280, critique 2026-12-15).
-        <p ref={commentRef} className="mt-3 text-base leading-relaxed text-pretty text-ink line-clamp-3">
-          {review.comment}
-        </p>
-      )}
-
-      {/* Photos */}
-      {review.photos && review.photos.length > 0 && (
-        <div className="mt-3 flex gap-1.5 overflow-x-auto">
-          {review.photos.map((url, i) => (
-            <button key={i} type="button" onClick={() => onPhotoClick(review.photos!, i, review.guest_name)} className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-line transition-transform hover:scale-105 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2">
-              <img src={url} alt={tg("photoAlt", { name: review.guest_name, number: i + 1 })} className="h-full w-full object-cover" />
-            </button>
-          ))}
-        </div>
-      )}
-
-      <ReviewExtras review={review} t={t} />
-
-      {(commentCut || hasRatings) && (
-        <div className="pt-1">
-          {/* The page's one "more" style (ExpandableText, the lists' show all): it was 12px Thai here. */}
-          <button type="button" onClick={() => onReadMore(review)} className="inline-flex min-h-11 items-center rounded-sm text-[15px] font-medium text-pine underline underline-offset-4 hover:text-pine-hover transition-colors outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2">
-            {t("readMore")}
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function ModalReviewCard({ review, locale, t, onPhotoClick }: { review: ReviewWithProvince; locale: string; t: ReturnType<typeof useTranslations>; onPhotoClick: (photos: string[], index: number, name: string) => void }) {
   const tg = useTranslations("gallery");
   return (
@@ -391,8 +321,8 @@ export function ReviewsDisplay({
     setLightbox({ photos, index, name });
   }, []);
 
-  // The latest review with words leads the card; the guest's own words say more than the score.
-  const quoted = initialReviews.find((r) => r.comment?.trim()) ?? initialReviews[0];
+  // The latest review with words, quoted beside the score: the guest's own words say more than the number.
+  const quoted = initialReviews.find((r) => r.comment?.trim());
   const hasMoreInModal = modalReviews.length < modalTotal;
 
   const fetchMoreModal = useCallback(async (reset: boolean) => {
@@ -435,24 +365,42 @@ export function ReviewsDisplay({
           <Star aria-hidden className="size-[18px] fill-star text-star" />
           {t("fromGuests")}
         </h2>
-        <div className="flex items-center gap-3">
-          {/* Screen readers hear the score with its scale (re-critique 2026-12-16). */}
-          <p aria-hidden="true" className="text-[30px] leading-none font-bold text-pine lining-nums">
-            {averageRating.toFixed(1)} <span className="text-lg font-medium text-ink-2">/ 5</span>
-          </p>
-          <span className="sr-only">{t("averageOutOf5", { score: averageRating })}</span>
-          <div>
-            <StarRating rating={averageRating} size={14} />
-            <p className="mt-1 text-[13px] text-ink-2">
+        {/* The comp: the score on the left, one guest's words on the right. */}
+        <div className="flex items-start gap-4">
+          <div className="shrink-0">
+            {/* Screen readers hear the score with its scale (re-critique 2026-12-16). */}
+            <p aria-hidden="true" className="text-[30px] leading-[1.1] font-bold text-pine lining-nums">
+              {averageRating.toFixed(1)} <span className="text-lg font-medium text-ink-2">/ 5</span>
+            </p>
+            <span className="sr-only">{t("averageOutOf5", { score: averageRating })}</span>
+            <div className="mt-1.5">
+              <StarRating rating={averageRating} size={14} />
+            </div>
+            <p className="mt-1 text-[13px] whitespace-nowrap text-ink-2">
               {totalCount} {totalCount === 1 ? t("review") : t("reviewPlural")}
             </p>
           </div>
+          {quoted && (
+            <figure className="min-w-0 flex-1 border-l border-line pl-4">
+              {/* The whole review (photos, ratings) opens from its words. */}
+              <button
+                type="button"
+                onClick={() => setSelectedReview(quoted)}
+                className="block w-full rounded-sm text-left text-[15px] leading-[1.55] text-pretty text-ink hover:text-ink-2 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+              >
+                <span className="line-clamp-4">
+                  <q>{quoted.comment}</q>
+                </span>
+                <span className="sr-only">{t("readMore")}</span>
+              </button>
+              <figcaption className="mt-1.5 text-[13px] text-ink-2">
+                {quoted.guest_name} ·{" "}
+                {/* The Bangkok day of the instant: the UTC day was a day early before 07:00 (critique 2026-12-15). */}
+                <span className="whitespace-nowrap">{fmtDateStr(billingTodayStr(new Date(quoted.created_at)), "d MMM yyyy", locale)}</span>
+              </figcaption>
+            </figure>
+          )}
         </div>
-        {quoted && (
-          <div className="mt-4 border-t border-line pt-4">
-            <ReviewCard review={quoted} locale={locale} t={t} onReadMore={setSelectedReview} onPhotoClick={openLightbox} className="" />
-          </div>
-        )}
         <p className="mt-auto pt-3">
           <button
             type="button"
