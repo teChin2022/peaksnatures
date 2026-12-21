@@ -209,12 +209,13 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           bookCard={<LandingBookCard bookHref={bookHref} price={barPrice} bookingDisabled={!canBook} />}
         />
 
-        <LandingRooms rooms={landingRooms} bookHref={bookHref} bookingDisabled={!canBook} />
+        <LandingRooms rooms={landingRooms} bookHref={bookHref} bookingDisabled={!canBook} severalHouses={activeRooms.length > 1} />
 
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <AmenityStrip labels={homestay.amenities} icons={amenityIcons} />
 
-          <div className="grid gap-3.5 pt-6 md:grid-cols-2 lg:grid-cols-[1.15fr_1fr_1.1fr_1fr] lg:gap-5 lg:pt-8">
+          {/* Four across from xl: at 1024 each card was ~225px and the row stood 416px tall around one long card. */}
+          <div className="grid gap-3.5 pt-6 md:grid-cols-2 lg:gap-5 lg:pt-8 xl:grid-cols-[1.15fr_1fr_1.1fr_1fr]">
             {/* Results only: writing a review starts from the booking menu. */}
             {reviewCount > 0 && (
               <ReviewsDisplay
@@ -241,7 +242,6 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
               checkOutTime={homestay.check_out_time}
               cancellationDays={homestay.host.cancellation_days ?? 0}
               quickOnly={quickOnly}
-              severalHouses={activeRooms.length > 1}
               hasPolicies={hasPolicies}
               bookingDisabled={!canBook}
             />

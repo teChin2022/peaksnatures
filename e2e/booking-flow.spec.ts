@@ -383,10 +383,11 @@ test.describe("landing booking facts", () => {
 
     await page.goto(`/${slug}`);
     const card = page.locator("#before-stay");
-    // Plus "several houses in one booking" when two or more are open (re-critique 2026-12-16, F5).
+    // "Several houses in one booking" when two or more are open (re-critique 2026-12-16, F5): in the houses' subtitle
+    // since 2026-12-21, so the before-stay card no longer stands taller than the rest of its row.
     const several = (await page.locator('#rooms a[href*="/book#house-"]').count()) > 1;
-    if (several) await expect(card).toContainText(T.rooms.severalHouses);
-    else await expect(card).not.toContainText(T.rooms.severalHouses);
+    await expect(page.locator("#rooms h2 + p")).toHaveText(several ? T.rooms.severalHouses : T.rooms.chooseSubtitle);
+    await expect(card).not.toContainText(T.rooms.severalHouses);
     // /book joins the two times on one line ("… · …"); the card gives each its own.
     for (const fact of facts.flatMap((f) => f.split(" · "))) await expect(card).toContainText(fact);
 
@@ -396,8 +397,9 @@ test.describe("landing booking facts", () => {
   });
 
   // Redesign 2026-12-20 (owner's comp): what a guest checks before booking sits in cards under the houses, four in a row
-  // from lg (reviews, host, FAQ, before you stay), then the map beside the house rules, then the fine print in full.
-  test("sets the guest's checks out in cards: four in a row from lg, stacked on phones", async ({ page, context }, testInfo) => {
+  // from xl (reviews, host, FAQ, before you stay; two by two from md), then the map beside the house rules, then the fine
+  // print in full.
+  test("sets the guest's checks out in cards: four in a row from xl, stacked on phones", async ({ page, context }, testInfo) => {
     const slug = requireSlug();
     session = await startSession(page, context);
     await page.goto(`/${slug}`);

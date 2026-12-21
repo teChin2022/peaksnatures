@@ -156,4 +156,18 @@ describe("HostCard", () => {
     render({});
     expect(container.textContent).not.toContain("lastBooking");
   });
+
+  // Owner, 2026-12-21: the record as two figures filled the card that sat half empty; it had wrapped mid-line.
+  const stats = () => [...container.querySelectorAll("#host .bg-mist > p")].map((p) => [...p.children].map((c) => c.textContent));
+  it("gives the time hosting and the bookings each as a number over its label", () => {
+    render({ hostCreatedAt: "2026-01-01T00:00:00Z", totalBookings: 1234 });
+    expect(stats()).toEqual([["10", "monthsHosting"], [(1234).toLocaleString(), "totalBookings"]]);
+    render({ hostCreatedAt: "2024-01-01T00:00:00Z" });
+    expect(stats()[0]).toEqual(["2", "yearsHosting"]);
+  });
+
+  it("says a host new this month in words, and leaves out zero bookings", () => {
+    render({ hostCreatedAt: "2026-11-01T00:00:00Z", totalBookings: 0 });
+    expect(stats()).toEqual([["monthsHosting"]]);
+  });
 });

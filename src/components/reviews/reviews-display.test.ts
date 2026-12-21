@@ -75,14 +75,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const render = (reviews: ReviewWithProvince[]) =>
+const render = (reviews: ReviewWithProvince[], categoryAverages: Record<string, number> = {}) =>
   act(() =>
     root.render(
       createElement(ReviewsDisplay, {
         reviews,
         averageRating: 4.5,
         totalCount: reviews.length,
-        categoryAverages: {},
+        categoryAverages,
         homestayId: "homestay-1",
       }),
     ),
@@ -202,6 +202,24 @@ describe("ReviewsDisplay summary card", () => {
     expect(full).not.toContain("categoryCleanliness");
     expect(full).toContain("wouldReturnDisplay");
     expect(full).toContain("wouldReturnYes");
+  });
+});
+
+// Owner, 2026-12-21: beside the other three cards the summary sat half empty; the guests' averages per category fill it.
+describe("ReviewsDisplay category averages", () => {
+  const bars = () => [...container.querySelectorAll("#reviews .space-y-2 > div")];
+  it("shows each category a guest rated, with one decimal, and none without ratings", () => {
+    render([review()], { environment: 4, cleanliness: 0, service: 3.5, value: 4.3 });
+    expect(bars().map((b) => b.textContent)).toEqual(["categoryEnvironment4.0", "categoryService3.5", "categoryValue4.3"]);
+    render([review()], { environment: 0, cleanliness: 0, service: 0, value: 0 });
+    expect(bars()).toHaveLength(0);
+  });
+
+  // §9: filled Pine is the booking action on /[slug].
+  it("draws the bars in the star colour, not Pine", () => {
+    render([review()], { environment: 4 });
+    expect(bars()[0].querySelector(".bg-star")).not.toBeNull();
+    expect(container.querySelector("#reviews")!.querySelector('[class*="bg-pine"]')).toBeNull();
   });
 });
 

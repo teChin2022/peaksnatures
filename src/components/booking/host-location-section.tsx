@@ -52,12 +52,16 @@ export function HostCard({
   const now = Date.now();
   const totalMonths = Math.max(0, Math.floor((now - new Date(hostCreatedAt).getTime()) / (30.44 * DAY_MS)));
   const years = Math.floor(totalMonths / 12);
-  const hosting =
+  // Each stat is a number over its label; a host new this month has words only ("เพิ่งเปิดรับจอง").
+  const stats: { value: string; label?: string }[] = [
     totalMonths === 0
-      ? t("monthsHosting", { count: 0 })
+      ? { value: t("monthsHosting", { count: 0 }) }
       : years < 1
-        ? `${totalMonths} ${t("monthsHosting", { count: totalMonths })}`
-        : `${years} ${t("yearsHosting", { count: years })}`;
+        ? { value: String(totalMonths), label: t("monthsHosting", { count: totalMonths }) }
+        : { value: String(years), label: t("yearsHosting", { count: years }) },
+  ];
+  // Zero bookings are left out rather than shown as a gap.
+  if (totalBookings > 0) stats.push({ value: totalBookings.toLocaleString(), label: t("totalBookings", { count: totalBookings }) });
 
   return (
     <article id="host" className="flex scroll-mt-20 flex-col rounded-[14px] bg-white p-5 shadow-soft">
@@ -90,19 +94,16 @@ export function HostCard({
               {t("verifiedHost")}
             </span>
           )}
-          {/* Zero bookings are left out rather than shown as a gap. */}
-          <p className="mt-1 text-[13px] text-ink-2">
-            <span className="whitespace-nowrap">{hosting}</span>
-            {totalBookings > 0 && (
-              <>
-                {" · "}
-                <span className="whitespace-nowrap">
-                  {totalBookings.toLocaleString()} {t("totalBookings", { count: totalBookings })}
-                </span>
-              </>
-            )}
-          </p>
         </div>
+      </div>
+      {/* The record as two figures, not a line that wrapped mid-way (owner, 2026-12-21: the card sat half empty). */}
+      <div className="mt-4 grid auto-cols-fr grid-flow-col divide-x divide-line rounded-[10px] bg-mist py-3 text-center">
+        {stats.map((stat) => (
+          <p key={stat.label ?? stat.value} className="flex flex-col px-2">
+            <span className="text-lg leading-tight font-bold text-ink lining-nums">{stat.value}</span>
+            {stat.label && <span className="mt-0.5 text-xs text-ink-2">{stat.label}</span>}
+          </p>
+        ))}
       </div>
 
       {(hostPhone || chat || line) && (

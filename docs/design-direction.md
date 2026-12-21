@@ -246,6 +246,14 @@ From earlier sessions with the owner:
     the score beside one guest's words (the quote opens the whole review),
     not a full review card; the host card has no "last booking" line; the
     stay times are bold.
+  - Even cards (owner, 2026-12-21: "the data inside the cards is not
+    equal"): the row stood at the before-stay card's height and the reviews
+    card was 149px empty. Reviews add the guests' average per category
+    (star-colour bars, one decimal, only categories someone rated); the
+    host's record is two figures on Mist; "several houses in one booking"
+    moved from the before-stay card to the houses' subtitle; four across
+    from xl, two by two from md (at 1024 a card was ~225px wide). At 1280
+    the largest gap is the FAQ's 29px.
   - Copy that had to move: the host's check-in text card is now
     "รายละเอียดการเช็คอิน" / "Check-in details" (it shared
     "ข้อมูลสำคัญก่อนเข้าพัก" with the comp's card); the footer's policies

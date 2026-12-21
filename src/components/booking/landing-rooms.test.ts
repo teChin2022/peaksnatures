@@ -67,6 +67,18 @@ describe("LandingRooms", () => {
     expect(closed.textContent).not.toContain("unitCount");
   });
 
+  // Re-critique 2026-12-16 (F5): nothing said several houses fit one booking. Since 2026-12-21 the houses' subtitle says
+  // it, not the before-stay card, where it made the row's tallest card taller (owner: the cards' content was uneven).
+  it("says several houses fit one booking in the subtitle, only when they do and bookings are on", () => {
+    const subtitle = () => container.querySelector("h2 + p")!.textContent;
+    render([ROOM]);
+    expect(subtitle()).toBe("chooseSubtitle");
+    act(() => root.render(createElement(LandingRooms, { rooms: [ROOM], bookHref: "/baan/book", severalHouses: true })));
+    expect(subtitle()).toBe("severalHouses");
+    act(() => root.render(createElement(LandingRooms, { rooms: [ROOM], bookHref: "/baan/book", severalHouses: true, bookingDisabled: true })));
+    expect(subtitle()).toBe("chooseSubtitle");
+  });
+
   it("renders nothing without houses", () => {
     render([]);
     expect(container.innerHTML).toBe("");
@@ -166,14 +178,6 @@ describe("BeforeStayCard", () => {
     expect(container.textContent).toContain("paymentNoteQuick");
   });
 
-  // Re-critique 2026-12-16 (F5): nothing said several houses fit one booking.
-  it("says several houses fit one booking only when told so", () => {
-    renderCard();
-    expect(container.textContent).not.toContain("severalHouses");
-    renderCard({ severalHouses: true });
-    expect(container.textContent).toContain("severalHouses");
-  });
-
   it("sets each time in bold, as the comp does", () => {
     renderCard({ checkInTime: "14:00" });
     expect(container.querySelector("li")!.textContent).toBe("checkInTime 14:00 น.");
@@ -181,9 +185,9 @@ describe("BeforeStayCard", () => {
   });
 
   it("drops paying and cancelling while bookings are off, but keeps the times", () => {
-    renderCard({ bookingDisabled: true, checkInTime: "14:00", cancellationDays: 7, severalHouses: true });
+    renderCard({ bookingDisabled: true, checkInTime: "14:00", cancellationDays: 7 });
     expect(container.textContent).toContain("checkInTime");
-    for (const key of ["paymentNote", "cancellationPolicyNote", "severalHouses"]) expect(container.textContent).not.toContain(key);
+    for (const key of ["paymentNote", "cancellationPolicyNote"]) expect(container.textContent).not.toContain(key);
   });
 
   it("links to the policies only when the host wrote them", () => {

@@ -50,20 +50,24 @@ const WOULD_RETURN_CONFIG: Record<string, { icon: typeof ThumbsUp; color: string
   no: { icon: ThumbsDown, color: "text-ink-2", label: "wouldReturnNo" },
 };
 
-function RatingBar({ value, label }: { value: number; label: string }) {
+// Filled Pine is the booking action on /[slug] (§9), so the page's summary card draws its bars in the star colour.
+const BAR_TONE = { pine: { track: "bg-pine/15", fill: "bg-pine" }, star: { track: "bg-star/15", fill: "bg-star" } };
+
+/** average: a guests' average, read with one decimal like the overall score (4.0 beside 3.5, not 4). */
+function RatingBar({ value, label, tone = "pine", average = false }: { value: number; label: string; tone?: keyof typeof BAR_TONE; average?: boolean }) {
   const pct = value > 0 ? (value / 5) * 100 : 0;
   return (
     <div className="flex items-center gap-2">
       <span className="w-24 shrink-0 truncate text-xs text-ink-2" title={label}>{label}</span>
-      <div className="h-1 flex-1 overflow-hidden rounded-full bg-pine/15">
+      <div className={`h-1 flex-1 overflow-hidden rounded-full ${BAR_TONE[tone].track}`}>
         {pct > 0 && (
           <div
-            className="h-full rounded-full bg-pine"
+            className={`h-full rounded-full ${BAR_TONE[tone].fill}`}
             style={{ width: `${pct}%` }}
           />
         )}
       </div>
-      <span className="w-4 text-right text-xs font-medium text-ink-2">{value}</span>
+      <span className="w-6 text-right text-xs font-medium text-ink-2 lining-nums">{average ? value.toFixed(1) : value}</span>
     </div>
   );
 }
@@ -297,7 +301,7 @@ export function ReviewsDisplay({
   reviews: initialReviews,
   averageRating,
   totalCount,
-  categoryAverages: _categoryAverages,
+  categoryAverages,
   homestayId,
 }: ReviewsDisplayProps) {
   const t = useTranslations("reviews");
@@ -323,6 +327,8 @@ export function ReviewsDisplay({
 
   // The latest review with words, quoted beside the score: the guest's own words say more than the number.
   const quoted = initialReviews.find((r) => r.comment?.trim());
+  // The guests' average per category, for the ones any guest rated (owner, 2026-12-21: the card sat half empty).
+  const categories = Object.entries(categoryAverages).filter(([key, value]) => value > 0 && CATEGORY_I18N[key]);
   const hasMoreInModal = modalReviews.length < modalTotal;
 
   const fetchMoreModal = useCallback(async (reset: boolean) => {
@@ -401,6 +407,13 @@ export function ReviewsDisplay({
             </figure>
           )}
         </div>
+        {categories.length > 0 && (
+          <div className="mt-4 space-y-2 border-t border-line pt-4">
+            {categories.map(([key, value]) => (
+              <RatingBar key={key} value={value} label={t(CATEGORY_I18N[key].label)} tone="star" average />
+            ))}
+          </div>
+        )}
         <p className="mt-auto pt-3">
           <button
             type="button"

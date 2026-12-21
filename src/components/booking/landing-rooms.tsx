@@ -27,6 +27,8 @@ interface LandingRoomsProps {
   bookHref: string;
   /** The host can't take bookings: the houses show without a button. */
   bookingDisabled?: boolean;
+  /** Two or more open houses: the subtitle says they fit one booking (re-critique 2026-12-16, F5). */
+  severalHouses?: boolean;
 }
 
 /**
@@ -34,7 +36,7 @@ interface LandingRoomsProps {
  * phones, two on tablets, three from lg. The badge counts the houses of a kind, never "free": the page knows no dates
  * yet (owner's pick, 2026-12-20).
  */
-export function LandingRooms({ rooms, bookHref, bookingDisabled = false }: LandingRoomsProps) {
+export function LandingRooms({ rooms, bookHref, bookingDisabled = false, severalHouses = false }: LandingRoomsProps) {
   const t = useTranslations("rooms");
   const tc = useTranslations("common");
   const tav = useTranslations("availability");
@@ -51,7 +53,8 @@ export function LandingRooms({ rooms, bookHref, bookingDisabled = false }: Landi
         <BedDouble aria-hidden className="size-9 shrink-0 text-pine" strokeWidth={1.75} />
         <div className="min-w-0">
           <h2 className="text-[22px] leading-snug font-bold text-ink">{t("chooseTitle")}</h2>
-          <p className="text-sm text-ink-2">{t("chooseSubtitle")}</p>
+          {/* Beside the houses, not in the before-stay card, where it made the row's tallest card taller (owner, 2026-12-21). */}
+          <p className="text-sm text-ink-2">{t(severalHouses && !bookingDisabled ? "severalHouses" : "chooseSubtitle")}</p>
         </div>
         {!bookingDisabled && (
           <Link
@@ -149,8 +152,6 @@ interface BeforeStayCardProps {
   cancellationDays?: number;
   /** The host takes quick bookings only and confirms by hand, so the payment line can't promise automatic confirmation. */
   quickOnly?: boolean;
-  /** Two or more open houses: several fit one booking (/book's group booking, both modes). */
-  severalHouses?: boolean;
   /** The host wrote policies (the #policies card renders): the card links to them. */
   hasPolicies?: boolean;
   /** The host can't take bookings: how paying and cancelling work no longer applies. */
@@ -166,7 +167,6 @@ export function BeforeStayCard({
   checkOutTime = null,
   cancellationDays = 0,
   quickOnly = false,
-  severalHouses = false,
   hasPolicies = false,
   bookingDisabled = false,
 }: BeforeStayCardProps) {
@@ -225,12 +225,6 @@ export function BeforeStayCard({
               ))}
             </span>
           </p>
-          {severalHouses && (
-            <p className="mt-2 flex gap-2 text-[13px] leading-normal text-ink-2">
-              <House aria-hidden className="mt-px size-4 shrink-0" />
-              {t("severalHouses")}
-            </p>
-          )}
         </>
       )}
       {hasPolicies && (
