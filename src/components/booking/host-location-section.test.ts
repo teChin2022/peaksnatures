@@ -27,9 +27,9 @@ afterEach(() => {
 });
 
 type Props = ComponentProps<typeof HostCard> & ComponentProps<typeof LocationCard>;
-// Both cards, as the page renders them (the host in the row of four, the map beside the rules).
+// Both cards, as the page renders them (the host in the row of four, the map full width under it).
 const render = (props: Partial<Props>) => {
-  const { location = "Chiang Mai", mapEmbedUrl = null, ...host } = props;
+  const { homestayName = "Baan Mon Mok", location = "Chiang Mai", mapEmbedUrl = null, ...host } = props;
   act(() =>
     root.render(
       createElement(
@@ -45,7 +45,7 @@ const render = (props: Partial<Props>) => {
           totalBookings: 12,
           ...host,
         }),
-        createElement(LocationCard, { location, mapEmbedUrl }),
+        createElement(LocationCard, { homestayName, location, mapEmbedUrl }),
       ),
     ),
   );
@@ -59,6 +59,15 @@ describe("LocationCard", () => {
     render({ mapEmbedUrl: embed });
     expect(container.querySelector("iframe")?.getAttribute("src")).toBe(embed);
     expect(container.querySelector("#location")?.textContent).toContain("Chiang Mai");
+  });
+
+  // Owner, 2026-12-21: the map got a topic like the cards above it, the homestay's name under it.
+  it("heads the map with where you'll be and the homestay's name", () => {
+    render({ mapEmbedUrl: embed });
+    const heading = container.querySelector("#location h2")!;
+    expect(heading.textContent).toBe("whereYoullBe");
+    expect(heading.nextElementSibling?.textContent).toBe("Baan Mon Mok");
+    expect(container.querySelectorAll("#location h2")).toHaveLength(1);
   });
 
   it("shows no map card for a link that isn't a Maps embed, as for a host without a map", () => {

@@ -2,7 +2,7 @@
 
 import { Fragment } from "react";
 import Image from "next/image";
-import { Phone, BadgeCheck, ExternalLink, MapPin, MessageCircle, User } from "lucide-react";
+import { Phone, BadgeCheck, ExternalLink, Map as MapIcon, MapPin, MessageCircle, User } from "lucide-react";
 
 import { useTranslations } from "next-intl";
 import { getInitials, lineUrl } from "@/lib/utils";
@@ -135,10 +135,10 @@ export function HostCard({
 }
 
 /**
- * The location map (anchor #location), beside the house rules from lg. Only a Maps embed link can show: a share link
- * was a blank box (re-critique 2026-12-16), so anything else renders nothing.
+ * The location map (anchor #location), full width under the cards since the rules moved up (owner, 2026-12-21). Only a
+ * Maps embed link can show: a share link was a blank box (re-critique 2026-12-16), so anything else renders nothing.
  */
-export function LocationCard({ location, mapEmbedUrl: savedMapUrl }: { location: string; mapEmbedUrl: string | null }) {
+export function LocationCard({ homestayName, location, mapEmbedUrl: savedMapUrl }: { homestayName: string; location: string; mapEmbedUrl: string | null }) {
   const ta = useTranslations("about");
   const mapEmbedUrl = isMapEmbedUrl(savedMapUrl) ? savedMapUrl : null;
   if (!mapEmbedUrl) return null;
@@ -146,10 +146,17 @@ export function LocationCard({ location, mapEmbedUrl: savedMapUrl }: { location:
 
   return (
     <section id="location" className="flex scroll-mt-20 flex-col overflow-hidden rounded-[14px] bg-white shadow-soft">
+      <div className="px-5 pt-5 pb-4">
+        <h2 className="flex items-center gap-2.5 text-base font-bold text-ink">
+          <MapIcon aria-hidden className="size-[18px] text-pine" />
+          {ta("whereYoullBe")}
+        </h2>
+        <p className="mt-1 text-sm text-ink-2">{homestayName}</p>
+      </div>
       {/* The tint holds the map's place until Google's frame paints: blank white read as broken. */}
       <iframe
         src={mapEmbedUrl}
-        className="h-72 w-full bg-mist-2 md:h-80 lg:h-auto lg:min-h-[260px] lg:flex-1"
+        className="h-72 w-full bg-mist-2 md:h-80 lg:h-96"
         loading="lazy"
         allowFullScreen
         referrerPolicy="no-referrer-when-downgrade"
@@ -158,7 +165,7 @@ export function LocationCard({ location, mapEmbedUrl: savedMapUrl }: { location:
       <div className="flex items-start gap-3 px-5 py-4">
         <MapPin aria-hidden className="mt-0.5 size-[18px] shrink-0 text-pine" />
         <div className="min-w-0 flex-1">
-          <h2 className="text-sm font-semibold text-ink">{ta("location")}</h2>
+          <h3 className="text-sm font-semibold text-ink">{ta("location")}</h3>
           <p className="text-sm text-ink-2">{location}</p>
         </div>
         {/* Route to the map's own pin (critique 2026-12-15): the embed alone gave a phone no way to navigate. */}

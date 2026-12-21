@@ -397,27 +397,34 @@ test.describe("landing booking facts", () => {
   });
 
   // Redesign 2026-12-20 (owner's comp): what a guest checks before booking sits in cards under the houses, four in a row
-  // from xl (reviews, host, FAQ, before you stay; two by two from md), then the map beside the house rules, then the fine
-  // print in full.
+  // from xl (host, reviews, FAQ, before you stay; two by two from md), then the map, then the fine print in full.
+  // Owner, 2026-12-21: the house rules moved from beside the map to under the amenities, and the host came before the
+  // reviews.
   test("sets the guest's checks out in cards: four in a row from xl, stacked on phones", async ({ page, context }, testInfo) => {
     const slug = requireSlug();
     session = await startSession(page, context);
     await page.goto(`/${slug}`);
     await expect(page.locator("#host")).toBeVisible();
     const boxes = await page.evaluate(() =>
-      ["#reviews", "#host", "#faq", "#before-stay", "#location", "#rules", "#policies"]
+      ["#amenities", "#rules", "#host", "#reviews", "#faq", "#before-stay", "#location", "#policies"]
         .map((id) => [id, document.querySelector(id)?.getBoundingClientRect()] as const)
         .filter((entry): entry is readonly [string, DOMRect] => Boolean(entry[1]))
-        .map(([id, r]) => ({ id, top: Math.round(r.top + window.scrollY), left: Math.round(r.left), bottom: Math.round(r.bottom + window.scrollY) })),
+        .map(([id, r]) => ({ id, top: Math.round(r.top + window.scrollY), left: Math.round(r.left), right: Math.round(r.right), bottom: Math.round(r.bottom + window.scrollY) })),
     );
-    const row = boxes.filter((b) => ["#reviews", "#host", "#faq", "#before-stay"].includes(b.id));
+    const row = boxes.filter((b) => ["#host", "#reviews", "#faq", "#before-stay"].includes(b.id));
+    const [amenities, rules, map] = ["#amenities", "#rules", "#location"].map((id) => boxes.find((b) => b.id === id));
+    // The rules under the amenities, above every card; the map under every card.
+    if (amenities && rules) expect(rules.top).toBeGreaterThanOrEqual(amenities.bottom);
+    if (rules) for (const card of row) expect(card.top, card.id).toBeGreaterThanOrEqual(rules.bottom);
+    if (map) for (const card of row) expect(map.top, card.id).toBeGreaterThanOrEqual(card.bottom);
     if (testInfo.project.name === "desktop") {
       for (const card of row) expect(card.top, card.id).toBe(row[0].top);
-      const [map, rules] = [boxes.find((b) => b.id === "#location"), boxes.find((b) => b.id === "#rules")];
-      if (map && rules) {
-        expect(rules.top).toBe(map.top);
-        expect(rules.left).toBeGreaterThan(map.left);
-      }
+      // Host first, left to right.
+      for (let i = 1; i < row.length; i++) expect(row[i].left, row[i].id).toBeGreaterThan(row[i - 1].left);
+      // Full width now that nothing sits beside them: the edges of the cards' grid (a homestay without reviews leaves
+      // its last column empty, so not the last card's).
+      const grid = (await page.locator("#host").locator("..").boundingBox())!;
+      for (const card of [rules, map]) if (card) expect([card.left, card.right], card.id).toEqual([Math.round(grid.x), Math.round(grid.x + grid.width)]);
     } else {
       for (const card of row) expect(card.left, card.id).toBe(16);
       for (let i = 1; i < row.length; i++) expect(row[i].top).toBeGreaterThanOrEqual(row[i - 1].bottom);
@@ -537,8 +544,11 @@ test.describe("finding your way on the landing", () => {
     session = await startSession(page, context);
     await page.goto(`/${slug}`);
     test.skip((await page.locator("#location").count()) === 0, "The E2E homestay has no map.");
+    // Topped by "where you'll be" and the homestay's name (owner, 2026-12-21).
+    await expect(page.locator("#location h2")).toHaveText(T.about.whereYoullBe);
+    await expect(page.locator("#location h2 + p")).toHaveText((await page.locator("h1").first().textContent()) ?? "");
     // The same address as under the name.
-    await expect(page.locator("#about")).toContainText((await page.locator("#location p").first().textContent()) ?? "");
+    await expect(page.locator("#about")).toContainText((await page.locator("#location h3 + p").textContent()) ?? "");
     // The route goes to the map's own place in Google Maps, in a new tab.
     const directions = page.locator("#location").getByRole("link", { name: T.about.directions });
     await expect(directions).toHaveAttribute("href", /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=/);
@@ -559,9 +569,9 @@ test.describe("finding your way on the landing", () => {
     } else {
       await page.setViewportSize({ width: 768, height: 1024 });
       await expect.poll(height).toBe(320);
-      // From lg it fills the row beside the house rules, never under its floor.
+      // From lg a set height: the house rules it stretched beside moved up (owner, 2026-12-21).
       await page.setViewportSize({ width: 1280, height: 800 });
-      await expect.poll(height).toBeGreaterThanOrEqual(260);
+      await expect.poll(height).toBe(384);
     }
   });
 });

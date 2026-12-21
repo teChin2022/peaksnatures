@@ -222,10 +222,13 @@ From earlier sessions with the owner:
     the photos (a 5-photo grid from lg, a carousel with thumbnails below);
     tagline, description (2-3 lines, read more), four facts (capacity and
     the first three amenities); the booking card beside them from lg. Then
-    "เลือกบ้านพักของคุณ"; the amenities strip; four cards in a row from lg
-    (reviews summary, host, FAQ's first four, "ข้อมูลสำคัญก่อนเข้าพัก"); the
-    map beside the house rules; check-in and policies (in full) as cards;
-    the footer. No full-screen hero, no numbered chapters, no closing band.
+    "เลือกบ้านพักของคุณ"; the amenities strip; the house rules as a
+    full-width card (columns from sm); four cards in a row from xl (host,
+    reviews summary, FAQ's first four, "ข้อมูลสำคัญก่อนเข้าพัก"); the map,
+    full width, headed "ที่ที่คุณจะไป" over the homestay's name; check-in
+    and policies (in full) as cards; the footer. No full-screen hero, no
+    numbered chapters, no closing band. (Owner, 2026-12-21: rules moved up
+    from beside the map, host before reviews, the map's topic.)
   - House cards: one design at every width (owner's crop): photo 30% |
     name, "มี {n} หลัง" badge (rooms.quantity, never "ว่าง": the page knows
     no dates), guests, tonight's price, filled Pine "เลือกบ้านพัก →" to

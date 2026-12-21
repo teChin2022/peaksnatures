@@ -166,8 +166,8 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
   const navItems = [
     { href: "#about", label: tl("nav.about") },
     ...(landingRooms.length > 0 ? [{ href: "#rooms", label: tl("nav.houses") }] : []),
-    ...(reviewCount > 0 ? [{ href: "#reviews", label: tl("nav.reviews") }] : []),
     { href: "#host", label: tl("nav.host") },
+    ...(reviewCount > 0 ? [{ href: "#reviews", label: tl("nav.reviews") }] : []),
     ...(faqItems.length > 0 ? [{ href: "#faq", label: tl("nav.faq") }] : []),
   ];
 
@@ -213,19 +213,12 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
 
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <AmenityStrip labels={homestay.amenities} icons={amenityIcons} />
+          {/* Under the amenities (owner, 2026-12-21): what the place has, then what it asks. */}
+          <RulesCard labels={homestay.prohibitions} icons={prohibitionIcons} />
 
-          {/* Four across from xl: at 1024 each card was ~225px and the row stood 416px tall around one long card. */}
-          <div className="grid gap-3.5 pt-6 md:grid-cols-2 lg:gap-5 lg:pt-8 xl:grid-cols-[1.15fr_1fr_1.1fr_1fr]">
-            {/* Results only: writing a review starts from the booking menu. */}
-            {reviewCount > 0 && (
-              <ReviewsDisplay
-                reviews={reviews}
-                averageRating={averageRating}
-                totalCount={reviewCount}
-                categoryAverages={categoryAverages}
-                homestayId={homestay.id}
-              />
-            )}
+          {/* Four across from xl: at 1024 each card was ~225px and the row stood 416px tall around one long card.
+              Host first, then reviews (owner, 2026-12-21). */}
+          <div className="grid gap-3.5 pt-6 md:grid-cols-2 lg:gap-5 lg:pt-8 xl:grid-cols-[1fr_1.15fr_1.1fr_1fr]">
             <HostCard
               hostName={homestay.host.name}
               hostPhone={homestay.host.phone}
@@ -236,6 +229,16 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
               hostCreatedAt={homestay.host.created_at}
               totalBookings={totalBookings}
             />
+            {/* Results only: writing a review starts from the booking menu. */}
+            {reviewCount > 0 && (
+              <ReviewsDisplay
+                reviews={reviews}
+                averageRating={averageRating}
+                totalCount={reviewCount}
+                categoryAverages={categoryAverages}
+                homestayId={homestay.id}
+              />
+            )}
             <FaqSection items={homestay.faq} />
             <BeforeStayCard
               checkInTime={homestay.check_in_time}
@@ -247,13 +250,9 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
             />
           </div>
 
-          <div className="grid gap-3.5 pt-3.5 empty:hidden lg:grid-cols-[2fr_1fr] lg:gap-5 lg:pt-5">
-            <LocationCard location={homestay.location} mapEmbedUrl={homestay.map_embed_url} />
-            <RulesCard labels={homestay.prohibitions} icons={prohibitionIcons} />
-          </div>
-
-          {/* The fine print last, in full width cards; each renders nothing when empty. */}
+          {/* The map, then the fine print, in full width cards; each renders nothing when empty. */}
           <div className="grid gap-3.5 pt-3.5 empty:hidden lg:gap-5 lg:pt-5">
+            <LocationCard homestayName={homestay.name} location={homestay.location} mapEmbedUrl={homestay.map_embed_url} />
             <CheckInInfoSection content={homestay.check_in_info} />
             <PoliciesSection content={homestay.policies} />
           </div>

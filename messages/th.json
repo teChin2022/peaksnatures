@@ -244,6 +244,7 @@
     "upToGuests": "รองรับสูงสุด {count} ท่าน",
     "maxGuests": "สูงสุด {count} ท่าน",
     "location": "ที่ตั้ง",
+    "whereYoullBe": "ที่ที่คุณจะไป",
     "mapTitle": "แผนที่",
     "directions": "นำทาง",
     "rules": "กฎของที่พัก",

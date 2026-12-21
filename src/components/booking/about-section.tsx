@@ -69,7 +69,10 @@ export function AmenityStrip({ labels, icons }: { labels: string[]; icons?: stri
   );
 }
 
-/** กฎของที่พัก as a card beside the map (redesign 2026-12-20). Unmatched rules get the ban icon (owner). */
+/**
+ * กฎของที่พัก as a full-width card under the amenity strip (owner, 2026-12-21; beside the map before). Columns so the
+ * list doesn't leave the wide card empty. Unmatched rules get the ban icon (owner).
+ */
 export function RulesCard({ labels, icons }: { labels: string[]; icons?: string[] }) {
   const t = useTranslations("about");
   const [expanded, setExpanded] = useState(false);
@@ -78,9 +81,9 @@ export function RulesCard({ labels, icons }: { labels: string[]; icons?: string[
   const shown = expanded ? items : items.slice(0, VISIBLE.rule);
 
   return (
-    <section id="rules" className="scroll-mt-20 rounded-[14px] bg-white p-5 shadow-soft">
+    <section id="rules" className="mt-3.5 scroll-mt-20 rounded-[14px] bg-white p-5 shadow-soft lg:mt-5">
       <h2 className="mb-2 text-base font-bold text-ink">{t("rules")}</h2>
-      <ul id="rules-list">
+      <ul id="rules-list" className="grid gap-x-6 sm:grid-cols-2 lg:grid-cols-3">
         {shown.map((item) => (
           <li key={item.label} className="flex items-start gap-2.5 py-2 text-sm text-ink">
             <ListIcon name={item.icon} kind="rule" className="mt-px size-[18px] shrink-0 text-ink-2" />

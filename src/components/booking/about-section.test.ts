@@ -83,3 +83,9 @@ it("lays the amenities in two columns on phones and one row from lg", () => {
   amenities(items(3));
   expect(container.querySelector("ul")!.className).toMatch(/\bgrid-cols-2\b.*\blg:flex\b/);
 });
+
+// Owner, 2026-12-21: the rules left the map's side for a full-width card under the amenities; one column left it empty.
+it("flows the rules into two columns from sm and three from lg", () => {
+  rules(items(5));
+  expect(container.querySelector("ul")!.className).toMatch(/\bsm:grid-cols-2\b.*\blg:grid-cols-3\b/);
+});
