@@ -1,8 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { AlertTriangle, CalendarDays, Home } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
 import {
   Dialog,
   DialogContent,
@@ -12,7 +10,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { PILL_PRIMARY, PILL_SECONDARY } from "@/components/booking/pill-classes";
+import { PILL_PRIMARY, PILL_SECONDARY, SHEET_DIALOG } from "@/components/booking/pill-classes";
 
 const PRIMARY = `w-full ${PILL_PRIMARY}`;
 const SECONDARY = `w-full ${PILL_SECONDARY}`;
@@ -51,7 +49,6 @@ export function LeaveBookingDialog({
   stepBackReleasesHold = false,
 }: LeaveBookingDialogProps) {
   const t = useTranslations("booking");
-  const reduce = useReducedMotion();
 
   const stepBack = Boolean(onStepBack && stepBackLabel);
 
@@ -61,57 +58,22 @@ export function LeaveBookingDialog({
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onContinue(); }}>
-      <DialogContent
-        showCloseButton={false}
-        className="z-70 gap-0 overflow-hidden rounded-2xl border-line p-0 sm:max-w-md"
-        overlayClassName="z-70 bg-pine-deep/40 backdrop-blur-[2px]"
-      >
-        <div className="flex flex-col items-center px-6 pt-7 pb-6">
-          <motion.div
-            initial={reduce ? false : { scale: 0.85, opacity: 0 }}
-            animate={reduce ? false : { scale: 1, opacity: 1 }}
-            transition={{ duration: 0.25, ease: "easeOut" }}
-            className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-amber-50 ring-8 ring-amber-100/50"
-          >
-            <AlertTriangle className="h-7 w-7 text-amber-500" strokeWidth={2.2} />
-          </motion.div>
-
-          <DialogHeader className="items-center">
-            <DialogTitle className="text-center text-xl font-bold text-ink">
-              {t("leaveTitle")}
-            </DialogTitle>
-            <DialogDescription className="text-center text-sm leading-relaxed text-ink-3">
-              {t("leaveBody")}
-            </DialogDescription>
+      <DialogContent showCloseButton={false} className={`z-70 ${SHEET_DIALOG} sm:max-w-[460px]`} overlayClassName="z-70">
+        <div className="min-h-0 overflow-y-auto px-5 pt-6">
+          <DialogHeader className="gap-1.5 text-left">
+            <DialogTitle className="text-[19px] leading-snug font-bold text-ink">{t("leaveTitle")}</DialogTitle>
+            <DialogDescription className="text-[15px] leading-relaxed text-ink-2">{t("leaveBody")}</DialogDescription>
           </DialogHeader>
-
           {hasSummary && (
-            <motion.div
-              initial={reduce ? false : { opacity: 0, y: 8 }}
-              animate={reduce ? false : { opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, ease: "easeOut", delay: reduce ? 0 : 0.06 }}
-              className="mt-5 w-full rounded-xl border border-line bg-mist p-3.5"
-            >
-              <p className="mb-2 text-xs font-semibold text-ink-3">
-                {t("leaveSummaryTitle")}
-              </p>
-              {roomName && (
-                <div className="flex items-center gap-2.5">
-                  <Home className="h-4 w-4 shrink-0 text-pine" />
-                  <span className="truncate text-sm font-semibold text-ink">{roomName}</span>
-                </div>
-              )}
-              {meta && (
-                <div className="mt-1.5 flex items-center gap-2.5">
-                  <CalendarDays className="h-4 w-4 shrink-0 text-pine" />
-                  <span className="text-[13px] font-medium text-ink-2">{meta}</span>
-                </div>
-              )}
-            </motion.div>
+            <div className="mt-3.5 rounded-[10px] bg-mist px-3.5 py-3">
+              <p className="sr-only">{t("leaveSummaryTitle")}</p>
+              {roomName && <p className="text-base font-bold break-words text-ink">{roomName}</p>}
+              {meta && <p className="text-[13px] text-ink-2">{meta}</p>}
+            </div>
           )}
         </div>
 
-        <DialogFooter className="flex-col gap-2 border-t border-line bg-mist/40 px-6 py-4 sm:flex-col">
+        <DialogFooter className="flex-col gap-2.5 px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))] sm:flex-col">
           {stepBack && !stepBackReleasesHold && (
             <Button onClick={onStepBack!} className={PRIMARY}>
               {stepBackLabel}
@@ -125,13 +87,13 @@ export function LeaveBookingDialog({
               <Button onClick={onStepBack!} variant="outline" className={SECONDARY}>
                 {stepBackLabel}
               </Button>
-              <p className="mt-1.5 text-center text-xs text-ink-3">{t("leaveStepBackReleasesHold")}</p>
+              <p className="mt-1.5 text-center text-[13px] text-ink-2">{t("leaveStepBackReleasesHold")}</p>
             </div>
           )}
           <Button
             onClick={onLeave}
             variant="ghost"
-            className="h-11 w-full cursor-pointer rounded-full text-sm font-medium text-ink-3 transition-colors hover:bg-mist-2 hover:text-ink-2"
+            className="mx-auto h-11 cursor-pointer rounded-full text-sm font-semibold text-red-700 underline underline-offset-4 hover:bg-red-50 hover:text-red-700"
           >
             {t("leaveConfirm")}
           </Button>

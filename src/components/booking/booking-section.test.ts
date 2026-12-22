@@ -960,7 +960,7 @@ describe("the review page, between the guest's details and the hold", () => {
     expect(text()).toContain("confirmTitle");
     expect(text()).toContain(ROOM_A.name);
     expect(text()).toContain("Nok Suwan");
-    expect(text()).toContain("priceBreakdown");
+    expect(text()).toContain("฿2,000");
     expect(calls.some((c) => c.url === "/api/bookings/hold")).toBe(false);
   });
 

@@ -18,7 +18,6 @@ vi.mock("next-intl", () => ({
   useLocale: () => "th",
 }));
 vi.mock("@/lib/use-is-mobile", () => ({ useIsMobile: () => h.isMobile }));
-vi.mock("./use-booking-bar-visible", () => ({ useBookingBarVisible: () => false }));
 vi.mock("./booking-cart-context", () => ({ useBookingCartOptional: () => h.cart }));
 vi.mock("@marsidev/react-turnstile", async () => {
   const { useImperativeHandle } = await import("react");
@@ -58,8 +57,6 @@ function makeCart(range?: { from: Date; to: Date }, busy: string[] = [], lines: 
 let container: HTMLDivElement;
 let root: Root;
 let fetchMock: ReturnType<typeof vi.fn>;
-let picked: unknown[];
-const onPicked = (e: Event) => picked.push((e as CustomEvent).detail);
 let applied = 0;
 const onApplied = () => (applied += 1);
 
@@ -100,9 +97,7 @@ beforeEach(() => {
   root = createRoot(container);
   fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
-  picked = [];
   applied = 0;
-  document.addEventListener("dates-picked", onPicked);
   document.addEventListener("dates-applied", onApplied);
 });
 
@@ -112,7 +107,6 @@ afterEach(() => {
   document.body.innerHTML = "";
   document.body.style.paddingRight = "";
   vi.unstubAllGlobals();
-  document.removeEventListener("dates-picked", onPicked);
   document.removeEventListener("dates-applied", onApplied);
 });
 
@@ -126,7 +120,7 @@ describe("GuestAiAssistant", () => {
     expect(container.querySelector("[data-guest-ai]")?.className).toContain("data-[guest-ai=off]:hidden");
   });
 
-  it("sets the stay the guest asked for on the page and shows its first free house, as Done does", async () => {
+  it("sets the stay the guest asked for on the page and says which houses are free and fit", async () => {
     h.cart = makeCart(undefined, ["r1"]);
     await render();
     await act(async () => byText("title")!.click());
@@ -139,12 +133,11 @@ describe("GuestAiAssistant", () => {
     expect(bodyOf(0)).toEqual({ slug: "ing", question: "เสาร์อาทิตย์หน้า 4 คน", locale: "th", history: [], turnstileToken: "no-site-key" });
     const cart = h.cart as ReturnType<typeof makeCart>;
     expect(cart.dateRange).toEqual({ from: new Date(2026, 10, 28), to: new Date(2026, 10, 29) });
-    // The date panel rings once (DesktopDateSearch listens).
+    // The date panel rings once (DateCard listens).
     expect(applied).toBe(1);
 
     await rerender();
     // r1 was asked for but is booked; r2 is free and sleeps 4.
-    expect(picked).toEqual([{ roomId: "r2" }]);
     expect(text()).toContain("someFree:1,2");
     expect(text()).toContain("fitSome:4,บ้าน B");
     expect(byText("seeHouses")).toBeDefined();

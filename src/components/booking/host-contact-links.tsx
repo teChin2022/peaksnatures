@@ -23,8 +23,11 @@ export function HostContactLinks({
   messengerLabel?: string;
   /** Replaces the inline line's default "questions? contact the host". */
   lead?: string;
-  /** "inline": one quiet line of text links, for a page whose main action is elsewhere (the payment step). */
-  variant?: "buttons" | "inline";
+  /**
+   * "inline": one quiet line of text links, for a page whose main action is elsewhere (the payment step).
+   * "pair": two outlined buttons side by side from sm, on /book (redesign 2026-12-22).
+   */
+  variant?: "buttons" | "inline" | "pair";
 }) {
   const t = useTranslations("booking");
   const contact = hostContactLink(facebookUrl);
@@ -55,6 +58,27 @@ export function HostContactLinks({
 
   if (!contact && !phone) {
     return <p className="text-sm text-earth-600">{t("hostContactNone")}</p>;
+  }
+
+  if (variant === "pair") {
+    const pill =
+      "inline-flex min-h-12 flex-1 items-center justify-center gap-2 rounded-full border border-line-strong bg-white px-4 text-sm font-semibold text-ink transition-colors hover:bg-mist outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2";
+    return (
+      <div className="flex w-full flex-col gap-2 sm:flex-row">
+        {contact && (
+          <a href={contact.href} target="_blank" rel="noopener noreferrer" className={pill}>
+            <MessageCircle size={18} aria-hidden="true" />
+            {contact.kind === "messenger" ? (messengerLabel ?? t("hostContactMessenger")) : t("hostContactPage")}
+          </a>
+        )}
+        {phone && (
+          <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className={pill}>
+            <Phone size={18} aria-hidden="true" />
+            {t("hostContactCall", { phone })}
+          </a>
+        )}
+      </div>
+    );
   }
 
   const focus =

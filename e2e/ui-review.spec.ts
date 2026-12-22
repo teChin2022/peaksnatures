@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
-import { CHANGE_PREVIEW_SAME_PRICE, T, addHouses, chooseDates, chooseNewStay, expectNoUnexpectedWrites, fillGuestLookup, findBooking, openMonthGrid, reachPayment, reachReview, requireSlug, startSession, stubChangeBooking, stubbedBooking, type Session } from "./support";
+import { CHANGE_PREVIEW_SAME_PRICE, T, addHouses, chooseDates, chooseNewStay, expectNoUnexpectedWrites, fillGuestLookup, findBooking, openCalendar, reachPayment, reachReview, requireSlug, startSession, stubChangeBooking, stubbedBooking, type Session } from "./support";
 
 /**
  * Evidence for a UI review (peaksnature-ui Mode A), not a regression test.
@@ -137,7 +137,7 @@ test("booking page, a house chosen", async ({ page, context }, testInfo) => {
     await page.goto(`/${slug}/book`);
     await chooseDates(page);
     await addHouses(page, 1);
-    // The viewport, not the full page: the chosen card and the bottom bar (or dock) together.
+    // The viewport, not the full page: the chosen house and the summary strip (or the phone bar) together.
     await page.locator("#rooms-section [data-room-id]").first().scrollIntoViewIfNeeded();
     await page.waitForTimeout(600);
     await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
@@ -181,53 +181,31 @@ test("booking page, guest AI assistant", async ({ page, context }, testInfo) => 
   }
 });
 
-test("booking page, availability day", async ({ page, context }, testInfo) => {
+test("booking page, dates", async ({ page, context }, testInfo) => {
   const slug = requireSlug();
   session = await startSession(page, context);
   for (const width of widthsFor(testInfo)) {
     if (width) await page.setViewportSize({ width, height: 800 });
     await page.goto(`/${slug}/book`);
-    const section = await openMonthGrid(page);
-    // A partly booked day shows both row kinds; fall back to any day with a house free.
-    const partial = section.getByRole("button", { name: new RegExp(` — ${T.availability.legendPartial}$`) });
-    const free = section.getByRole("button", { name: new RegExp(` — (${T.availability.legendAvailable}|${T.availability.legendPartial})$`) });
-    await ((await partial.count()) ? partial : free).first().click();
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await page.waitForTimeout(400); // dialog entrance
-    // The full page shrinks the dialog past reading; keep a close-up too.
-    await page.getByRole("dialog").screenshot({ path: join(OUT, `availability-day-dialog-${page.viewportSize()?.width}.png`) });
-    await capture(page, testInfo, "availability-day", slug);
-    await page.keyboard.press("Escape");
+    await openCalendar(page);
+    await page.waitForTimeout(400); // sheet entrance
+    await capture(page, testInfo, "dates", slug);
   }
 });
 
-test("booking page, availability house detail", async ({ page, context }, testInfo) => {
+test("booking page, a house's details", async ({ page, context }, testInfo) => {
   const slug = requireSlug();
   session = await startSession(page, context);
   for (const width of widthsFor(testInfo)) {
     if (width) await page.setViewportSize({ width, height: 800 });
     await page.goto(`/${slug}/book`);
-    const section = await openMonthGrid(page);
-    const free = section.getByRole("button", { name: new RegExp(` — (${T.availability.legendAvailable}|${T.availability.legendPartial})$`) });
-    await free.first().click();
+    await chooseDates(page);
+    await page.getByRole("button", { name: new RegExp(`^${T.availability.viewDetails}`) }).first().click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("button", { name: T.availability.viewDetails }).first().click();
-    await expect(dialog.getByRole("button", { name: T.availability.bookThisHouse })).toBeVisible();
+    await expect(dialog).toBeVisible();
     await page.waitForTimeout(800); // photos load
-    await dialog.screenshot({ path: join(OUT, `availability-detail-dialog-${page.viewportSize()?.width}.png`) });
-    // Scrolled to the end: whichever box scrolls (the body between the pinned header and footer).
-    await dialog.evaluate((el) => {
-      for (const n of [el, ...el.querySelectorAll("*")]) {
-        if (getComputedStyle(n).overflowY === "auto" && n.scrollHeight > n.clientHeight) n.scrollTo(0, n.scrollHeight);
-      }
-    });
-    await page.waitForTimeout(300);
-    await dialog.screenshot({ path: join(OUT, `availability-detail-dialog-end-${page.viewportSize()?.width}.png`) });
-    // Overflow evidence: content wider than the dialog means a sideways scroll.
-    const box = await dialog.evaluate((el) => ({ client: el.clientWidth, scroll: el.scrollWidth }));
-    writeFileSync(join(OUT, `availability-detail-${page.viewportSize()?.width}.overflow.json`), JSON.stringify(box));
-    await capture(page, testInfo, "availability-detail", slug);
-    await page.keyboard.press("Escape");
+    await dialog.screenshot({ path: join(OUT, `house-details-dialog-${page.viewportSize()?.width}.png`) });
+    await capture(page, testInfo, "house-details", slug);
   }
 });
 
@@ -345,7 +323,7 @@ test("booking page, a house full for the stay", async ({ page, context }, testIn
     if (width) await page.setViewportSize({ width, height: 800 });
     await page.goto(`/${slug}/book`);
     await chooseDates(page);
-    await page.getByTestId("full-houses").scrollIntoViewIfNeeded();
+    await page.getByText(T.bookPage.fullTag).first().scrollIntoViewIfNeeded();
     await page.waitForTimeout(400);
     await page.addStyleTag({ content: "nextjs-portal{display:none!important}" });
     await page.screenshot({ path: join(OUT, `book-full-view-${page.viewportSize()?.width}.png`) });

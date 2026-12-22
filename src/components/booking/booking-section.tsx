@@ -17,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Wifi, Car, UtensilsCrossed, TreePine, Flame, Waves, Fish, BookOpen, Telescope, CheckCircle2, Loader2, ImageIcon, Smartphone, ArrowRight, ArrowLeft, Clock, AlertTriangle, Download, Shield, Minus, Plus, ShieldUser, ListPlus, HelpCircle, MessageCircle, Info } from "lucide-react";
+import { Wifi, Car, UtensilsCrossed, TreePine, Flame, Waves, Fish, BookOpen, Telescope, CheckCircle2, Loader2, ImageIcon, Smartphone, ArrowRight, ArrowLeft, Clock, AlertTriangle, Download, Shield, Minus, Plus, ShieldUser, ListPlus, HelpCircle, MessageCircle, Info, BedDouble, Check, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { cancellationNote } from "@/lib/cancellation-note";
@@ -56,7 +56,8 @@ import { HostContactLinks } from "@/components/booking/host-contact-links";
 import { QuickBookingNotice } from "@/components/booking/quick-booking-notice";
 import { allowsNormal, allowsQuick, bookingCode, guestBookingModeOf } from "@/lib/quick-booking";
 import { buildBookingRequest, type BookingSlipFields } from "@/lib/booking-request";
-import { PILL_PRIMARY } from "@/components/booking/pill-classes";
+import { PILL_PRIMARY, SHEET_DIALOG } from "@/components/booking/pill-classes";
+import { fmtStay } from "@/components/booking/stay-text";
 
 // Only a host who takes quick bookings needs it, so the other guests never load it.
 const Turnstile = dynamic(() => import("@marsidev/react-turnstile").then((m) => m.Turnstile), { ssr: false });
@@ -121,11 +122,16 @@ type BookingStep = "dates" | "details" | "payment";
 const TURNSTILE_PATIENCE_MS = 8000;
 
 // Checkout overlay (steps 2–3, Mist Ridge prototype): white cards on mist, one style set.
-const CO_CARD = "rounded-[20px] bg-white p-5 md:p-7";
-const CO_H2 = "font-serif text-2xl leading-snug text-ink md:text-[28px]";
-const CO_H3 = "text-[17px] font-medium text-ink";
-const CO_LEAD = "mt-1.5 text-[15px] leading-relaxed text-ink-2";
-const CO_LABEL = "text-[13px] font-medium text-ink-2";
+const CO_CARD = "rounded-[14px] bg-white px-4 py-5 shadow-soft md:p-7";
+const CO_H2 = "text-xl leading-snug font-bold text-ink";
+const CO_H3 = "text-base font-bold text-ink";
+// The done, expired and paid-not-booked pages: one message, centred under a round icon.
+const CO_H2_BIG = "mt-3.5 text-[23px] leading-snug font-bold text-balance text-ink";
+const CO_ICON = "mx-auto flex size-[60px] items-center justify-center rounded-full";
+const CO_WARN = "mt-3 flex gap-2.5 rounded-[10px] bg-amber-50 px-3.5 py-3 text-left text-sm leading-relaxed text-amber-800 ring-1 ring-amber-200 ring-inset";
+const CO_NOTE = "mt-5 flex gap-2.5 rounded-[10px] bg-pine-mist px-3.5 py-3 text-sm leading-relaxed text-pine-deep";
+const CO_LEAD = "mt-1 text-[15px] leading-relaxed text-ink-2";
+const CO_LABEL = "text-sm font-semibold text-ink";
 // Inputs, the province trigger and the note share one field style; placeholders take Ink 3, not the app-wide earth muted.
 const CO_FIELD =
   "rounded-xl !border !border-line-strong !bg-white px-4 text-base text-ink !shadow-none transition-colors placeholder:text-ink-3 data-[placeholder]:text-ink-3 hover:!border-ink-2 focus-visible:!ring-2 focus-visible:!ring-pine focus-visible:!ring-offset-2 md:text-[15px]";
@@ -133,8 +139,8 @@ const CO_INPUT = `!h-12 ${CO_FIELD}`;
 const CO_INPUT_ERR = "!border-destructive hover:!border-destructive";
 const CO_ERROR = "text-[13px] font-medium text-destructive";
 const CO_PRIMARY =
-  "flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-pine px-8 text-[15px] font-medium text-white transition-colors hover:bg-pine-hover disabled:cursor-not-allowed disabled:opacity-50";
-const CO_MONEY_LG = "font-serif text-2xl text-ink lining-nums tabular-nums";
+  "flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-pine px-8 text-[15px] font-semibold text-white transition-colors hover:bg-pine-hover disabled:cursor-not-allowed disabled:opacity-50";
+const CO_MONEY_LG = "text-2xl font-bold text-pine lining-nums tabular-nums";
 
 export function BookingSection({
   homestay,
@@ -151,6 +157,8 @@ export function BookingSection({
 }: BookingSectionProps) {
   const t = useTranslations("booking");
   const tc = useTranslations("common");
+  const tb = useTranslations("bookPage");
+  const thc = useTranslations("hostCard");
   const tt = useTranslations("bookingTutorial");
   const tr = useTranslations("resumeBooking");
   const resumeEnabled = (host.booking_draft_hours ?? 0) > 0;
@@ -1386,30 +1394,27 @@ export function BookingSection({
   // The houses in a few words, for the checkout header, the details form and the payment page: the house's name, or "2 หลัง".
   const houseLabel = cartLines.length === 1 ? (rooms.find((r) => r.id === cartLines[0].roomId)?.name ?? "") : cartLines.length > 1 ? t("roomsCount", { count: cartLines.length }) : "";
   // Dates first: a phone's one-line header cuts a long house name, never the dates.
-  const stayLine = [dateRange?.from && dateRange?.to ? `${fmtDate(dateRange.from, "d MMM", locale)} – ${fmtDate(dateRange.to, "d MMM", locale)} · ${nightsLabel}` : "", houseLabel].filter(Boolean).join(" · ");
+  const stayLine = [dateRange?.from && dateRange?.to ? `${fmtStay(dateRange, nights, locale, { year: false })} · ${nightsLabel}` : "", houseLabel].filter(Boolean).join(" · ");
   // <nw> in a message keeps a Thai phrase whole, so no word is left alone on the last line.
   const nw = (chunks: React.ReactNode) => <span className="whitespace-nowrap">{chunks}</span>;
+  const b = (chunks: React.ReactNode) => <b className="font-bold">{chunks}</b>;
 
-  /** The stay (check-in → check-out) and every house in the cart, for the review and done pages. */
+  /** The stay (check-in → check-out) and every house in the cart. */
   const renderStaySummary = () => (
-    <div className="space-y-4">
+    <>
       {dateRange?.from && dateRange?.to && (
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-2xl bg-mist p-4">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-[10px] bg-mist px-3.5 py-3 text-[13px] text-ink-2">
           {([[homestay.check_in_time ? t("checkInTime", { time: homestay.check_in_time }) : t("checkInLabel"), dateRange.from], [homestay.check_out_time ? t("checkOutTime", { time: homestay.check_out_time }) : t("checkOutLabel"), dateRange.to]] as const).map(([label, d], i) => (
             <div key={i} className={i === 1 ? "order-3 text-right" : ""}>
               {/* A no-break space keeps "14:00 น." together when the label wraps on a phone. */}
-              <p className="text-[13px] text-ink-2">{label.replace(/ (?=น\.)/, "\u00a0")}</p>
-              <p className={`mt-0.5 flex items-baseline gap-1.5 ${i === 1 ? "justify-end" : ""}`}>
-                <span className="font-serif text-3xl leading-none text-ink lining-nums">{fmtDate(d, "d", locale)}</span>
-                <span className="text-[15px] text-ink">{fmtDate(d, "MMM", locale)}</span>
-              </p>
-              <p className="mt-0.5 text-[13px] text-ink-2">{fmtDate(d, "EEEE", locale)}</p>
+              <p>{label.replace(/ (?=น\.)/, "\u00a0")}</p>
+              <p className="text-base font-bold text-ink">{fmtDate(d, locale === "th" ? "EEE d MMM" : "EEE, MMM d", locale)}</p>
             </div>
           ))}
-          <p className="order-2 text-center text-[13px] text-ink-2">
+          <div className="order-2 text-center">
             {nightsLabel}
-            <br />→
-          </p>
+            <ArrowRight aria-hidden className="mx-auto size-4" />
+          </div>
         </div>
       )}
       <ul className="divide-y divide-line">
@@ -1417,24 +1422,64 @@ export function BookingSection({
           const room = rooms.find((r) => r.id === line.roomId);
           const guestLabel = composeLineGuestLabel(guestPricing.filter((g) => g.room_id === line.roomId), line.tierIds, line.numGuests, tc("guests"), locale);
           return (
-            <li key={line.lineId} className="flex items-start gap-3.5 py-3.5 first:pt-0 last:pb-0">
-              <div className="relative h-16 w-20 shrink-0 overflow-hidden rounded-xl bg-mist-2">
+            <li key={line.lineId} className="flex items-start gap-3 py-3">
+              <div className="relative h-14 w-[72px] shrink-0 overflow-hidden rounded-lg bg-mist-2">
                 {room?.images?.[0] && <NextImage src={room.images[0]} alt="" fill sizes="80px" className="object-cover" />}
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate font-medium text-ink">{room?.name}</p>
+                <p className="text-[15px] font-bold break-words text-ink">{room?.name}</p>
                 <p className="text-[13px] text-ink-2">
                   {guestLabel}
                   {line.optionIds.length > 0 ? ` · ${t("optionsSelected", { count: line.optionIds.length })}` : ""}
                 </p>
-                <p className="mt-1 font-serif text-lg text-ink lining-nums tabular-nums">฿{computeLineGross(line).toLocaleString()}</p>
               </div>
+              <p className="text-[15px] font-bold text-ink lining-nums tabular-nums">฿{computeLineGross(line).toLocaleString()}</p>
             </li>
           );
         })}
       </ul>
-    </div>
+    </>
   );
+
+  /** The whole booking in one card: beside every step from lg, on top of the review page and last on the done page below it. */
+  const renderSummaryCard = (title: string) => (
+    <section className={`${CO_CARD} lg:p-5`}>
+      <h2 className={`mb-3 ${CO_H3}`}>{title}</h2>
+      {renderStaySummary()}
+      <div className="space-y-2 border-t border-line pt-3 text-[15px]">
+        {appliedPromo && promoDiscount > 0 && (
+          <>
+            <div className="flex justify-between gap-4 text-ink-2">
+              <span>{t("staySubtotal")}</span>
+              <span className="font-semibold text-ink">฿{subtotalPrice.toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between gap-4 text-pine">
+              <span>{t("promoLabel")} ({appliedPromo.code})</span>
+              <span className="font-semibold">−฿{promoDiscount.toLocaleString()}</span>
+            </div>
+          </>
+        )}
+        <div className="flex items-baseline justify-between gap-4 font-bold text-ink">
+          <span>{tc("total")}</span>
+          <span className={CO_MONEY_LG}>฿{totalPrice.toLocaleString()}</span>
+        </div>
+        {checkoutView === "done" && paymentOption === "deposit" && depositAvailable && (
+          <>
+            <div className="flex justify-between gap-4 text-ink-2">
+              <span>{quickPlaced ? t("amountToTransfer") : t("amountPaid")}</span>
+              <span className="font-semibold text-ink">฿{paymentAmount.toLocaleString()}</span>
+            </div>
+            <div className="flex justify-between gap-4 text-amber-800">
+              <span>{t("balanceDue")}</span>
+              <span className="font-semibold">฿{(totalPrice - paymentAmount).toLocaleString()}</span>
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+  // The expired and paid-not-booked pages are one message each, without the summary beside them.
+  const hasAside = checkoutView !== "expired" && checkoutView !== "paid";
 
   const resetBooking = () => {
     setStep("dates");
@@ -1475,9 +1520,9 @@ export function BookingSection({
           aria-live="polite"
           aria-busy="true"
         >
-          <div className="w-full max-w-md rounded-[24px] bg-white p-8 text-center">
+          <div className="w-full max-w-[440px] rounded-[14px] bg-white p-8 text-center shadow-soft">
             <span aria-hidden className="mx-auto mb-5 block h-12 w-12 animate-spin rounded-full border-[3px] border-pine-mist border-t-pine motion-reduce:animate-none" />
-            <h3 className="font-serif text-2xl text-ink">{verifyingSlip ? t("verifyingSlipTitle") : t("securingRoomsTitle")}</h3>
+            <h3 className="text-[21px] font-bold text-ink">{verifyingSlip ? t("verifyingSlipTitle") : t("securingRoomsTitle")}</h3>
             <p className="mt-2 text-[15px] leading-relaxed text-ink-2">{verifyingSlip ? t("verifyingSlipDesc") : t("securingRoomsDesc")}</p>
             {!verifyingSlip && holdProgress && holdProgress.total > 1 && (
               <div className="mt-5">
@@ -1497,7 +1542,7 @@ export function BookingSection({
       )}
       {/* At step 1 the page shows no cart card (the cart dialog holds the cart), so with houses
           open this section is empty until checkout opens over the page. */}
-      <section id="booking-section" ref={sectionRef} className={rooms.length > 0 && !bookingDisabled ? "" : "py-20 md:py-28"}>
+      <section id="booking-section" ref={sectionRef} className={rooms.length > 0 && !bookingDisabled ? "" : "pt-5 md:pt-6"}>
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           {bookingDisabled && (
             <div className="mb-8 rounded-xl border border-amber-200 bg-amber-50 px-6 py-5 text-center">
@@ -1507,11 +1552,6 @@ export function BookingSection({
             </div>
           )}
           <div className={`mx-auto max-w-5xl ${bookingDisabled ? "pointer-events-none opacity-50 select-none" : ""}`}>
-            {/* ── Heading, above the no-house card (with houses open, step 1 has no card) ── */}
-            {rooms.length === 0 && (
-              <h2 className="font-serif text-3xl font-normal leading-tight text-ink md:text-4xl">{t("yourBooking")}</h2>
-            )}
-
             {/* ── Booking card: on the page only for the no-house state; steps 2–3 open it full screen ── */}
             <div
               ref={checkoutShellRef}
@@ -1523,13 +1563,13 @@ export function BookingSection({
               className={
                 checkoutOpen
                   ? "fixed inset-x-0 top-0 bottom-0 z-[45] overflow-x-hidden overflow-y-auto overscroll-contain bg-mist outline-none animate-in fade-in slide-in-from-bottom-4 duration-300 motion-reduce:animate-none"
-                  : rooms.length > 0 ? "hidden" : "mt-6"
+                  : rooms.length > 0 ? "hidden" : "mx-auto max-w-[640px]"
               }
             >
             {/* The checkout's own header: back, the stay, the hold timer, and where the guest is. */}
             {checkoutOpen && (
               <div className="sticky top-0 z-10 border-b border-line bg-white">
-                <div className="mx-auto flex min-h-16 max-w-3xl items-center gap-2 px-2 sm:px-4">
+                <div className="mx-auto flex min-h-16 max-w-[1080px] items-center gap-2 px-2">
                   {checkoutBack ? (
                     <button type="button" onClick={checkoutBack} aria-label={tc("back")} className="flex size-11 shrink-0 items-center justify-center rounded-full text-ink transition-colors hover:bg-mist focus-visible:outline-2 focus-visible:outline-pine">
                       <ArrowLeft size={20} />
@@ -1538,7 +1578,13 @@ export function BookingSection({
                     <span aria-hidden className="size-11 shrink-0" />
                   )}
                   <div className="min-w-0 flex-1 py-2">
-                    <p className="leading-tight font-medium text-ink">{t("bookHouse")}</p>
+                    <p className="flex items-center gap-2 leading-snug font-bold text-ink">
+                      {/* Step 3 of the page's own three (BookSteps). */}
+                      <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full bg-pine text-[13px] text-white lining-nums">
+                        {checkoutView === "done" ? <Check className="size-3.5" /> : 3}
+                      </span>
+                      {tb("confirmBooking")}
+                    </p>
                     <p className="truncate text-[13px] text-ink-2">
                       {/* The homestay's name only from tablets up: on a phone the dates and the house need the line. */}
                       <span className="hidden md:inline">{homestay.name}{stayLine ? " · " : ""}</span>
@@ -1552,22 +1598,22 @@ export function BookingSection({
                     onClick={() => { setShowTutorial(true); setCookie(TUTORIAL_COOKIE, "1", 365); }}
                     animate={pulseHelp ? { scale: [1, 1.08, 1, 1.08, 1] } : { scale: 1 }}
                     transition={{ duration: 1.2, ease: "easeInOut" }}
-                    className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1 text-[13px] font-medium text-pine underline-offset-4 hover:text-pine-hover sm:px-1 sm:underline"
+                    className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 text-sm font-semibold text-pine underline-offset-4 hover:text-pine-hover sm:mr-3 sm:underline"
                   >
                     {/* Icon only on phones: the header also holds the stay and, on payment, the timer. */}
-                    <span className="sr-only sm:not-sr-only">{tt("reopen")}</span>
                     <HelpCircle className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden />
+                    <span className="sr-only sm:not-sr-only">{tt("reopen")}</span>
                   </motion.button>
                   {checkoutView === "pay" && (
                     <HoldCountdown expiresAt={holdExpiresAt} onExpire={handleHoldExpired} />
                   )}
                 </div>
-                <ol className="mx-auto flex max-w-3xl gap-1.5 px-4 pb-3 sm:px-6">
+                <ol className="mx-auto flex max-w-[1080px] gap-1.5 px-4 pb-3">
                   {[t("guestInfo"), t("stepReview"), t("stepPayment"), t("stepDone")].map((label, i) => (
                     <li
                       key={label}
                       aria-current={i === checkoutStepIndex ? "step" : undefined}
-                      className={`flex-1 border-t-[3px] pt-1.5 text-xs ${i < checkoutStepIndex ? "border-pine text-ink-2" : i === checkoutStepIndex ? "border-pine font-medium text-ink" : "border-line text-ink-3"}`}
+                      className={`flex-1 border-t-[3px] pt-1.5 text-xs ${i < checkoutStepIndex ? "border-pine text-ink-2" : i === checkoutStepIndex ? "border-pine font-bold text-ink" : "border-line text-ink-3"}`}
                     >
                       {label}
                     </li>
@@ -1575,12 +1621,12 @@ export function BookingSection({
                 </ol>
               </div>
             )}
-            <div className={checkoutOpen ? "px-4 pt-6 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:px-6" : ""}>
+            <div className={checkoutOpen ? `mx-auto ${hasAside ? "max-w-[1080px]" : "max-w-[640px]"} px-4 pt-4 pb-[calc(2.5rem+env(safe-area-inset-bottom))] lg:pt-7` : ""}>
             {/* No entrance: it is the task surface, visible at rest (ui-audit B6). */}
             <motion.div
               ref={cardRef}
               id="booking-card"
-              className={checkoutOpen ? "relative mx-auto flex w-full max-w-3xl scroll-mt-24 flex-col" : "relative flex scroll-mt-24 flex-col rounded-[24px] bg-white p-5 md:p-8"}
+              className={checkoutOpen ? `relative grid scroll-mt-24 grid-cols-1 gap-3.5 ${hasAside ? "lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-6" : ""}` : `relative flex scroll-mt-24 flex-col ${CO_CARD}`}
             >
             {/* Hidden file inputs */}
             <input ref={galleryInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => handleSlipSelect(e.target.files?.[0] || null)} />
@@ -1596,11 +1642,14 @@ export function BookingSection({
                           {rooms.length === 0 && (
                             // No house is open: nothing here can be booked, so say so and
                             // give the guest the host instead of asking for dates (B7).
-                            <div className="px-2 py-4 text-center">
-                              <h3 className="font-serif text-[22px] leading-snug text-ink">{t("noHousesTitle")}</h3>
-                              <p className="mx-auto mt-1.5 max-w-[40ch] text-[15px] text-ink-2">{t("noHousesDesc")}</p>
-                              <div className="mx-auto mt-5 max-w-sm text-left">
-                                <HostContactLinks facebookUrl={homestay.facebook_url} hostPhone={host.phone} />
+                            <div className="text-center">
+                              <div className={`${CO_ICON} bg-pine-mist text-pine`} aria-hidden>
+                                <BedDouble size={32} />
+                              </div>
+                              <h2 className="mt-3.5 text-xl leading-snug font-bold text-ink">{t("noHousesTitle")}</h2>
+                              <p className="mx-auto mt-1 max-w-[44ch] text-[15px] text-ink-2">{t("noHousesDesc")}</p>
+                              <div className="mt-3">
+                                <HostContactLinks variant="pair" messengerLabel={thc("chatOnMessenger")} facebookUrl={homestay.facebook_url} hostPhone={host.phone} />
                               </div>
                             </div>
                           )}
@@ -1661,17 +1710,22 @@ export function BookingSection({
 
                 {/* ═══ Step 2: Guest details (the checkout overlay's first page) ═══ */}
                 {step === "details" && !showConfirmModal && (
-                  <motion.div key="step-details" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
+                  <motion.div key="step-details" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-3.5">
+                    {/* Below lg the summary folds into one line; from lg it is the card beside the form. */}
+                    <details data-testid="details-stay" className="group rounded-[14px] bg-white px-4 py-1.5 shadow-soft lg:hidden">
+                      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2.5 rounded-lg text-[15px] font-semibold text-ink outline-none focus-visible:ring-2 focus-visible:ring-pine [&::-webkit-details-marker]:hidden">
+                        <span className="min-w-0 flex-1">{stayLine}</span>
+                        <span className="text-[17px] font-bold text-pine lining-nums tabular-nums">
+                          <span className="sr-only">{t("stayTotal")} </span>฿{totalPrice.toLocaleString()}
+                        </span>
+                        <ChevronDown aria-hidden className="size-[18px] shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+                      </summary>
+                      <div className="pt-1.5 pb-1">{renderStaySummary()}</div>
+                    </details>
                     <section className={CO_CARD}>
                       <h2 className={CO_H2}>{t("guestInfo")}</h2>
                       <p className={CO_LEAD}>{t("detailsLead")}</p>
-                      <div data-testid="details-stay" className="mt-5 flex items-baseline justify-between gap-4 rounded-2xl bg-mist px-4 py-3">
-                        <span className="min-w-0 text-[15px] text-ink">{houseLabel}</span>
-                        <span className="shrink-0 text-[13px] text-ink-2">
-                          {t("stayTotal")} <span className="font-serif text-lg text-ink lining-nums tabular-nums">฿{totalPrice.toLocaleString()}</span>
-                        </span>
-                      </div>
-                      <div className="mt-6 grid gap-x-4 gap-y-5 md:grid-cols-2">
+                      <div className="mt-[18px] grid gap-4 md:grid-cols-2">
                         <div className="space-y-1.5 md:col-span-2">
                           <label htmlFor="bk-name" className={CO_LABEL}>{t("fullName")} <span className="text-destructive">*</span></label>
                           <Input ref={nameInputRef} autoComplete="name" maxLength={200} value={guestName} id="bk-name" aria-required="true" aria-invalid={!!errors.name} aria-describedby={errors.name ? "bk-name-error" : undefined} onChange={(e) => { setGuestName(e.target.value); if (errors.name) setErrors((p) => ({ ...p, name: undefined })); }} placeholder={t("fullNamePlaceholder")} className={`${CO_INPUT} ${errors.name ? CO_INPUT_ERR : ""}`} />
@@ -1739,7 +1793,7 @@ export function BookingSection({
                                   type="button"
                                   disabled={promoApplying || !promoInput.trim() || subtotalPrice <= 0}
                                   onClick={() => handleApplyPromo()}
-                                  className="min-h-12 shrink-0 rounded-full border border-line-strong bg-white px-5 text-[15px] font-medium text-ink transition-colors hover:bg-mist disabled:opacity-40"
+                                  className="min-h-12 shrink-0 rounded-full border border-line-strong bg-white px-5 text-[15px] font-semibold text-ink transition-colors hover:bg-mist disabled:opacity-40"
                                 >
                                   {promoApplying ? <Loader2 className="h-4 w-4 animate-spin" /> : t("promoApply")}
                                 </button>
@@ -1755,8 +1809,8 @@ export function BookingSection({
                         <input type="checkbox" checked={pdpaConsent} onChange={(e) => setPdpaConsent(e.target.checked)} className="mt-0.5 h-5 w-5 shrink-0 cursor-pointer rounded border-line-strong accent-pine" />
                         <span className="text-[15px] text-ink-2">
                           {t.rich("pdpaConsent", {
-                            privacy: (chunks) => <a href="/legal#privacy" target="_blank" rel="noopener noreferrer" className="font-medium text-pine underline underline-offset-2">{chunks}</a>,
-                            terms: (chunks) => <a href="/legal#terms" target="_blank" rel="noopener noreferrer" className="font-medium text-pine underline underline-offset-2">{chunks}</a>,
+                            privacy: (chunks) => <a href="/legal#privacy" target="_blank" rel="noopener noreferrer" className="font-semibold text-pine underline underline-offset-2">{chunks}</a>,
+                            terms: (chunks) => <a href="/legal#terms" target="_blank" rel="noopener noreferrer" className="font-semibold text-pine underline underline-offset-2">{chunks}</a>,
                           })}
                         </span>
                       </label>
@@ -1780,16 +1834,19 @@ export function BookingSection({
 
                 {/* ═══ Review: the whole booking, the way to pay, then the hold ═══ */}
                 {step === "details" && showConfirmModal && (
-                  <motion.div key="step-review" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
-                    <section className={CO_CARD}>
-                      <h2 className={CO_H2}>{t("confirmTitle")}</h2>
-                      <p className={CO_LEAD}>{t("confirmDesc")}</p>
-                      <div className="mt-5">{renderStaySummary()}</div>
-                    </section>
+                  <motion.div key="step-review" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-3.5">
+                    {/* From lg the summary stands beside the page, so its title is there for screen readers only. */}
+                    <h2 className="sr-only max-lg:hidden">{t("confirmTitle")}</h2>
+                    <div className="lg:hidden">{renderSummaryCard(t("confirmTitle"))}</div>
 
                     <section className={CO_CARD}>
-                      <h3 className={CO_H3}>{t("guestInfo")}</h3>
-                      <dl className="mt-3 divide-y divide-line text-[15px]">
+                      <div className="flex items-center justify-between gap-4">
+                        <h3 className={CO_H3}>{t("guestInfo")}</h3>
+                        <button type="button" onClick={() => setShowConfirmModal(false)} className="-my-2.5 min-h-11 text-sm font-semibold text-pine underline underline-offset-4 hover:text-pine-hover">
+                          {t("confirmEdit")}
+                        </button>
+                      </div>
+                      <dl className="mt-2 text-[15px]">
                         {[
                           [t("fullName"), guestName],
                           [t("phone"), guestPhone],
@@ -1797,35 +1854,12 @@ export function BookingSection({
                           ...(guestProvince ? [[t("province"), provinceLabel(guestProvince)]] : []),
                           ...(guestNote ? [[t("notes"), guestNote]] : []),
                         ].map(([label, value]) => (
-                          <div key={label} className="flex justify-between gap-4 py-2.5">
+                          <div key={label} className="flex justify-between gap-4 py-1.5">
                             <dt className="shrink-0 text-ink-2">{label}</dt>
-                            <dd className="min-w-0 break-words text-right text-ink">{value}</dd>
+                            <dd className="min-w-0 text-right font-semibold break-words text-ink">{value}</dd>
                           </div>
                         ))}
                       </dl>
-                      <button type="button" onClick={() => setShowConfirmModal(false)} className="mt-2 min-h-11 text-[15px] font-medium text-pine underline underline-offset-4 hover:text-pine-hover">
-                        {t("confirmEdit")}
-                      </button>
-                    </section>
-
-                    <section className={CO_CARD}>
-                      <h3 className={CO_H3}>{t("priceBreakdown")}</h3>
-                      <div className="mt-3 space-y-2 text-[15px]">
-                        <div className="flex justify-between gap-4 text-ink-2">
-                          <span>{t("staySubtotal")}</span>
-                          <span className="text-ink">฿{subtotalPrice.toLocaleString()}</span>
-                        </div>
-                        {appliedPromo && promoDiscount > 0 && (
-                          <div className="flex justify-between gap-4 text-pine">
-                            <span>{t("promoLabel")} ({appliedPromo.code})</span>
-                            <span>−฿{promoDiscount.toLocaleString()}</span>
-                          </div>
-                        )}
-                        <div className="flex items-baseline justify-between gap-4 border-t border-line pt-3 font-medium text-ink">
-                          <span>{tc("total")}</span>
-                          <span className={CO_MONEY_LG}>฿{totalPrice.toLocaleString()}</span>
-                        </div>
-                      </div>
                     </section>
 
                     <section className={CO_CARD}>
@@ -1842,16 +1876,16 @@ export function BookingSection({
                               role="radio"
                               aria-checked={paymentOption === value}
                               onClick={() => setPaymentOption(value)}
-                              className={`flex min-h-16 w-full items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-colors ${paymentOption === value ? "border-pine bg-pine-mist" : "border-line hover:border-line-strong"}`}
+                              className={`flex min-h-16 w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left ring-inset transition-colors ${paymentOption === value ? "bg-pine-mist/55 ring-[1.5px] ring-pine" : "ring-1 ring-line hover:ring-line-strong"}`}
                             >
-                              <span aria-hidden className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${paymentOption === value ? "border-pine" : "border-line-strong"}`}>
-                                {paymentOption === value && <span className="h-2.5 w-2.5 rounded-full bg-pine" />}
+                              <span aria-hidden className={`flex size-5 shrink-0 items-center justify-center rounded-full border-[1.5px] ${paymentOption === value ? "border-pine bg-pine" : "border-line-strong bg-white"}`}>
+                                {paymentOption === value && <span className="size-2 rounded-full bg-white" />}
                               </span>
                               <span className="min-w-0 flex-1">
-                                <span className="block font-medium text-ink">{label}</span>
+                                <span className="block text-[15px] text-ink">{label}</span>
                                 <span className="block text-[13px] text-ink-2">{note}</span>
                               </span>
-                              <span className="font-serif text-xl text-ink" style={{ fontFeatureSettings: '"lnum", "tnum"' }}>฿{amount.toLocaleString()}</span>
+                              <span className="text-lg font-bold text-ink lining-nums tabular-nums">฿{amount.toLocaleString()}</span>
                             </button>
                           ))}
                         </div>
@@ -1880,7 +1914,7 @@ export function BookingSection({
 
                 {/* ═══ Payment: amount, how to pay, then the slip — one page ═══ */}
                 {checkoutView === "pay" && (
-                  <motion.div key="step-payment" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
+                  <motion.div key="step-payment" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-3.5">
                     {/* The page's heading for screen readers; the amount is its visual headline. */}
                     <h2 className="sr-only">{t("stepPayment")}</h2>
                     <section className={CO_CARD}>
@@ -1889,18 +1923,18 @@ export function BookingSection({
                           {t("amountToTransfer")}
                           {paymentOption === "deposit" && depositAvailable ? ` (${t("payDeposit")})` : ""}
                         </p>
-                        <p className="mt-1 font-serif text-5xl leading-tight text-ink" style={{ fontFeatureSettings: '"lnum", "tnum"' }}>
+                        <p className="text-[44px] leading-tight font-bold text-pine lining-nums tabular-nums">
                           ฿{paymentAmount.toLocaleString()}
                         </p>
                         {paymentOption === "deposit" && depositAvailable && (
                           <p className="mt-1 text-[13px] text-amber-800">{t("payDepositNote", { amount: (totalPrice - paymentAmount).toLocaleString() })}</p>
                         )}
-                        <p data-testid="payment-stay" className="mt-2 text-[13px] text-ink-2">{stayLine}</p>
+                        <p data-testid="payment-stay" className="mt-1 text-[13px] text-ink-2 lg:hidden">{stayLine}</p>
                       </div>
 
-                      <div className="mt-6 grid gap-5 md:grid-cols-[1fr_260px] md:items-start">
+                      <div className="mt-5 grid gap-5 md:grid-cols-[1fr_250px] md:items-start">
                         {/* Step 1 (save the QR) only makes sense on a touch screen, phone or tablet; hidden items don't take a number. */}
-                        <ol className="space-y-3 text-[15px] text-ink [counter-reset:how]">
+                        <ol className="space-y-3.5 text-[15px] text-ink [counter-reset:how]">
                           {[
                             ...(payByBank ? [] : [{ text: t("payStep1"), phoneOnly: true }, { text: t("payStep2") }]),
                             { text: t("payStep3") },
@@ -1908,9 +1942,9 @@ export function BookingSection({
                           ].map(({ text, phoneOnly }) => (
                             <li
                               key={text}
-                              className={`items-start gap-3 [counter-increment:how] before:flex before:h-8 before:w-8 before:shrink-0 before:items-center before:justify-center before:rounded-full before:border before:border-ink before:font-serif before:text-sm before:content-[counter(how)] ${phoneOnly ? "flex pointer-fine:hidden" : "flex"}`}
+                              className={`items-start gap-3 [counter-increment:how] before:flex before:size-7 before:shrink-0 before:items-center before:justify-center before:rounded-full before:border-[1.5px] before:border-pine before:text-sm before:font-bold before:text-pine before:lining-nums before:content-[counter(how)] ${phoneOnly ? "flex pointer-fine:hidden" : "flex"}`}
                             >
-                              <span className="pt-1">{text}</span>
+                              <span className="pt-0.5">{text}</span>
                             </li>
                           ))}
                         </ol>
@@ -1918,43 +1952,40 @@ export function BookingSection({
                           {payByBank ? (
                             <>
                               <p className="mb-2 text-[15px] text-ink-2">{t("bankTransferDesc")}</p>
-                              <dl className="divide-y divide-line rounded-2xl border border-line bg-white px-4 text-[15px]">
-                                <div className="flex justify-between gap-3 py-3"><dt className="text-ink-2">{t("bankTransferTitle")}</dt><dd className="text-right font-medium text-ink">{host.bank_name}</dd></div>
-                                <div className="flex justify-between gap-3 py-3"><dt className="text-ink-2">{t("bankAccountNo")}</dt><dd className="font-mono font-medium text-ink">{host.bank_account_number}</dd></div>
-                                <div className="flex justify-between gap-3 py-3"><dt className="text-ink-2">{t("bankAccountHolderName")}</dt><dd className="text-right font-medium text-ink">{host.bank_account_name}</dd></div>
+                              <dl className="divide-y divide-line rounded-xl border border-line bg-white px-4 text-[15px]">
+                                <div className="flex justify-between gap-3 py-3"><dt className="text-ink-2">{t("bankTransferTitle")}</dt><dd className="text-right font-semibold text-ink">{host.bank_name}</dd></div>
+                                <div className="flex justify-between gap-3 py-3"><dt className="text-ink-2">{t("bankAccountNo")}</dt><dd className="font-mono font-semibold text-ink">{host.bank_account_number}</dd></div>
+                                <div className="flex justify-between gap-3 py-3"><dt className="text-ink-2">{t("bankAccountHolderName")}</dt><dd className="text-right font-semibold text-ink">{host.bank_account_name}</dd></div>
                               </dl>
                             </>
                           ) : (
-                            <>
-                            <p className="mb-2 text-center text-[13px] text-ink-2">{t("scanQr")}</p>
-                            <div className="rounded-2xl border border-line bg-white p-4 text-center">
+                            <div className="rounded-xl border border-line bg-white p-4 text-center">
                               <span lang="en" className="inline-flex rounded-full bg-[#113566] px-3 py-1 text-[13px] font-semibold text-white">PromptPay</span>
                               <div ref={qrContainerRef} className="mx-auto mt-2 w-fit rounded-xl bg-white p-2">
                                 <QRCodeSVG value={generatePayload(host.promptpay_id, { amount: paymentAmount })} size={180} level="M" />
                               </div>
                               <p className="mt-2 text-[13px] text-ink-2">{t("promptpayHost", { name: host.name })}<br />{t("promptpayId")}: {host.promptpay_id}</p>
-                              <button type="button" onClick={handleSaveQr} className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full border border-line-strong bg-white px-4 text-sm font-medium text-ink hover:bg-mist">
+                              <button type="button" onClick={handleSaveQr} className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full border border-line-strong bg-white px-4 text-sm font-semibold text-ink hover:bg-mist">
                                 <Download className="h-4 w-4" />{t("saveQrImage")}
                               </button>
                             </div>
-                            </>
                           )}
                         </div>
                       </div>
 
                       {normalEnabled && (
-                        <div className="mt-5 flex gap-3 rounded-2xl bg-pine-mist p-4 text-[15px] text-pine-deep">
-                          <Info className="mt-0.5 h-5 w-5 shrink-0 text-pine" aria-hidden="true" />
-                          <p className="leading-relaxed" data-testid="bbl-slip-notice">{t.rich("bblSlipNote", { nw })}</p>
+                        <div className={CO_NOTE}>
+                          <Info className="mt-0.5 size-[18px] shrink-0" aria-hidden="true" />
+                          <p data-testid="bbl-slip-notice">{t.rich("bblSlipNote", { nw })}</p>
                         </div>
                       )}
 
                       {!normalEnabled && (
-                        <div className="mt-5 flex gap-3 rounded-2xl bg-pine-mist p-4 text-[15px] text-pine-deep" data-testid="quick-no-slip-notice">
-                          <MessageCircle className="mt-0.5 h-5 w-5 shrink-0 text-pine" aria-hidden="true" />
-                          <div className="space-y-1">
-                            <p className="font-medium">{t("quickNoSlipTitle")}</p>
-                            <p className="leading-relaxed">{t("quickNoSlipDesc")}</p>
+                        <div className={CO_NOTE} data-testid="quick-no-slip-notice">
+                          <MessageCircle className="mt-0.5 size-[18px] shrink-0" aria-hidden="true" />
+                          <div>
+                            <p className="font-bold">{t("quickNoSlipTitle")}</p>
+                            <p>{t("quickNoSlipDesc")}</p>
                           </div>
                         </div>
                       )}
@@ -1963,7 +1994,7 @@ export function BookingSection({
                     {normalEnabled && (
                       <section ref={uploadCardRef} className={`${CO_CARD} scroll-mt-40`}>
                         <h3 className={CO_H3}>{t("waitingForSlip")}</h3>
-                        {showWelcomeBack && <p className="mt-3 rounded-xl bg-pine-mist px-4 py-2.5 text-[15px] text-pine-deep">{t("welcomeBack")}</p>}
+                        {showWelcomeBack && <p className="mt-3 rounded-[10px] bg-pine-mist px-3.5 py-2.5 text-sm text-pine-deep">{t("welcomeBack")}</p>}
                         <div className="mt-4">
                           {slipPreview ? (
                             <div className="space-y-3">
@@ -1972,14 +2003,14 @@ export function BookingSection({
                                   <CheckCircle2 className="h-4 w-4 shrink-0" />{t("slipReceived")}
                                 </p>
                               )}
-                              <div className="flex items-center gap-4 rounded-2xl border border-line p-3">
-                                <img src={slipPreview} alt={t("slipPreview")} className="h-32 w-24 shrink-0 rounded-lg bg-mist object-cover" />
+                              <div className="flex items-center gap-3.5 rounded-xl border border-line p-3">
+                                <img src={slipPreview} alt={t("slipPreview")} className="h-24 w-[72px] shrink-0 rounded-lg bg-mist object-cover" />
                                 <div className="min-w-0">
-                                  <p className="font-medium text-ink">{t("slipPreview")}</p>
+                                  <p className="text-[15px] font-bold text-ink">{t("slipPreview")}</p>
                                   <p className="mt-0.5 text-[13px] text-ink-2">{t("slipVerify")}</p>
                                   <div className="mt-2 flex flex-wrap gap-x-4">
-                                    <button type="button" onClick={() => galleryInputRef.current?.click()} className="min-h-11 text-[15px] font-medium text-pine underline underline-offset-4 hover:text-pine-hover">{t("changeSlip")}</button>
-                                    <button type="button" onClick={handleRemoveSlip} className="min-h-11 text-[15px] font-medium text-red-700 underline underline-offset-4">{t("removeSlip")}</button>
+                                    <button type="button" onClick={() => galleryInputRef.current?.click()} className="min-h-11 text-sm font-semibold text-pine underline underline-offset-4 hover:text-pine-hover">{t("changeSlip")}</button>
+                                    <button type="button" onClick={handleRemoveSlip} className="min-h-11 text-sm font-semibold text-red-700 underline underline-offset-4">{t("removeSlip")}</button>
                                   </div>
                                 </div>
                               </div>
@@ -1987,9 +2018,9 @@ export function BookingSection({
                           ) : (
                             <>
                               <button type="button" onClick={() => galleryInputRef.current?.click()}
-                                className="flex w-full flex-col items-center gap-1 rounded-2xl border-[1.5px] border-dashed border-line-strong bg-mist px-4 py-7 text-center transition-colors hover:border-pine hover:bg-pine-mist">
+                                className="flex w-full flex-col items-center gap-1 rounded-xl border-[1.5px] border-dashed border-line-strong bg-mist px-4 py-[26px] text-center transition-colors hover:border-pine hover:bg-pine-mist">
                                 <ImageIcon className="mb-1 h-6 w-6 text-pine" />
-                                <span className="font-medium text-ink">{t("chooseFromGallery")}</span>
+                                <span className="text-[15px] font-semibold text-ink">{t("chooseFromGallery")}</span>
                                 <span className="text-[13px] text-ink-2">{t("clickUpload")} · {t("slipVerify")}</span>
                               </button>
                               {!isMobile && (
@@ -1997,12 +2028,12 @@ export function BookingSection({
                                   <div className="flex items-center gap-3 text-[13px] text-ink-2">
                                     <span className="h-px flex-1 bg-line" />{t("orUploadFromPhone")}<span className="h-px flex-1 bg-line" />
                                   </div>
-                                  <div className="mt-4 flex items-center gap-5 rounded-2xl bg-mist p-4">
+                                  <div className="mt-4 flex items-center gap-5 rounded-xl bg-mist p-4">
                                     <div className="shrink-0 rounded-xl border border-line bg-white p-2">
                                       <QRCodeSVG value={`${typeof window !== "undefined" ? window.location.origin : ""}/upload-slip/${uploadSessionId}`} size={100} level="M" />
                                     </div>
                                     <div>
-                                      <p className="font-medium text-ink">{t("scanToUpload")}</p>
+                                      <p className="text-[15px] font-semibold text-ink">{t("scanToUpload")}</p>
                                       <p className="mt-2 flex items-center gap-2 text-[13px] text-ink-2"><Loader2 className="h-3.5 w-3.5 animate-spin" />{t("waitingForPhoneUpload")}</p>
                                     </div>
                                   </div>
@@ -2012,7 +2043,7 @@ export function BookingSection({
                           )}
                         </div>
                         {slipError && (
-                          <p role="alert" className="mt-4 rounded-xl bg-red-50 px-4 py-3 text-[15px] leading-relaxed text-red-800">{slipError}</p>
+                          <p role="alert" className="mt-3 rounded-[10px] bg-red-50 px-3.5 py-3 text-sm leading-relaxed text-red-800">{slipError}</p>
                         )}
                         {slipError === t("errorDuplicateSlip") && (
                           <div className="mt-3">
@@ -2026,7 +2057,7 @@ export function BookingSection({
                     )}
 
                     {quickEnabled && (
-                      <section className={CO_CARD}>
+                      <section className={normalEnabled ? CO_CARD : ""}>
                         {turnstileSiteKey && !turnstilePassed && (
                           <div className="mb-4 flex justify-center">
                             <Turnstile
@@ -2044,7 +2075,7 @@ export function BookingSection({
                         )}
                         {normalEnabled ? (
                           <button type="button" onClick={handleSubmitQuick} disabled={isSubmitting || !turnstilePassed}
-                            className="flex min-h-12 w-full items-center justify-center rounded-full border border-line-strong bg-white px-6 py-2.5 text-center text-[15px] font-medium text-ink transition-colors hover:bg-mist disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine">
+                            className="flex min-h-12 w-full items-center justify-center rounded-full border border-line-strong bg-white px-6 py-2.5 text-center text-[15px] font-semibold text-ink transition-colors hover:bg-mist disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine">
                             {t("quickSubmitAlt")}
                           </button>
                         ) : (
@@ -2064,12 +2095,12 @@ export function BookingSection({
 
                 {/* ═══ Done: the booking was placed ═══ */}
                 {step === "payment" && showConfirmedModal && (
-                  <motion.div key="step-done" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-4">
+                  <motion.div key="step-done" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="space-y-3.5">
                     <section className={`${CO_CARD} text-center`}>
-                      <div className={`mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full ${slipVerified ? "bg-pine text-white" : "bg-amber-100 text-amber-800"}`} aria-hidden>
+                      <div className={`${CO_ICON} ${slipVerified ? "bg-pine text-white" : "bg-amber-100 text-amber-800"}`} aria-hidden>
                         {slipVerified ? <CheckCircle2 size={32} /> : <Clock size={32} />}
                       </div>
-                      <h2 className={CO_H2}>{slipVerified ? t("confirmedTitle") : quickPlaced ? t("quickPlacedTitle") : t("confirmedTitlePending")}</h2>
+                      <h2 className={CO_H2_BIG}>{slipVerified ? t("confirmedTitle") : quickPlaced ? t("quickPlacedTitle") : t("confirmedTitlePending")}</h2>
                       <p className={`${CO_LEAD} mx-auto max-w-md`}>{slipVerified ? t("confirmedText") : quickPlaced ? t("quickPlacedText") : t("confirmedTextPending")}</p>
                       {quickPlaced && bookingId && (
                         <QuickBookingNotice
@@ -2083,11 +2114,11 @@ export function BookingSection({
                         <div className="mt-5">
                           <p className="text-[13px] text-ink-2">{t("bookingId")}</p>
                           {/* The first 8 characters: what the guest's email and the host's message quote. */}
-                          <p lang="en" className="mt-1.5 inline-block rounded-xl border border-line-strong px-5 py-2 font-serif text-2xl tracking-[0.08em] text-ink uppercase lining-nums">{bookingCode(bookingId)}</p>
+                          <p lang="en" className="mt-1.5 inline-block rounded-xl border border-line-strong px-[22px] py-2 text-2xl leading-tight font-bold tracking-[0.08em] text-ink uppercase lining-nums">{bookingCode(bookingId)}</p>
                         </div>
                       )}
-                      <p className="mt-4 text-[13px] text-ink-2">
-                        {t("checkEmailForDetails")} <span className="font-medium break-all text-ink">{guestEmail}</span>
+                      <p className="mt-3.5 text-sm text-ink-2">
+                        {t("checkEmailForDetails")} <span className="font-semibold [overflow-wrap:anywhere] text-ink">{guestEmail}</span>
                       </p>
                       {/* The host checks this slip by hand: say who to ask if no email comes. */}
                       {!slipVerified && !quickPlaced && (
@@ -2098,32 +2129,10 @@ export function BookingSection({
                     </section>
 
                     <section className={CO_CARD}>
-                      {renderStaySummary()}
-                      <div className="mt-4 space-y-2 border-t border-line pt-4 text-[15px]">
-                        <div className="flex items-baseline justify-between gap-4 text-ink">
-                          <span>{tc("total")}</span>
-                          <span className={CO_MONEY_LG}>฿{totalPrice.toLocaleString()}</span>
-                        </div>
-                        {paymentOption === "deposit" && depositAvailable && (
-                          <>
-                            <div className="flex justify-between gap-4 text-ink-2">
-                              <span>{quickPlaced ? t("amountToTransfer") : t("amountPaid")}</span>
-                              <span className="text-ink">฿{paymentAmount.toLocaleString()}</span>
-                            </div>
-                            <div className="flex justify-between gap-4 text-amber-800">
-                              <span>{t("balanceDue")}</span>
-                              <span>฿{(totalPrice - paymentAmount).toLocaleString()}</span>
-                            </div>
-                          </>
-                        )}
-                      </div>
-                    </section>
-
-                    <section className={CO_CARD}>
                       <h3 className={CO_H3}>{t("doneNextSteps")}</h3>
-                      <ol className="mt-3 list-decimal space-y-2 pl-5 text-[15px] text-ink-2 marker:text-ink">
+                      <ol className="mt-2.5 list-decimal space-y-1.5 pl-5 text-[15px] text-ink-2">
                         <li>{t("doneStepCode")}</li>
-                        {homestay.check_in_time && <li>{t("checkInTime", { time: homestay.check_in_time })}</li>}
+                        {homestay.check_in_time && <li>{t("checkInTime", { time: homestay.check_in_time })}{dateRange?.from && ` · ${fmtDate(dateRange.from, locale === "th" ? "EEE d MMM" : "EEE, MMM d", locale)}`}</li>}
                         {paymentOption === "deposit" && depositAvailable && (
                           <li>{t("payDepositNote", { amount: (totalPrice - paymentAmount).toLocaleString() })}</li>
                         )}
@@ -2136,7 +2145,7 @@ export function BookingSection({
                         {t("backToHomestay")}
                       </Link>
                       <button type="button" onClick={() => { resetBooking(); setTimeout(() => document.getElementById("rooms-section")?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" }), 50); }}
-                        className="flex min-h-12 w-full items-center justify-center rounded-full border border-line-strong bg-white px-6 text-[15px] font-medium text-ink transition-colors hover:bg-mist">
+                        className="flex min-h-12 w-full items-center justify-center rounded-full border border-line-strong bg-white px-6 text-[15px] font-semibold text-ink transition-colors hover:bg-mist">
                         {t("bookAnother")}
                       </button>
                     </div>
@@ -2147,16 +2156,19 @@ export function BookingSection({
                 {step === "payment" && holdExpired && !showConfirmedModal && (
                   <motion.div key="step-expired" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                     <section className={`${CO_CARD} text-center`}>
-                      <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-amber-100 text-amber-800" aria-hidden>
+                      <div className={`${CO_ICON} bg-amber-100 text-amber-800`} aria-hidden>
                         <Clock size={32} />
                       </div>
-                      <h2 className={CO_H2}>{t("quickExpiredTitle")}</h2>
+                      <h2 className={CO_H2_BIG}>{t("quickExpiredTitle")}</h2>
                       <p className={CO_LEAD}>{t("holdExpiredReleased")}</p>
-                      <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-left text-[15px] leading-relaxed text-amber-900">{t("quickExpiredDesc")}</p>
-                      <div className="mt-4 text-left">
-                        <HostContactLinks facebookUrl={homestay.facebook_url} hostPhone={host.phone} />
+                      <div className={CO_WARN}>
+                        <AlertTriangle aria-hidden className="mt-0.5 size-[18px] shrink-0" />
+                        <p>{t("quickExpiredDesc")}</p>
                       </div>
-                      <button type="button" onClick={handleStartOver} className={`${CO_PRIMARY} mt-5`}>
+                      <div className="mt-3">
+                        <HostContactLinks variant="pair" facebookUrl={homestay.facebook_url} hostPhone={host.phone} />
+                      </div>
+                      <button type="button" onClick={handleStartOver} className={`${CO_PRIMARY} mt-3.5`}>
                         {t("chooseDifferentDates")}
                       </button>
                     </section>
@@ -2167,18 +2179,19 @@ export function BookingSection({
                 {checkoutView === "paid" && paidNotBooked && (
                   <motion.div key="step-paid" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
                     <section data-testid="paid-not-booked" role="alert" className={`${CO_CARD} text-center`}>
-                      <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-amber-100 text-amber-800" aria-hidden>
+                      <div className={`${CO_ICON} bg-amber-100 text-amber-800`} aria-hidden>
                         <AlertTriangle size={32} />
                       </div>
-                      <h2 className={CO_H2}>{t("paidNotBookedTitle")}</h2>
-                      <p className="mt-5 rounded-xl bg-amber-50 px-4 py-3 text-left text-[15px] leading-relaxed text-amber-900">
-                        {t.rich(paidNotBooked.taken ? "paidNotBookedTakenDesc" : "paidNotBookedDesc", { nw })}
-                      </p>
+                      <h2 className={CO_H2_BIG}>{t("paidNotBookedTitle")}</h2>
+                      <div className={CO_WARN}>
+                        <Info aria-hidden className="mt-0.5 size-[18px] shrink-0" />
+                        <p>{t.rich(paidNotBooked.taken ? "paidNotBookedTakenDesc" : "paidNotBookedDesc", { nw, b })}</p>
+                      </div>
                       {paidNotBooked.transRef && (
-                        <p className="mt-3 text-left text-[15px] break-all text-ink-2">{t("transferRef", { ref: paidNotBooked.transRef })}</p>
+                        <p className="mt-3 text-sm break-all text-ink-2">{t("transferRef", { ref: paidNotBooked.transRef })}</p>
                       )}
-                      <div className="mt-4 text-left">
-                        <HostContactLinks facebookUrl={homestay.facebook_url} hostPhone={host.phone} />
+                      <div className="mt-3">
+                        <HostContactLinks variant="pair" facebookUrl={homestay.facebook_url} hostPhone={host.phone} />
                       </div>
                     </section>
                   </motion.div>
@@ -2186,6 +2199,11 @@ export function BookingSection({
 
               </AnimatePresence>
             </div>
+            {checkoutOpen && hasAside && (
+              <aside className={checkoutView === "done" ? "" : "hidden lg:block"}>
+                <div className="lg:sticky lg:top-[132px]">{renderSummaryCard(t("yourBooking"))}</div>
+              </aside>
+            )}
             </motion.div>{/* end form card */}
             </div>{/* end checkout padding */}
             </div>{/* end checkout shell */}
@@ -2204,16 +2222,16 @@ export function BookingSection({
 
       {/* Dates Held Modal */}
       <Dialog open={showHeldModal} onOpenChange={(o) => { if (!o) handleHeldModalClose(); }}>
-        <DialogContent showCloseButton={false} className="z-70" overlayClassName="z-70">
-          <DialogHeader>
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100">
-              <AlertTriangle className="h-6 w-6 text-amber-600" />
+        <DialogContent showCloseButton={false} className={`z-70 ${SHEET_DIALOG} sm:max-w-[460px]`} overlayClassName="z-70">
+          <DialogHeader className="px-6 pt-7 text-center sm:text-center">
+            <div className={`${CO_ICON} bg-amber-100 text-amber-800`} aria-hidden>
+              <AlertTriangle size={32} />
             </div>
-            <DialogTitle className="text-center">{t("datesHeldTitle")}</DialogTitle>
-            <DialogDescription className="text-center">{t("datesHeldDesc")}</DialogDescription>
+            <DialogTitle className="mt-2 text-[19px] leading-snug font-bold text-ink">{t("datesHeldTitle")}</DialogTitle>
+            <DialogDescription className="text-[15px] leading-relaxed text-ink-2">{t("datesHeldDesc")}</DialogDescription>
           </DialogHeader>
-          <DialogFooter>
-            <Button className="w-full bg-pine text-white hover:bg-pine-hover" onClick={handleHeldModalClose}>{t("chooseDifferentDates")}</Button>
+          <DialogFooter className="px-6 pt-[18px] pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+            <Button className={`w-full ${PILL_PRIMARY}`} onClick={handleHeldModalClose}>{t("chooseDifferentDates")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2224,15 +2242,15 @@ export function BookingSection({
         open={checkoutView === "pay" && normalEnabled && !bblAcknowledged}
         onOpenChange={(o) => { if (!o) setBblAcknowledged(true); }}
       >
-        <DialogContent showCloseButton={false} className="z-70" overlayClassName="z-70" aria-describedby={undefined} data-testid="bbl-ack-dialog">
-          <DialogHeader>
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-pine-mist">
-              <Info className="h-6 w-6 text-pine" aria-hidden="true" />
+        <DialogContent showCloseButton={false} className={`z-70 ${SHEET_DIALOG} sm:max-w-[460px]`} overlayClassName="z-70" aria-describedby={undefined} data-testid="bbl-ack-dialog">
+          <DialogHeader className="px-6 pt-7 text-center sm:text-center">
+            <div className={`${CO_ICON} bg-pine-mist text-pine`} aria-hidden>
+              <Info size={32} />
             </div>
-            <DialogTitle className="text-center text-[15px] font-normal leading-relaxed text-ink">{t.rich("bblSlipNote", { nw })}</DialogTitle>
+            <DialogTitle className="mt-2 text-[15px] leading-relaxed font-normal text-ink">{t.rich("bblSlipNote", { nw })}</DialogTitle>
           </DialogHeader>
-          <DialogFooter>
-            <Button className="w-full bg-pine text-white hover:bg-pine-hover" onClick={() => setBblAcknowledged(true)}>{t("bblAckButton")}</Button>
+          <DialogFooter className="px-6 pt-[18px] pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+            <Button className={`w-full ${PILL_PRIMARY}`} onClick={() => setBblAcknowledged(true)}>{t("bblAckButton")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -2256,15 +2274,7 @@ export function BookingSection({
               : selectedRoom?.name ?? null
         }
         // Thai puts the day before the month ("20 พ.ย."), English the other way round.
-        dateLabel={
-          dateRange?.from
-            ? `${fmtDate(dateRange.from, locale === "th" ? "d MMM" : "MMM d", locale)}${
-                dateRange.to && dateRange.to.getTime() !== dateRange.from.getTime()
-                  ? ` – ${fmtDate(dateRange.to, locale === "th" ? "d MMM" : "MMM d", locale)}`
-                  : ""
-              }`
-            : null
-        }
+        dateLabel={fmtStay(dateRange, nights, locale, { year: false }) || (dateRange?.from ? fmtDate(dateRange.from, locale === "th" ? "d MMM" : "MMM d", locale) : null)}
         nightsLabel={nights > 0 ? `${nights} ${nights > 1 ? tc("nights") : tc("night")}` : null}
         guestsLabel={
           cartLines.length > 0
