@@ -31,8 +31,19 @@ interface LandingIntroProps {
   bookCard: ReactNode;
 }
 
-/** Facts in the row under the photos: the capacity, then the first amenities. */
-const FACT_AMENITIES = 3;
+/** Facts in the row under the photos: the capacity, then the first amenities. The amenities strip starts after them. */
+export const FACT_AMENITIES = 3;
+
+const mist = (percent: number) => `color-mix(in srgb, var(--color-mist) ${percent}%, transparent)`;
+/**
+ * Mist over the photo behind the top (mock slug-real.html, owner 2026-12-22): it stays clear beside the photos and to the
+ * right, and is veiled where text sits. Sized for a black photo: Ink keeps 4.5:1 from 55% mist (the name 3:1 from 43%),
+ * Ink 2 (header links, description) from 83%. Check with a black photo before thinning it.
+ */
+const BACKDROP_VEIL = [
+  `linear-gradient(to bottom, ${mist(88)} 0, ${mist(88)} 64px, ${mist(50)} 110px, ${mist(38)} 200px, ${mist(0)} 330px, ${mist(10)} 420px, ${mist(86)} 530px, var(--color-mist) 640px)`,
+  `linear-gradient(to right, ${mist(60)} 0, ${mist(42)} 45%, ${mist(42)} 70%, ${mist(0)} 90%)`,
+].join(", ");
 
 /**
  * The top of the homestay landing (redesign 2026-12-20, from the owner's comp): name, verified badge, where it is and
@@ -75,7 +86,7 @@ export async function LandingIntro({
     <a href="#reviews" className="inline-flex items-center gap-1 rounded-sm font-semibold text-ink outline-none hover:underline focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2">
       <Star aria-hidden className="size-4 fill-star text-star" />
       <span aria-hidden>{score}</span>
-      <span aria-hidden className="font-normal text-ink-2">({reviewCount} {tr("review")})</span>
+      <span aria-hidden className="font-normal text-ink-2 lg:text-ink">({reviewCount} {tr("review")})</span>
       <span className="sr-only">{tr("averageOutOf5", { score })}, {reviewCount} {tr("review")}</span>
     </a>
   );
@@ -83,29 +94,28 @@ export async function LandingIntro({
   return (
     <section id="about" className="relative scroll-mt-20">
       {heroImageUrl && (
-        // The comp's faint landscape behind the header and title. Mist over 75% or more of it (the mock had 50%), so Ink 2
-        // text on top keeps 4.5:1 even over a dark photo.
-        <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 hidden h-[620px] overflow-hidden lg:block">
-          <Image src={heroImageUrl} alt="" fill sizes="100vw" className="object-cover object-[center_35%]" />
-          <div className="absolute inset-0 bg-gradient-to-b from-mist/75 via-mist/85 via-55% to-mist" />
+        // The comp's landscape behind the header and title.
+        <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 hidden h-[640px] overflow-hidden lg:block">
+          <Image src={heroImageUrl} alt="" fill sizes="100vw" className="object-cover object-[center_30%]" />
+          <div className="absolute inset-0" style={{ background: BACKDROP_VEIL }} />
         </div>
       )}
 
       <LandingGallery part="carousel" images={photos} name={name} verified={verified} className="lg:hidden" />
 
-      <div className="relative mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-8 lg:pt-[76px]">
+      <div className="relative mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-8 lg:pt-[82px]">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-7">
-          <div className="flex min-w-0 flex-col gap-4 lg:gap-[18px]">
+          <div className="flex min-w-0 flex-col gap-4 lg:gap-3.5">
             {/* Read by screen readers on every width, shown from lg (the comp). */}
             <Breadcrumbs
               items={[{ label: t("home"), href: "/" }, { label: name }]}
-              className="sr-only order-0 text-sm text-ink-2 lg:not-sr-only"
+              className="sr-only order-0 text-sm text-ink lg:not-sr-only"
             />
 
             <div className="order-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 lg:justify-start">
               <h1 className="text-[28px] leading-[1.3] font-bold text-ink lg:text-[40px] lg:leading-[1.25]">{name}</h1>
               {verified && (
-                <span className="hidden items-center gap-1.5 rounded-full bg-pine-mist py-1.5 pr-3 pl-2 text-[13px] font-semibold text-pine lg:inline-flex">
+                <span className="hidden items-center gap-1.5 rounded-full bg-white py-1.5 pr-3 pl-2 text-[13px] font-semibold text-pine lg:inline-flex">
                   <BadgeCheck aria-hidden className="size-[18px]" />
                   {th("verifiedHost")}
                 </span>
@@ -114,7 +124,7 @@ export async function LandingIntro({
             </div>
 
             {(location.trim() || rating) && (
-              <p className="order-2 -mt-2 flex flex-wrap items-start gap-x-2 gap-y-1 text-[15px] text-ink-2 lg:-mt-2.5">
+              <p className="order-2 -mt-2 flex flex-wrap items-start gap-x-2 gap-y-1 text-[15px] text-ink-2 lg:-mt-2.5 lg:text-ink">
                 {location.trim() && (
                   <span className="inline-flex items-start gap-2">
                     <MapPin aria-hidden className="mt-0.5 size-[18px] shrink-0 text-ink" />
@@ -144,7 +154,7 @@ export async function LandingIntro({
 
             <LandingGallery part="thumbs" images={photos} name={name} className="order-4 lg:hidden" />
 
-            {tagline && <p className="order-5 text-xl leading-snug font-bold text-pretty text-ink lg:order-4">{tagline}</p>}
+            {tagline && <p className="order-5 text-xl leading-snug font-bold text-pretty text-ink lg:order-4 lg:mt-1.5">{tagline}</p>}
 
             {description && (
             <div className="order-6 -mt-2 lg:order-5">

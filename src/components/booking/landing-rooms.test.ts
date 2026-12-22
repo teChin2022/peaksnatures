@@ -79,6 +79,17 @@ describe("LandingRooms", () => {
     expect(subtitle()).toBe("chooseSubtitle");
   });
 
+  // Owner, 2026-12-22: the first price a guest meets is the page's "from" price; the page gave them in the order added.
+  it("leads with the cheapest open house, and ends with the closed ones", () => {
+    render([
+      { ...ROOM, id: "closed", name: "ปิด", price: 900, is_active: false },
+      { ...ROOM, id: "v2", name: "V2", price: 3500 },
+      { ...ROOM, id: "v3", name: "V3", price: 3900 },
+      { ...ROOM, id: "v1", name: "V1", price: 2900 },
+    ]);
+    expect([...container.querySelectorAll("li h3")].map((h) => h.textContent)).toEqual(["V1", "V2", "V3", "ปิด"]);
+  });
+
   it("renders nothing without houses", () => {
     render([]);
     expect(container.innerHTML).toBe("");

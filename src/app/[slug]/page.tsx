@@ -11,7 +11,7 @@ import { lodgingPrices } from "@/lib/lodging-prices";
 import { galleryPhotos } from "@/lib/gallery-layout";
 import { BookingHeader } from "@/components/booking/booking-header";
 import { BookingFooter } from "@/components/booking/booking-footer";
-import { LandingIntro } from "@/components/booking/landing-hero";
+import { FACT_AMENITIES, LandingIntro } from "@/components/booking/landing-hero";
 import { AmenityStrip, RulesStrip } from "@/components/booking/about-section";
 import { HostCard, LocationCard } from "@/components/booking/host-location-section";
 import { CheckInInfoSection } from "@/components/booking/check-in-info-section";
@@ -75,8 +75,8 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
   const quickOnly = !allowsNormal(guestBookingModeOf(homestay.host));
   // The main photo leads the photos now that no full-screen hero shows it (redesign 2026-12-20).
   const photos = [...new Set([homestay.hero_image_url, ...galleryPhotos(homestay.gallery || [], activeRooms.map((r) => r.images ?? []))].filter((u): u is string => Boolean(u)))];
-  // Every house, bookable ones first as on the booking page; only the fields the cards show.
-  const landingRooms: LandingRoom[] = [...activeRooms, ...rooms.filter((r) => !r.is_active)].map((r) => {
+  // Every house; only the fields the cards show.
+  const landingRooms: LandingRoom[] = rooms.map((r) => {
     // The same price as the house card on /book.
     const price = cardPrice(r.price_per_night, seasonalPrices.filter((s) => s.room_id === r.id), today);
     return {
@@ -206,13 +206,18 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           maxGuests={homestayCapacity(activeRooms)}
           amenities={homestay.amenities}
           amenityIcons={amenityIcons}
-          bookCard={<LandingBookCard bookHref={bookHref} price={barPrice} bookingDisabled={!canBook} />}
+          bookCard={<LandingBookCard bookHref={bookHref} price={barPrice} bookingDisabled={!canBook} quickOnly={quickOnly} />}
         />
 
         <LandingRooms rooms={landingRooms} bookHref={bookHref} bookingDisabled={!canBook} severalHouses={activeRooms.length > 1} />
 
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <AmenityStrip labels={homestay.amenities} icons={amenityIcons} />
+          {/* After the ones the facts row already shows: a place with three amenities had the same three twice (owner, 2026-12-22). */}
+          <AmenityStrip
+            labels={homestay.amenities.slice(FACT_AMENITIES)}
+            icons={amenityIcons?.slice(FACT_AMENITIES)}
+            severalHouses={activeRooms.length > 1}
+          />
           {/* Under the amenities (owner, 2026-12-21): what the place has, then what it asks. */}
           <RulesStrip labels={homestay.prohibitions} icons={prohibitionIcons} />
 

@@ -11,7 +11,7 @@ vi.mock("next/link", () => ({
 type Props = { price?: { price: number; from: boolean } | null; bookingDisabled?: boolean };
 const bar = async (props: Props = {}) =>
   renderToStaticMarkup(await LandingBookBar({ bookHref: "/baan/book", price: { price: 1500, from: true }, ...props }));
-const card = async (props: Props = {}) =>
+const card = async (props: Props & { quickOnly?: boolean } = {}) =>
   renderToStaticMarkup(await LandingBookCard({ bookHref: "/baan/book", price: { price: 1500, from: true }, ...props }));
 const hrefs = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
 
@@ -68,6 +68,19 @@ describe("LandingBookCard", () => {
     const html = await card();
     expect(hrefs(html)).toEqual(Array(3).fill("/baan/book#date-panel"));
     for (const key of ["checkIn", "checkOut", "checkAvailability", "note"]) expect(html).toContain(key);
+  });
+
+  // Owner, 2026-12-22. A quick-only host confirms by hand, so "confirmed automatically" would be false there.
+  it("says who gets the money and who confirms, by the host's booking mode, and neither while bookings are off", async () => {
+    const html = await card();
+    expect(html).toContain("payDirect");
+    expect(html).toContain("paymentStepAutoConfirm");
+    expect(html).not.toContain("paymentStepHostConfirms");
+    const quick = await card({ quickOnly: true });
+    expect(quick).toContain("paymentStepHostConfirms");
+    expect(quick).not.toContain("paymentStepAutoConfirm");
+    const off = await card({ bookingDisabled: true });
+    for (const key of ["payDirect", "paymentStep"]) expect(off).not.toContain(key);
   });
 
   // Nothing on /book could take a guest count, so the comp's guests field is left out.

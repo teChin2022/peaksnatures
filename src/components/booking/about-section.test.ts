@@ -87,10 +87,18 @@ it("lays the amenities in two columns on phones and one row from lg", () => {
 // Owner, 2026-12-21: the rules under the amenities, in the amenities' strip: same band, heading, row and items.
 it("gives the rules the amenities' strip", () => {
   // Classes minus lucide's icon name (lucide-bed-double, lucide-scroll-text): the icons differ, the look doesn't.
-  const look = () => ["section", "h2", "h2 svg", "ul", "li", "li svg"].map((sel) => container.querySelector(sel)?.getAttribute("class")?.replace(/\blucide-[\w-]+/g, ""));
+  const look = () => ["section", "section > div", "section > div > svg", "h2", "ul", "li", "li svg"].map((sel) => container.querySelector(sel)?.getAttribute("class")?.replace(/\blucide-[\w-]+/g, ""));
   amenities(items(3));
   const strip = look();
   rules(items(3));
   expect(look()).toEqual(strip);
   expect(strip.every(Boolean)).toBe(true);
+});
+
+// Owner, 2026-12-22: one list for the whole place. The page can't tell which house has what, so it never says "in every house".
+it("says the amenities may differ by house only when there are several", () => {
+  amenities(items(3));
+  expect(container.textContent).not.toContain("amenitiesMayDiffer");
+  act(() => root.render(createElement(AmenityStrip, { labels: items(3), severalHouses: true })));
+  expect(container.querySelector("h2 + p")!.textContent).toBe("amenitiesMayDiffer");
 });

@@ -241,6 +241,7 @@
   "about": {
     "title": "About this place",
     "amenities": "Amenities",
+    "amenitiesMayDiffer": "May differ by house",
     "upToGuests": "Up to {count} guests",
     "maxGuests": "Max {count} guests",
     "location": "Location",
@@ -293,7 +294,8 @@
       "pickCheckIn": "Choose a date",
       "pickCheckOut": "Choose a date",
       "pickDates": "Choose dates",
-      "note": "Pick your dates to see the exact price before you book"
+      "note": "Pick your dates to see the exact price before you book",
+      "payDirect": "Pay the host directly"
     }
   },
   "rooms": {

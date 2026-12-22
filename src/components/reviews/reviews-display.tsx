@@ -303,6 +303,7 @@ export function ReviewsDisplay({
   homestayId,
 }: ReviewsDisplayProps) {
   const t = useTranslations("reviews");
+  const tg = useTranslations("gallery");
   const locale = useLocale();
 
   const [selectedReview, setSelectedReview] = useState<ReviewWithProvince | null>(null);
@@ -325,6 +326,7 @@ export function ReviewsDisplay({
 
   // The latest review with words, quoted beside the score: the guest's own words say more than the number.
   const quoted = initialReviews.find((r) => r.comment?.trim());
+  const quotedPhotos = quoted?.photos ?? [];
   // The guests' average per category, for the ones any guest rated (owner, 2026-12-21: the card sat half empty).
   const categories = Object.entries(categoryAverages).filter(([key, value]) => value > 0 && CATEGORY_I18N[key]);
   const hasMoreInModal = modalReviews.length < modalTotal;
@@ -413,6 +415,21 @@ export function ReviewsDisplay({
               </span>
               <span className="sr-only">{t("readMore")}</span>
             </button>
+            {/* What the guest saw, one row of four; the viewer holds the rest (owner, 2026-12-22). */}
+            {quotedPhotos.length > 0 && (
+              <div className="mt-3 grid grid-cols-4 gap-1.5">
+                {quotedPhotos.slice(0, 4).map((url, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => openLightbox(quotedPhotos, i, quoted.guest_name)}
+                    className="aspect-square overflow-hidden rounded-lg bg-mist-2 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+                  >
+                    <img src={url} alt={tg("photoAlt", { name: quoted.guest_name, number: i + 1 })} loading="lazy" className="h-full w-full object-cover" />
+                  </button>
+                ))}
+              </div>
+            )}
             <figcaption className="mt-3 flex items-center gap-2.5 text-[13px] text-ink-2">
               <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white font-semibold text-ink">
                 {getInitials(quoted.guest_name)}

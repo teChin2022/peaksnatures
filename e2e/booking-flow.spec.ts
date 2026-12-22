@@ -370,6 +370,34 @@ test.describe("landing booking facts", () => {
     const card = page.locator("#before-stay");
     await expect(card).toContainText(quickOnly ? T.rooms.paymentStepHostConfirms : T.rooms.paymentStepAutoConfirm);
     await expect(card).not.toContainText(quickOnly ? T.rooms.paymentStepAutoConfirm : T.rooms.paymentStepHostConfirms);
+    // The booking card beside the photos says it too, by the same rule (owner, 2026-12-22); it shows from lg.
+    const aside = page.locator("#about aside");
+    await expect(aside).toContainText(quickOnly ? T.rooms.paymentStepHostConfirms : T.rooms.paymentStepAutoConfirm);
+    await expect(aside).not.toContainText(quickOnly ? T.rooms.paymentStepAutoConfirm : T.rooms.paymentStepHostConfirms);
+  });
+
+  // Owner, 2026-12-22: cheapest first, so the first house carries the page's "from" price; and the amenities strip
+  // starts after the facts row (a place with three amenities showed the same three twice).
+  test("leads with the cheapest house, keeps each price clear of its button, and lists no amenity twice", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    const cards = await page.locator("#rooms li", { has: page.locator('a[href*="/book#house-"]') }).evaluateAll((els) =>
+      els.map((el) => {
+        const price = [...el.querySelectorAll("span")].find((s) => s.textContent!.startsWith("฿"))!;
+        const box = (n: Element) => n.getBoundingClientRect();
+        const [p, b, c] = [box(price.parentElement!), box(el.querySelector("a")!), box(el)];
+        return { price: Number(price.textContent!.replace(/\D/g, "")), overlaps: p.right > b.left && p.bottom > b.top && p.top < b.bottom, inside: b.right <= c.right && p.right <= c.right };
+      }),
+    );
+    test.skip(cards.length === 0, "The E2E homestay has no open house.");
+    const prices = cards.map((c) => c.price);
+    expect(prices).toEqual([...prices].sort((a, b) => a - b));
+    for (const c of cards) expect(c, JSON.stringify(c)).toMatchObject({ overlaps: false, inside: true });
+
+    const facts = await page.locator("#about ul.order-3 li").allTextContents();
+    const strip = await page.locator("#amenities li").allTextContents();
+    expect(strip.filter((label) => facts.includes(label))).toEqual([]);
   });
 
   // The stay times and the cancellation window sat only in the host's prose; since the redesign of 2026-12-20 the landing
@@ -697,7 +725,7 @@ test.describe("Back with a viewer or dialog open", () => {
     await open(page, context, "normal");
     await page.goto(`/${slug}`);
     // The summary card's quote opens the whole review (redesign 2026-12-20, matched to the comp 2026-12-21).
-    const quote = page.locator("#reviews figure button");
+    const quote = page.locator("#reviews figure button").first();
     test.skip((await quote.count()) === 0, "The E2E homestay needs a review with words.");
     // A tap before hydration does nothing: wait for the page to settle.
     await page.waitForLoadState("networkidle");
@@ -712,6 +740,13 @@ test.describe("Back with a viewer or dialog open", () => {
     await expect(dialogs).toHaveCount(2);
 
     await page.goBack();
+    await expect(dialogs).toHaveCount(1);
+    await page.goBack();
+    await expect(dialogs).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe(`/${slug}`);
+
+    // The same photos sit under the quote (owner, 2026-12-22): one opens without the review, and Back closes it.
+    await page.locator("#reviews figure button img").first().click();
     await expect(dialogs).toHaveCount(1);
     await page.goBack();
     await expect(dialogs).toHaveCount(0);

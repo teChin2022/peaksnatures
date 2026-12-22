@@ -229,10 +229,13 @@ From earlier sessions with the owner:
     and policies (in full) as cards; the footer. No full-screen hero, no
     numbered chapters, no closing band. (Owner, 2026-12-21: rules moved up
     from beside the map, host before reviews, the map's topic.)
-  - House cards: one design at every width (owner's crop): photo 30% |
-    name, "มี {n} หลัง" badge (rooms.quantity, never "ว่าง": the page knows
-    no dates), guests, tonight's price, filled Pine "เลือกบ้านพัก →" to
-    `/book#house-<id>`. Three a row from lg, two from md, one on phones.
+  - House cards: one design at every width (owner's crop): an inset photo
+    (33%, 40% from xl) | name, "มี {n} หลัง" badge (rooms.quantity, never
+    "ว่าง": the page knows no dates), guests, tonight's price, filled Pine
+    "เลือกบ้านพัก" to `/book#house-<id>`. Three a row from lg, two from md,
+    one on phones. Open houses first, then cheapest tonight, so the first
+    price is the page's "from" price (owner, 2026-12-22); `/book` keeps the
+    order they were added.
   - The booking card's dates and the phone bar's date field open `/book`'s
     date panel (`#date-panel`); `/book` reads no dates from a link. The
     comp's guests field is left out: nothing on `/book` takes it.
@@ -267,14 +270,23 @@ From earlier sessions with the owner:
     without reviews or FAQ has no empty column; an odd last card spans
     both columns from md. Layout B (host and reviews as full-width bands)
     was not chosen.
+  - Real-data mock (owner, 2026-12-22, `.impeccable/mocks/proto/slug-real.html`,
+    built for phones too): the main photo shows clearly behind the top from
+    lg, veiled only where text sits (`BACKDROP_VEIL`, sized so text passes AA
+    over a black photo); the booking card says who gets the money and who
+    confirms (quick-only hosts get their own line); the amenities strip starts
+    after the three in the facts row and, with several houses, says
+    "อาจแตกต่างกันในแต่ละบ้านพัก" (the page can't know what every house has);
+    the quoted review shows up to four of the guest's photos, opening the
+    viewer.
   - Copy that had to move: the host's check-in text card is now
     "รายละเอียดการเช็คอิน" / "Check-in details" (it shared
     "ข้อมูลสำคัญก่อนเข้าพัก" with the comp's card); the footer's policies
     link reads "นโยบายของที่พัก" under its "นโยบาย" column. The description
     clamps at three lines at every width (two let the fade hide the second).
   - Left out of the comps: the Peaksnature logo and เข้าสู่ระบบ (white-label;
-    guests have no login), "รูปจริงจาก Gallery", per-house feature chips and
-    a review photo thumbnail (no such data).
+    guests have no login), "รูปจริงจาก Gallery" and per-house feature chips
+    (no such data).
 - **`/[slug]` landing (2026-11-05; superseded where the 2026-12-20 redesign
   differs):**
   - Section order: Hero, Gallery, About, Amenities, Houses, Reviews, Host

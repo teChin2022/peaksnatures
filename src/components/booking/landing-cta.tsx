@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CalendarDays, Clock, Info, Search } from "lucide-react";
+import { CalendarDays, CircleCheck, Clock, Info, Search, Wallet } from "lucide-react";
 import { getTranslations } from "next-intl/server";
 
 type Price = { price: number; from: boolean } | null;
@@ -47,19 +47,28 @@ function UnavailableNotice({ tb, className = "" }: { tb: T; className?: string }
   );
 }
 
+interface LandingBookCardProps {
+  bookHref: string;
+  price: Price;
+  bookingDisabled?: boolean;
+  /** The host takes quick bookings only and confirms by hand, so the card can't promise automatic confirmation. */
+  quickOnly?: boolean;
+}
+
 /** From lg, beside the photos: tonight's price, the two date fields and "check availability", all on to /book. */
-export async function LandingBookCard({ bookHref, price, bookingDisabled = false }: { bookHref: string; price: Price; bookingDisabled?: boolean }) {
+export async function LandingBookCard({ bookHref, price, bookingDisabled = false, quickOnly = false }: LandingBookCardProps) {
   const t = await getTranslations("landing.bookCard");
   const th = await getTranslations("hero");
   const tb = await getTranslations("booking");
   const tc = await getTranslations("common");
   const tp = await getTranslations("home");
+  const tr = await getTranslations("rooms");
   const datesHref = `${bookHref}#date-panel`;
   const field =
     "flex min-h-[60px] w-full items-center gap-3 rounded-xl border border-line px-3.5 py-2 text-left transition-colors hover:border-line-strong outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2";
 
   return (
-    <aside className="hidden self-start rounded-[14px] bg-white p-6 shadow-soft lg:mt-[84px] lg:block">
+    <aside className="hidden self-start rounded-[14px] bg-white p-6 shadow-soft lg:mt-[78px] lg:block">
       <PriceLine price={price} tone="card" th={tp} tc={tc} />
       {bookingDisabled ? (
         <UnavailableNotice tb={tb} className="mt-5" />
@@ -87,6 +96,18 @@ export async function LandingBookCard({ bookHref, price, bookingDisabled = false
             <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
             {t("note")}
           </p>
+          {/* Who gets the money and who confirms, before the guest commits to dates (owner, 2026-12-22). Below lg the
+              before-stay card says both. */}
+          <ul className="mt-[18px] grid gap-2.5 border-t border-line pt-4 text-sm text-ink">
+            <li className="flex gap-2.5">
+              <Wallet aria-hidden className="mt-px size-[18px] shrink-0 text-pine" />
+              {t("payDirect")}
+            </li>
+            <li className="flex gap-2.5">
+              <CircleCheck aria-hidden className="mt-px size-[18px] shrink-0 text-pine" />
+              {tr(quickOnly ? "paymentStepHostConfirms" : "paymentStepAutoConfirm")}
+            </li>
+          </ul>
         </>
       )}
     </aside>

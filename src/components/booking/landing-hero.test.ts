@@ -96,11 +96,12 @@ describe("LandingIntro", () => {
     expect(await intro({ description: "" })).not.toContain('class="order-6');
   });
 
-  // The faint landscape behind the title is decoration: alt="" keeps it out of the reading order.
-  it("puts the main photo faintly behind the top from lg, out of the reading order", async () => {
-    expect(await intro()).not.toContain("hidden h-[620px]");
+  // The landscape behind the title is decoration: alt="" keeps it out of the reading order.
+  it("puts the main photo behind the top from lg, veiled, out of the reading order", async () => {
+    expect(await intro()).not.toContain("hidden h-[640px]");
     const html = await intro({ heroImageUrl: "https://x.example/hero.webp" });
-    const backdrop = html.match(/<div aria-hidden="true" class="[^"]*h-\[620px\][^"]*">.*?<\/div>/)![0];
+    const backdrop = html.match(/<div aria-hidden="true" class="[^"]*h-\[640px\][^"]*">.*?<\/div>/)![0];
     expect(backdrop).toMatch(/<img[^>]*alt=""/);
+    expect(backdrop).toMatch(/style="background:linear-gradient\(to bottom, color-mix\(in srgb, var\(--color-mist\) 88%/);
   });
 });

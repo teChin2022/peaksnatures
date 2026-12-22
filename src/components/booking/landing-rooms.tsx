@@ -21,7 +21,7 @@ export interface LandingRoom {
 }
 
 interface LandingRoomsProps {
-  /** Bookable houses first, then closed ones, as on the booking page. */
+  /** Shown open houses first, then the cheapest tonight. */
   rooms: LandingRoom[];
   /** The booking page; a card's button lands on its own card there (#house-<id>). */
   bookHref: string;
@@ -32,9 +32,10 @@ interface LandingRoomsProps {
 }
 
 /**
- * Every house with tonight's price (redesign 2026-12-20, owner's crop): the same card on every width, one a row on
- * phones, two on tablets, three from lg. The badge counts the houses of a kind, never "free": the page knows no dates
- * yet (owner's pick, 2026-12-20).
+ * Every house with tonight's price (redesign 2026-12-20): the same card on every width, one a row on phones, two on
+ * tablets, three from lg. The photo sits inset and wide enough to show a landscape shot; the cheapest house leads, so
+ * the first price is the page's "from" price (owner, 2026-12-22). The badge counts the houses of a kind, never "free":
+ * the page knows no dates yet (owner's pick, 2026-12-20).
  */
 export function LandingRooms({ rooms, bookHref, bookingDisabled = false, severalHouses = false }: LandingRoomsProps) {
   const t = useTranslations("rooms");
@@ -46,6 +47,7 @@ export function LandingRooms({ rooms, bookHref, bookingDisabled = false, several
   const [viewer, setViewer] = useState<{ room: LandingRoom; index: number } | null>(null);
 
   if (rooms.length === 0) return null;
+  const sorted = [...rooms].sort((a, b) => Number(b.is_active) - Number(a.is_active) || a.price - b.price);
 
   return (
     <section id="rooms" className="mx-auto max-w-7xl scroll-mt-20 px-4 pt-10 sm:px-6 lg:px-8 lg:pt-12">
@@ -68,17 +70,17 @@ export function LandingRooms({ rooms, bookHref, bookingDisabled = false, several
       </div>
 
       <ul className="grid gap-3.5 md:grid-cols-2 lg:grid-cols-3 lg:gap-5">
-        {rooms.map((room) => {
+        {sorted.map((room) => {
           const bookable = room.is_active && !bookingDisabled;
           return (
-            <li key={room.id} className="grid min-h-28 grid-cols-[30%_1fr] overflow-hidden rounded-[14px] bg-white shadow-soft max-[389px]:grid-cols-[28%_1fr]">
-              <div className="relative bg-mist-2">
+            <li key={room.id} className="grid min-h-[136px] grid-cols-[33%_1fr] rounded-[14px] bg-white p-1.5 shadow-soft xl:grid-cols-[40%_1fr]">
+              <div className="relative overflow-hidden rounded-[10px] bg-mist-2">
                 {room.images[0] ? (
                   <Image
                     src={room.images[0]}
                     alt={room.name}
                     fill
-                    sizes="(min-width: 1024px) 120px, 30vw"
+                    sizes="(min-width: 768px) 160px, 33vw"
                     // A closed house dims its photo only, so its text stays readable.
                     className={`object-cover ${room.is_active ? "" : "opacity-60 grayscale"}`}
                   />
@@ -99,33 +101,37 @@ export function LandingRooms({ rooms, bookHref, bookingDisabled = false, several
                   </button>
                 )}
               </div>
-              <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 p-3 [grid-template-areas:'name_badge'_'meta_go'_'price_go']">
-                <h3 className="min-w-0 text-lg leading-snug font-bold break-words text-ink [grid-area:name]">{room.name}</h3>
-                <span
-                  className={`inline-flex h-[26px] items-center justify-self-end rounded-full px-2.5 text-xs font-semibold whitespace-nowrap [grid-area:badge] ${
-                    room.is_active ? "bg-pine-mist text-pine" : "bg-mist-2 text-ink-2"
-                  }`}
-                >
-                  {room.is_active ? t("unitCount", { count: room.quantity }) : tav("roomClosed")}
-                </span>
-                <p className="mt-0.5 inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap text-ink-2 [grid-area:meta]">
+              <div className="flex min-w-0 flex-col justify-between gap-1 py-2 pr-1.5 pl-3 xl:pr-2 xl:pl-3.5">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="min-w-0 text-lg leading-snug font-bold break-words text-ink">{room.name}</h3>
+                  <span
+                    className={`inline-flex h-[26px] shrink-0 items-center rounded-full px-2.5 text-xs font-semibold whitespace-nowrap ${
+                      room.is_active ? "bg-pine-mist text-pine" : "bg-mist-2 text-ink-2"
+                    }`}
+                  >
+                    {room.is_active ? t("unitCount", { count: room.quantity }) : tav("roomClosed")}
+                  </span>
+                </div>
+                <p className="inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap text-ink-2">
                   <Users aria-hidden className="size-3.5" />
                   {th("guestsCount", { count: room.max_guests })}
                 </p>
-                <p className="mt-0.5 text-[13px] whitespace-nowrap text-ink-2 [grid-area:price]">
-                  <span className="text-[19px] font-bold text-pine lining-nums tabular-nums">฿{room.price.toLocaleString()}</span>{" "}
-                  {tc("perNight")}
-                </p>
-                {bookable && (
-                  // Lands on this house's card on /book (#house-<id>), which leads the list once dates are picked.
-                  <Link
-                    href={`${bookHref}#house-${room.id}`}
-                    className="group/cta inline-flex h-11 items-center gap-1.5 self-end justify-self-end rounded-full bg-pine py-0 pr-3.5 pl-4 text-sm font-semibold whitespace-nowrap text-white transition-colors [grid-area:go] hover:bg-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 max-[389px]:px-3 max-[389px]:text-[13px]"
-                  >
-                    {t("chooseHouse")}
-                    <ArrowRight aria-hidden className="size-4 transition-transform duration-200 group-hover/cta:translate-x-[3px] motion-reduce:transition-none" />
-                  </Link>
-                )}
+                {/* A long price, or a narrow card, puts the button on its own line instead of over the price. */}
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
+                  <p className="text-[13px] whitespace-nowrap text-ink-2">
+                    <span className="text-[19px] font-bold text-pine lining-nums tabular-nums xl:text-xl">฿{room.price.toLocaleString()}</span>{" "}
+                    {tc("perNight")}
+                  </p>
+                  {bookable && (
+                    // Lands on this house's card on /book (#house-<id>), which leads the list once dates are picked.
+                    <Link
+                      href={`${bookHref}#house-${room.id}`}
+                      className="ml-auto inline-flex h-11 items-center rounded-full bg-pine px-3.5 text-sm font-semibold whitespace-nowrap text-white transition-colors hover:bg-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 max-[389px]:px-3 max-[389px]:text-[13px] xl:h-10"
+                    >
+                      {t("chooseHouse")}
+                    </Link>
+                  )}
+                </div>
               </div>
             </li>
           );

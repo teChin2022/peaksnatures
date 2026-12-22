@@ -360,8 +360,8 @@ variable axis stops at 700, so `font-extrabold` renders at 700.
 - **Homestay `/[slug]`** (owner's comps, redesign 2026-12-20): headings are
   bold sans too, as on `/`. The name 28 → 40px (leading 1.3, 1.25 from lg);
   section and card headings 22px and 16px; the tagline 20px; the booking
-  card's price 34px and a house card's 19px, Pine, `lining-nums`. The header
-  and footer name the homestay in bold sans. The serif stays on `/book`.
+  card's price 34px and a house card's 19px (20px from xl), Pine,
+  `lining-nums`. The header and footer name the homestay in bold sans. The serif stays on `/book`.
 - **Platform home `/`** (owner's comp, 2026-12-19): every heading is bold sans
   (Anuphan 700), not the serif. Hero 32 → 40 → 44px (leading 1.25, 1.2 at
   lg); section headings 24 → 30px; the list's label is a 32×2 Pine rule and

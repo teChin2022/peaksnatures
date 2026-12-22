@@ -76,7 +76,7 @@ export function LandingGallery({ images, name, part, verified = false, className
   if (part === "mosaic") {
     const shown = images.slice(0, MAX_TILES);
     return (
-      <div className={`relative grid-cols-[2fr_1fr_1fr] grid-rows-[136px_136px] gap-1.5 overflow-hidden rounded-[14px] ${className}`}>
+      <div className={`relative grid-cols-[2fr_1fr_1fr] grid-rows-[150px_150px] gap-1.5 overflow-hidden rounded-[14px] shadow-soft ring-3 ring-white ${className}`}>
         {shown.map((img, i) => (
           <button
             key={i}

@@ -214,6 +214,28 @@ describe("ReviewsDisplay summary card", () => {
   });
 });
 
+// Owner, 2026-12-22 (the comp's review photo): the quoted guest's photos sat only inside the opened review.
+describe("ReviewsDisplay quoted guest's photos", () => {
+  const thumbs = () => [...container.querySelectorAll<HTMLImageElement>("#reviews figure img")];
+  it("shows up to four under the quote, and none without photos or without a quote", () => {
+    render([review({ photos: ["/p1.jpg", "/p2.jpg", "/p3.jpg", "/p4.jpg", "/p5.jpg"] })]);
+    expect(thumbs().map((i) => i.getAttribute("src"))).toEqual(["/p1.jpg", "/p2.jpg", "/p3.jpg", "/p4.jpg"]);
+    expect(thumbs()[0].getAttribute("alt")).toBe("photoAlt");
+    render([review({ photos: [] })]);
+    expect(thumbs()).toHaveLength(0);
+    render([review({ comment: null, photos: ["/p1.jpg"] })]);
+    expect(thumbs()).toHaveLength(0);
+  });
+
+  it("opens the tapped photo in the viewer, which holds every one", () => {
+    render([review({ photos: ["/p1.jpg", "/p2.jpg", "/p3.jpg", "/p4.jpg", "/p5.jpg"] })]);
+    act(() => thumbs()[1].closest("button")!.click());
+    expect(dialogs()).toHaveLength(1);
+    expect(dialogs()[0].querySelector("img")!.getAttribute("src")).toBe("/p2.jpg");
+    expect(dialogs()[0].textContent).toContain("2 / 5");
+  });
+});
+
 // Owner, 2026-12-21: beside the other three cards the summary sat half empty; the guests' averages per category fill it.
 describe("ReviewsDisplay category averages", () => {
   const bars = () => [...container.querySelectorAll("#reviews ul > li")];
