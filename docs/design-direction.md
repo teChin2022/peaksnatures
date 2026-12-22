@@ -321,7 +321,10 @@ From earlier sessions with the owner:
     page showed until hydration. The slide-up and the mark's line stay.
   - The verified badge shows only for verified hosts; "last booking" only
     within 30 days.
-  - Blocked hosts show the unavailable notice. Their `/book` redirects to
+  - Blocked hosts, and a homestay with every house closed: the booking card
+    and phone bar keep their layout with the controls off, and the button
+    says "ไม่พร้อมรับจองชั่วคราว" (owner, 2026-12-22; an amber notice alone in
+    the card looked broken). A blocked host's `/book` redirects to
     the landing (owner, 2026-12-02: on `/book` a guest could choose a house
     and "จองเลย" then did nothing).
   - Phones: 3 gallery tiles, then "Show all"; reviews in a swipe row; read

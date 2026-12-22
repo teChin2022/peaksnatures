@@ -1627,7 +1627,8 @@ test.describe("a host who can't take bookings", () => {
     await page.goto(`/${blockedSlug}/book?promo=E2E`);
 
     await expect(page).toHaveURL(new RegExp(`/${blockedSlug}$`));
-    await expect(page.getByText(T.booking.unavailableTitle).first()).toBeVisible();
+    // The booking card's button from lg, the phone bar's below it: only one of the two shows.
+    await expect(page.getByRole("button", { name: T.booking.unavailableTitle })).toBeDisabled();
     await expect(page.getByRole("link", { name: T.booking.bookHouse })).toHaveCount(0);
   });
 });

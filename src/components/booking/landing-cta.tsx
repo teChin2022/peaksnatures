@@ -37,13 +37,17 @@ function PriceLine({ price, tone, th, tc }: { price: Price; tone: "card" | "bar"
   );
 }
 
-/** The host can't take bookings: /book's notice, never a faded button (amber-800 on amber-50 is 6.9:1). */
-function UnavailableNotice({ tb, className = "" }: { tb: T; className?: string }) {
+/**
+ * Bookings are off (a blocked host, or no open house): the button keeps its place, disabled, and says why (owner,
+ * 2026-12-22; a notice in place of the whole card looked broken). Flat colours, not the usual 50% fade, which left the
+ * words at 2.2:1.
+ */
+function UnavailableButton({ tb, className }: { tb: T; className: string }) {
   return (
-    <p className={`flex min-h-12 items-center justify-center gap-2 rounded-full bg-amber-50 px-5 text-base font-medium text-amber-800 ${className}`}>
-      <Clock aria-hidden className="size-4 shrink-0" />
+    <button type="button" disabled className={`flex cursor-not-allowed items-center justify-center gap-2 font-semibold ${className}`}>
+      <Clock aria-hidden className="size-[18px] shrink-0" />
       {tb("unavailableTitle")}
-    </p>
+    </button>
   );
 }
 
@@ -64,52 +68,64 @@ export async function LandingBookCard({ bookHref, price, bookingDisabled = false
   const tp = await getTranslations("home");
   const tr = await getTranslations("rooms");
   const datesHref = `${bookHref}#date-panel`;
-  const field =
-    "flex min-h-[60px] w-full items-center gap-3 rounded-xl border border-line px-3.5 py-2 text-left transition-colors hover:border-line-strong outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2";
+  const field = "flex min-h-[60px] w-full items-center gap-3 rounded-xl border border-line px-3.5 py-2 text-left";
 
   return (
     <aside className="hidden self-start rounded-[14px] bg-white p-6 shadow-soft lg:mt-[78px] lg:block">
       <PriceLine price={price} tone="card" th={tp} tc={tc} />
+      <div className="mt-[18px] flex flex-col gap-2.5 first:mt-0">
+        {(["checkIn", "checkOut"] as const).map((key) => {
+          const content = (
+            <>
+              <CalendarDays aria-hidden className="size-6 shrink-0 text-ink-2" />
+              <span className="flex flex-col text-[13px] text-ink-2">
+                {t(key)}
+                <span className="text-[15px] font-medium text-ink-3">{t(key === "checkIn" ? "pickCheckIn" : "pickCheckOut")}</span>
+              </span>
+            </>
+          );
+          return bookingDisabled ? (
+            <button key={key} type="button" disabled className={`${field} cursor-not-allowed opacity-50`}>
+              {content}
+            </button>
+          ) : (
+            <Link
+              key={key}
+              href={datesHref}
+              className={`${field} transition-colors hover:border-line-strong outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2`}
+            >
+              {content}
+            </Link>
+          );
+        })}
+      </div>
       {bookingDisabled ? (
-        <UnavailableNotice tb={tb} className="mt-5" />
+        <UnavailableButton tb={tb} className="mt-4 h-[52px] w-full rounded-full bg-mist-2 text-base text-ink-2" />
       ) : (
-        <>
-          <div className="mt-[18px] flex flex-col gap-2.5">
-            {(["checkIn", "checkOut"] as const).map((key) => (
-              <Link key={key} href={datesHref} className={field}>
-                <CalendarDays aria-hidden className="size-6 shrink-0 text-ink-2" />
-                <span className="flex flex-col text-[13px] text-ink-2">
-                  {t(key)}
-                  <span className="text-[15px] font-medium text-ink-3">{t(key === "checkIn" ? "pickCheckIn" : "pickCheckOut")}</span>
-                </span>
-              </Link>
-            ))}
-          </div>
-          <Link
-            href={datesHref}
-            className="mt-4 flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-pine text-base font-semibold text-white transition-colors hover:bg-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
-          >
-            <Search aria-hidden className="size-5" />
-            {th("checkAvailability")}
-          </Link>
-          <p className="mt-3 flex gap-2 text-[13px] leading-normal text-ink-2">
-            <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
-            {t("note")}
-          </p>
-          {/* Who gets the money and who confirms, before the guest commits to dates (owner, 2026-12-22). Below lg the
-              before-stay card says both. */}
-          <ul className="mt-[18px] grid gap-2.5 border-t border-line pt-4 text-sm text-ink">
-            <li className="flex gap-2.5">
-              <Wallet aria-hidden className="mt-px size-[18px] shrink-0 text-pine" />
-              {t("payDirect")}
-            </li>
-            <li className="flex gap-2.5">
-              <CircleCheck aria-hidden className="mt-px size-[18px] shrink-0 text-pine" />
-              {tr(quickOnly ? "paymentStepHostConfirms" : "paymentStepAutoConfirm")}
-            </li>
-          </ul>
-        </>
+        <Link
+          href={datesHref}
+          className="mt-4 flex h-[52px] w-full items-center justify-center gap-2.5 rounded-full bg-pine text-base font-semibold text-white transition-colors hover:bg-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+        >
+          <Search aria-hidden className="size-5" />
+          {th("checkAvailability")}
+        </Link>
       )}
+      <p className="mt-3 flex gap-2 text-[13px] leading-normal text-ink-2">
+        <Info aria-hidden className="mt-0.5 size-4 shrink-0" />
+        {bookingDisabled ? tb("unavailableDesc") : t("note")}
+      </p>
+      {/* Who gets the money and who confirms, before the guest commits to dates (owner, 2026-12-22). Below lg the
+          before-stay card says both. */}
+      <ul className="mt-[18px] grid gap-2.5 border-t border-line pt-4 text-sm text-ink">
+        <li className="flex gap-2.5">
+          <Wallet aria-hidden className="mt-px size-[18px] shrink-0 text-pine" />
+          {t("payDirect")}
+        </li>
+        <li className="flex gap-2.5">
+          <CircleCheck aria-hidden className="mt-px size-[18px] shrink-0 text-pine" />
+          {tr(quickOnly ? "paymentStepHostConfirms" : "paymentStepAutoConfirm")}
+        </li>
+      </ul>
     </aside>
   );
 }
@@ -128,11 +144,11 @@ export async function LandingBookBar({ bookHref, price, bookingDisabled = false 
   return (
     <div data-bottom-bar className="fixed inset-x-3 bottom-[calc(0.75rem+env(safe-area-inset-bottom))] z-40 lg:hidden">
       <div className="flex min-h-[68px] items-center gap-2.5 rounded-[18px] bg-pine-deep py-2.5 pr-2.5 pl-4 text-white shadow-[0_8px_24px_rgb(0_0_0/0.25)]">
+        <PriceLine price={price} tone="bar" th={tp} tc={tc} />
         {bookingDisabled ? (
-          <UnavailableNotice tb={tb} className="w-full" />
+          <UnavailableButton tb={tb} className="min-h-12 min-w-0 flex-1 rounded-xl bg-white/15 px-3 text-sm leading-tight text-white" />
         ) : (
           <>
-            <PriceLine price={price} tone="bar" th={tp} tc={tc} />
             <Link
               href={`${bookHref}#date-panel`}
               className="flex h-12 min-w-0 flex-1 items-center gap-2 border-l border-white/20 pl-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-white"

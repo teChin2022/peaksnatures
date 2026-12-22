@@ -65,11 +65,12 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
   const { homestay, rooms, seasonalPrices, reviews, averageRating, categoryAverages, reviewCount, totalBookings, amenityIcons, prohibitionIcons, bookingDisabled } = data;
 
   const activeRooms = rooms.filter((r) => r.is_active);
-  // No open house means nothing to book: the landing shows the booking-off notice instead of Book links. /book is unchanged.
+  // No open house means nothing to book: the landing's Book buttons are off and say so. /book is unchanged.
   const canBook = !bookingDisabled && activeRooms.length > 0;
   // Every price on the page is tonight's (Bangkok): the season covering today, else the base price.
   const today = billingTodayStr();
-  const barPrice = homestayPrice(activeRooms, seasonalPrices, today);
+  // With every house closed, the closed ones' price, as their cards show: the booking card keeps its layout.
+  const barPrice = homestayPrice(activeRooms.length > 0 ? activeRooms : rooms, seasonalPrices, today);
   const bookHref = bookingPath(homestay.slug);
   // Same rule as /book's tutorial: only a host without slip bookings loses the "confirmed automatically" line.
   const quickOnly = !allowsNormal(guestBookingModeOf(homestay.host));

@@ -41,13 +41,15 @@ describe.each([
     expect(hrefs(await render())).toContain("/baan/book#date-panel");
   });
 
-  // It was a Pine pill at 40% opacity: white on about #A5B0AD, 2.2:1, and it read as a broken button.
-  it("is a readable notice, with no link, while the host can't take bookings", async () => {
+  // Owner, 2026-12-22: a notice in place of the whole card looked broken. The words are never faded: at 40% opacity
+  // the old Pine pill read at 2.2:1.
+  it("keeps the price and a disabled button that says why, with no link, while bookings are off", async () => {
     const html = await render({ bookingDisabled: true });
     expect(html).not.toContain("href=");
-    expect(html).not.toContain("opacity-40");
-    expect(html).toContain("text-amber-800"); // 6.9:1 on amber-50
-    expect(html).toContain("unavailableTitle");
+    expect(html).toContain("฿1,500");
+    const reason = html.match(/<button[^>]*>(?:(?!<\/button>).)*unavailableTitle<\/button>/)![0];
+    expect(reason).toContain("disabled");
+    expect(reason).not.toContain("opacity-");
   });
 });
 
@@ -71,7 +73,7 @@ describe("LandingBookCard", () => {
   });
 
   // Owner, 2026-12-22. A quick-only host confirms by hand, so "confirmed automatically" would be false there.
-  it("says who gets the money and who confirms, by the host's booking mode, and neither while bookings are off", async () => {
+  it("says who gets the money and who confirms, by the host's booking mode", async () => {
     const html = await card();
     expect(html).toContain("payDirect");
     expect(html).toContain("paymentStepAutoConfirm");
@@ -79,8 +81,13 @@ describe("LandingBookCard", () => {
     const quick = await card({ quickOnly: true });
     expect(quick).toContain("paymentStepHostConfirms");
     expect(quick).not.toContain("paymentStepAutoConfirm");
+  });
+
+  it("keeps its normal parts while bookings are off: both date fields, disabled, and a note that says why", async () => {
     const off = await card({ bookingDisabled: true });
-    for (const key of ["payDirect", "paymentStep"]) expect(off).not.toContain(key);
+    expect(off.match(/<button[^>]*disabled=""/g)).toHaveLength(3);
+    for (const key of ["pickCheckIn", "pickCheckOut", "unavailableDesc", "payDirect"]) expect(off).toContain(key);
+    for (const key of ["checkAvailability", "note"]) expect(off).not.toContain(key);
   });
 
   // Nothing on /book could take a guest count, so the comp's guests field is left out.
