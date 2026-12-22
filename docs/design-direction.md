@@ -279,6 +279,12 @@ From earlier sessions with the owner:
     "อาจแตกต่างกันในแต่ละบ้านพัก" (the page can't know what every house has);
     the quoted review shows up to four of the guest's photos, opening the
     viewer.
+  - "อ่านเพิ่มเติม" and "ดูทั้งหมด" (owner, 2026-12-22, asked for the FAQ):
+    from lg the description, both strips, the FAQ and the check-in details
+    open in one dialog (`ReadMoreDialog`), as "all reviews" does; in place,
+    the FAQ stretched its whole row of cards (498 → 595px at 1440) and the
+    check-in text pushed the page down 338px. Below lg they still open in
+    place. One rule for all of them, so the same words always do the same.
   - Copy that had to move: the host's check-in text card is now
     "รายละเอียดการเช็คอิน" / "Check-in details" (it shared
     "ข้อมูลสำคัญก่อนเข้าพัก" with the comp's card); the footer's policies

@@ -23,7 +23,7 @@ export function CheckInInfoSection({ content }: CheckInInfoSectionProps) {
   return (
     <section id="check-in-info" className="min-w-0 scroll-mt-20 rounded-[14px] bg-white p-5 shadow-soft md:px-8 md:py-6">
       <h2 className="mb-3 text-base font-bold text-ink">{t("title")}</h2>
-      <ExpandableText html={content as string} className="max-w-2xl" clampClassName="line-clamp-6 sm:line-clamp-10" fadeClassName="from-white via-white/80" />
+      <ExpandableText html={content as string} title={t("title")} className="max-w-2xl" clampClassName="line-clamp-6 sm:line-clamp-10" fadeClassName="from-white via-white/80" />
     </section>
   );
 }

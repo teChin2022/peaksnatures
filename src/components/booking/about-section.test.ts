@@ -10,11 +10,16 @@ vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key, useLo
 // Tells React this is a test renderer, so act() flushes effects without warning.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// From lg (owner, 2026-12-22) "more" opens a dialog; below it, in place. happy-dom is 1024px wide, so each test says which.
+const screen = (lg: boolean) => vi.stubGlobal("matchMedia", (query: string) => ({ matches: lg && query === "(min-width: 1024px)" }));
+const dialog = () => document.querySelector('[role="dialog"]');
+
 let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
   intl.locale = "th";
+  screen(false);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -23,6 +28,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
 });
 
 const items = (count: number) => Array.from({ length: count }, (_, i) => `Item ${i + 1}`);
@@ -48,15 +54,14 @@ describe.each([
     expect(toggle()).toBeNull();
   });
 
-  // Critique 2026-12-15: a dialog for a few more rows, where every other "more" on the page opens in place.
-  it("opens the whole list in place, and closes it again", () => {
+  it("opens the whole list in place below lg, and closes it again", () => {
     render(items(visible + 2));
     expect(rows()).toHaveLength(visible);
     expect(toggle()!.textContent).toBe("showAll");
 
     act(() => toggle()!.click());
     expect(rows()).toHaveLength(visible + 2);
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(dialog()).toBeNull();
     expect(toggle()!.textContent).toBe("showLess");
     expect(toggle()!.getAttribute("aria-expanded")).toBe("true");
     expect(container.querySelector(`#${toggle()!.getAttribute("aria-controls")}`)).toBe(container.querySelector("ul"));
@@ -64,6 +69,16 @@ describe.each([
     act(() => toggle()!.click());
     expect(rows()).toHaveLength(visible);
     expect(toggle()!.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  // One rule for every "more" on the page (critique 2026-12-15), a dialog from lg since 2026-12-22 (owner).
+  it("opens the whole list in a titled dialog from lg, and leaves the strip one row", () => {
+    screen(true);
+    render(items(visible + 2));
+    act(() => toggle()!.click());
+    expect(dialog()!.querySelector("h2")!.textContent).toBe(id);
+    expect(dialog()!.querySelectorAll("li svg")).toHaveLength(visible + 2);
+    expect(rows()).toHaveLength(visible);
   });
 
   // The presets' English gloss ("ไวไฟ (WiFi)") wrapped the Thai page's two-column grid (critique 2026-12-15).

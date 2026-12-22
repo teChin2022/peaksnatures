@@ -9,10 +9,15 @@ vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key }));
 // Tells React this is a test renderer, so act() flushes effects without warning.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+// From lg (owner, 2026-12-22) "more" opens a dialog; below it, in place. happy-dom is 1024px wide, so each test says which.
+const screen = (lg: boolean) => vi.stubGlobal("matchMedia", (query: string) => ({ matches: lg && query === "(min-width: 1024px)" }));
+const dialog = () => document.querySelector('[role="dialog"]');
+
 let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
+  screen(false);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -21,6 +26,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
 });
 
 describe("FaqSection", () => {
@@ -42,7 +48,7 @@ describe("FaqSection", () => {
   });
 
   // The card shows four; the rest open in place and stay in the HTML for crawlers that don't run JS.
-  it("shows four questions, then opens the rest in place", () => {
+  it("shows four questions, then opens the rest in place below lg", () => {
     const items = Array.from({ length: 6 }, (_, i) => ({ question: `Q${i + 1}?`, answer: `A${i + 1}` }));
     act(() => root.render(createElement(FaqSection, { items })));
     const hidden = () => [...container.querySelectorAll("#faq-list > div")].map((d) => d.className.includes("hidden"));
@@ -55,6 +61,21 @@ describe("FaqSection", () => {
     expect(hidden()).toEqual(Array(6).fill(false));
     expect(toggle.textContent).toBe("showLess");
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(dialog()).toBeNull();
+  });
+
+  // Owner, 2026-12-22: opening in place stretched the whole row of four cards.
+  it("opens every question in a dialog from lg, and leaves the card at four", () => {
+    screen(true);
+    const items = Array.from({ length: 6 }, (_, i) => ({ question: `Q${i + 1}?`, answer: `A${i + 1}` }));
+    act(() => root.render(createElement(FaqSection, { items })));
+    act(() => container.querySelector<HTMLButtonElement>('button[aria-controls="faq-list"]')!.click());
+    const questions = [...dialog()!.querySelectorAll<HTMLButtonElement>("h3 button")];
+    expect(questions.map((q) => q.textContent)).toEqual(["Q1?", "Q2?", "Q3?", "Q4?", "Q5?", "Q6?"]);
+    expect(dialog()!.querySelectorAll(".hidden")).toHaveLength(0);
+    act(() => questions[4].click());
+    expect(questions[4].getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelectorAll("#faq-list > .hidden")).toHaveLength(2);
   });
 
   // Layout A of the four-card mock (owner, 2026-12-21): the card was half empty beside its row with every answer shut.

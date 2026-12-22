@@ -754,6 +754,46 @@ test.describe("Back with a viewer or dialog open", () => {
   });
 });
 
+// Owner, 2026-12-22: on a desktop "show all" in place stretched the whole row of four cards (FAQ) and pushed the page down.
+test.describe("read more on the landing", () => {
+  test("opens a dialog on a desktop and leaves the page as it was, and opens in place on a phone", async ({ page, context }, testInfo) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}`);
+    await page.waitForLoadState("networkidle");
+    const more = new RegExp(`^(${T.common.readMore}|${T.about.showAll.replace("{count}", "\\d+")})$`);
+    const dialog = page.getByRole("dialog");
+    const height = () => page.evaluate(() => document.documentElement.scrollHeight);
+    let checked = 0;
+    for (const id of ["#about", "#amenities", "#rules", "#faq", "#check-in-info"]) {
+      const button = page.locator(id).getByRole("button", { name: more });
+      if ((await button.count()) === 0) continue; // This homestay has nothing more to show there.
+      checked++;
+      await button.scrollIntoViewIfNeeded();
+      const before = await height();
+      await button.click();
+      if (testInfo.project.name === "phone") {
+        await expect(page.locator(id).getByRole("button", { name: T.common.showLess })).toBeVisible();
+        await expect(dialog).toHaveCount(0);
+        expect(await height(), id).toBeGreaterThan(before);
+        continue;
+      }
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("heading").first()).toBeVisible();
+      expect(await height(), id).toBe(before);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(button, id).toBeFocused();
+      await button.click();
+      await expect(dialog).toBeVisible();
+      await page.goBack();
+      await expect(dialog).toHaveCount(0);
+      expect(new URL(page.url()).pathname).toBe(`/${slug}`);
+    }
+    test.skip(checked === 0, "The E2E homestay has no text or list long enough to cut.");
+  });
+});
+
 test.describe("Thai typography", () => {
   test("letter-spaces no Thai text, only Latin marked lang=en", async ({ page, context }) => {
     const slug = requireSlug();

@@ -160,6 +160,7 @@ export async function LandingIntro({
             <div className="order-6 -mt-2 lg:order-5">
               <ExpandableText
                 html={description}
+                title={ta("title")}
                 // Three lines at every width: at two, the read-more fade covered nearly all of the second.
                 clampClassName="line-clamp-3"
                 textClassName="text-[15px] leading-relaxed text-ink-2"
