@@ -117,8 +117,8 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
           ? "border-line bg-white py-3"
           : landing
             ? // A shade over the carousel's top so white reads on any photo (at /45 "TH / EN" fell to 4.3:1); none over
-              // the light top from lg.
-              "border-transparent bg-gradient-to-b from-black/60 to-transparent py-3 lg:bg-none"
+              // the light top from lg. no-repeat: it started again, at its darkest, under the 1px border (a black line).
+              "border-transparent bg-gradient-to-b from-black/60 to-transparent bg-no-repeat py-3 lg:bg-none"
             : "border-transparent bg-transparent py-6"
       }`}
     >

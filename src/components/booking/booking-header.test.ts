@@ -96,6 +96,15 @@ describe("BookingHeader", () => {
     expect(nav).not.toContain("glass-nav");
   });
 
+  // Owner's phone, 2026-12-22: the shade repeated into the see-through 1px border and drew a black line on the photo.
+  it("keeps the shade over the phone photo out of the header's border", () => {
+    render({ bookHref: "/baan/book" });
+    const nav = container.querySelector("nav")!.className;
+    expect(nav).toContain("border-transparent");
+    expect(nav).toContain("bg-gradient-to-b");
+    expect(nav).toContain("bg-no-repeat");
+  });
+
   it("links the landing's Book button to the booking page", () => {
     render({ bookHref: "/baan/book" });
     expect(container.querySelector('a[href="/baan/book"]')).not.toBeNull();
