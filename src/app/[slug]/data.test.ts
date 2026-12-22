@@ -119,6 +119,29 @@ describe("getHomestayData: caching", () => {
   });
 });
 
+// Both guest pages tag this house and lead with it (owner, 2026-12-22).
+describe("getHomestayData: the popular house", () => {
+  const popular = async (slug: string, rooms: { id: string; is_active: boolean }[], bookedRooms: string[]) => {
+    // The 4th bookings read is the one that counts (bounded reads, below).
+    const reads = [[], null, null, bookedRooms.map((room_id) => ({ room_id }))].map((data) => ({ data }));
+    const client = createSupabaseMock({
+      tables: { homestays: { data: homestay }, hosts: { data: host("approved") }, rooms: { data: rooms }, blocked_dates: { data: [] }, bookings: reads, reviews: { data: [] } },
+    });
+    h.createServiceRoleClient.mockReturnValue(client);
+    return (await getHomestayData(slug, "th"))!.popularRoomId;
+  };
+  const a = { id: "a", is_active: true }, b = { id: "b", is_active: true };
+
+  it("is the most-booked one", async () => {
+    expect(await popular("popular-most", [a, b], ["a", "b", "b"])).toBe("b");
+  });
+
+  it("is none while nothing was booked, or while the most-booked one is closed", async () => {
+    expect(await popular("popular-none", [a, b], [])).toBeNull();
+    expect(await popular("popular-closed", [a, { ...b, is_active: false }], ["a", "b", "b"])).toBeNull();
+  });
+});
+
 describe("getHomestayData: bounded booking reads", () => {
   afterEach(() => vi.useRealTimers());
 

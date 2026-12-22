@@ -240,25 +240,6 @@
   scrollbar-width: none;
 }
 
-/* Landing hero scroll cue: the line under "Discover" draws down, then retracts
-   from the top, on a loop. Static under reduced motion. */
-@keyframes scroll-cue {
-  0% { transform: scaleY(0); transform-origin: top; }
-  45% { transform: scaleY(1); transform-origin: top; }
-  55% { transform: scaleY(1); transform-origin: bottom; }
-  100% { transform: scaleY(0); transform-origin: bottom; }
-}
-
-.scroll-cue-line {
-  animation: scroll-cue 2.4s ease-in-out infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .scroll-cue-line {
-    animation: none;
-  }
-}
-
 /* Host section on / (src/components/landing/device-showcase.tsx): laptop and phone hold on the same
    section (hero, gallery, houses, reviews) at the same moment, glide to the next, then back to the top.
    Each image sets its own stops (--s1..--s3, % of its own height). Static under reduced motion. */
@@ -276,105 +257,6 @@
 
 @media (prefers-reduced-motion: reduce) {
   .device-scroll {
-    animation: none;
-  }
-}
-
-/* Landing (/[slug]) motion, settled 2026-11-13. RevealScope (src/components/booking/reveal.tsx)
-   marks below-the-fold elements data-reveal="pending", then "in" once they scroll into view;
-   without JS, on screen at load, or under reduced motion they never leave their final state.
-   unveil: photos lift into view from the bottom, like mist clearing, while the image settles.
-   pop: the rating stars appear one by one. settle: the closing band's photo eases to rest.
-   rise: a section heading slides up from behind its mask. rule: the "0N" mark's line draws in. Both are set on the
-   still wrapper and move its child: a target that moves out of view itself is never seen as in view.
-   (rise and rule were motion's `initial` state until 2026-12-15, which hid every heading until hydration.) */
-@keyframes hero-rise {
-  from { transform: translateY(105%); }
-  to { transform: none; }
-}
-
-.hero-rise {
-  animation: hero-rise 1.2s cubic-bezier(0.16, 1, 0.3, 1) 0.25s both;
-}
-
-[data-reveal-kind="unveil"] {
-  clip-path: inset(0 0 0 0 round var(--unveil-r, 0px));
-  transition: clip-path 1.2s cubic-bezier(0.16, 1, 0.3, 1) var(--unveil-delay, 0ms);
-}
-[data-reveal-kind="unveil"][data-reveal="pending"] {
-  clip-path: inset(35% 0 0 0 round var(--unveil-r, 0px));
-}
-/* `scale` stays on its own short transition: the gallery's hover zoom uses it. */
-[data-reveal-kind="unveil"] img {
-  transition: transform 1.6s cubic-bezier(0.16, 1, 0.3, 1) var(--unveil-delay, 0ms), scale 0.7s cubic-bezier(0.23, 1, 0.32, 1);
-}
-[data-reveal-kind="unveil"][data-reveal="pending"] img {
-  transform: scale(1.14);
-}
-
-[data-reveal-kind="pop"] svg {
-  transition: opacity 0.4s cubic-bezier(0.23, 1, 0.32, 1), transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
-  transition-delay: 0.3s;
-}
-[data-reveal-kind="pop"] svg:nth-child(2) { transition-delay: 0.38s; }
-[data-reveal-kind="pop"] svg:nth-child(3) { transition-delay: 0.46s; }
-[data-reveal-kind="pop"] svg:nth-child(4) { transition-delay: 0.54s; }
-[data-reveal-kind="pop"] svg:nth-child(5) { transition-delay: 0.62s; }
-[data-reveal-kind="pop"][data-reveal="pending"] svg {
-  opacity: 0;
-  transform: scale(0.4);
-}
-
-[data-reveal-kind="settle"] img {
-  transition: transform 2.4s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-[data-reveal-kind="rise"] > h2 {
-  transition: transform 0.7s cubic-bezier(0.33, 1, 0.68, 1);
-}
-[data-reveal-kind="rise"][data-reveal="pending"] > h2 {
-  transform: translateY(100%);
-}
-
-[data-reveal-kind="rule"] > span {
-  transition: transform 0.8s cubic-bezier(0.33, 1, 0.68, 1);
-}
-[data-reveal-kind="rule"][data-reveal="pending"] > span {
-  transform: scaleX(0);
-}
-[data-reveal-kind="settle"][data-reveal="pending"] img {
-  transform: scale(1.08);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .hero-rise {
-    animation: none;
-  }
-  [data-reveal-kind],
-  [data-reveal-kind] img,
-  [data-reveal-kind] svg,
-  [data-reveal-kind="rise"] > h2,
-  [data-reveal-kind="rule"] > span {
-    clip-path: none !important;
-    transform: none !important;
-    opacity: 1 !important;
-    transition: none !important;
-  }
-}
-
-/* /book: the house the guest picked on the landing (#house-<id>). An outer Pine outline that fades
-   out, so it reads as "here", not as the inset ring of a chosen house. */
-@keyframes house-arrived {
-  from { outline-color: var(--color-pine); }
-  to { outline-color: transparent; }
-}
-.house-arrived {
-  outline: 2px solid transparent;
-  outline-offset: 4px;
-  animation: house-arrived 2.4s ease-out 0.6s both;
-}
-@media (prefers-reduced-motion: reduce) {
-  .house-arrived {
     animation: none;
   }
 }

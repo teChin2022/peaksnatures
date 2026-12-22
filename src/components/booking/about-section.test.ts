@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AboutSection, ListSection } from "@/components/booking/about-section";
+import { AmenityStrip, RulesStrip } from "@/components/booking/about-section";
 
 const intl = vi.hoisted(() => ({ locale: "th" }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key, useLocale: () => intl.locale }));
@@ -10,18 +10,16 @@ vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key, useLo
 // Tells React this is a test renderer, so act() flushes effects without warning.
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// happy-dom does no layout; the description's cut is covered in expandable-text.test.ts.
-class FakeResizeObserver {
-  observe() {}
-  disconnect() {}
-}
+// From lg (owner, 2026-12-22) "more" opens a dialog; below it, in place. happy-dom is 1024px wide, so each test says which.
+const screen = (lg: boolean) => vi.stubGlobal("matchMedia", (query: string) => ({ matches: lg && query === "(min-width: 1024px)" }));
+const dialog = () => document.querySelector('[role="dialog"]');
 
 let container: HTMLDivElement;
 let root: Root;
 
 beforeEach(() => {
   intl.locale = "th";
-  vi.stubGlobal("ResizeObserver", FakeResizeObserver);
+  screen(false);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -33,125 +31,89 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const amenities = (count: number) => Array.from({ length: count }, (_, i) => `Amenity ${i + 1}`);
-const render = (list: string[], kind: "amenity" | "rule" = "amenity") =>
-  act(() => root.render(createElement(ListSection, { kind, labels: list })));
-const showAll = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "showAll");
+const items = (count: number) => Array.from({ length: count }, (_, i) => `Item ${i + 1}`);
+const amenities = (labels: string[]) => act(() => root.render(createElement(AmenityStrip, { labels })));
+const rules = (labels: string[]) => act(() => root.render(createElement(RulesStrip, { labels })));
+const rows = () => container.querySelectorAll("li");
+const toggle = () => container.querySelector<HTMLButtonElement>("button[aria-expanded]");
 
-describe("ListSection", () => {
-  it("offers the whole list once phones would cut it, past six", () => {
-    render(amenities(8));
-    expect(showAll()).toBeDefined();
-  });
-
-  it("needs no 'show all' for a short list", () => {
-    render(amenities(4));
-    expect(showAll()).toBeUndefined();
-  });
-
-  // Critique 2026-12-13: on phones six amenities and six rules stood between the guest and the houses.
-  it("shows four rows on phones and six from md, with 'show all' only where rows are hidden", () => {
-    render(amenities(6));
-    const rows = [...container.querySelectorAll("#amenities .grid > div")];
-    expect(rows).toHaveLength(6);
-    expect(rows.map((r) => r.className.includes("max-md:hidden"))).toEqual([false, false, false, false, true, true]);
-    expect(showAll()!.parentElement!.className).toContain("md:hidden");
-
-    render(amenities(8));
-    expect(showAll()!.parentElement!.className).not.toContain("md:hidden");
-  });
-
-  it("puts house rules in one column on phones", () => {
-    render(["ห้ามนำสัตว์เลี้ยงเข้ามาในที่พัก"], "rule");
-    const list = container.querySelector("#rules .grid")!;
-    expect(list.className).toContain("grid-cols-1");
-    expect(list.className).toContain("sm:grid-cols-2");
-  });
-
-  // Critique 2026-12-15: a dialog for a few more rows, where every other "more" on the page opens in place.
-  it("opens the whole list in place, and closes it again", () => {
-    render(amenities(8));
-    const rows = () => [...container.querySelectorAll("#amenities .grid > div")];
-    expect(rows()).toHaveLength(6);
-
-    act(() => showAll()!.click());
-    expect(rows()).toHaveLength(8);
-    expect(rows().some((r) => r.className.includes("max-md:hidden"))).toBe(false);
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    const toggle = container.querySelector("#amenities button")!;
-    expect(toggle.textContent).toBe("showLess");
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(container.querySelector(`#${toggle.getAttribute("aria-controls")}`)).toBe(container.querySelector("#amenities .grid"));
-
-    act(() => (toggle as HTMLButtonElement).click());
-    expect(rows()).toHaveLength(6);
-    expect(showAll()!.getAttribute("aria-expanded")).toBe("false");
-  });
-
-  // Owner 2026-12-13: each list is a section of its own; since 2026-12-15 it is fine print: the smaller heading, no "0N" mark.
-  it("is its own fine-print section with a heading, and renders nothing when empty", () => {
-    render(amenities(2));
-    expect(container.querySelector("section#amenities h2")?.textContent).toBe("amenities");
-    expect(container.querySelector("section#amenities h2")?.className).toContain("text-2xl");
-    expect(container.querySelector('[class*="counter-increment"]')).toBeNull();
-    render(["ห้ามสูบบุหรี่"], "rule");
-    expect(container.querySelector("section#rules h2")?.textContent).toBe("rules");
-    render([], "rule");
+describe.each([
+  ["AmenityStrip", amenities, "amenities", 6],
+  ["RulesStrip", rules, "rules", 5],
+] as const)("%s", (_, render, id, visible) => {
+  it("is its own section with a heading, and renders nothing when empty", () => {
+    render(items(2));
+    expect(container.querySelector(`section#${id} h2`)!.textContent).toBe(id);
+    render([]);
     expect(container.innerHTML).toBe("");
   });
-});
 
-// The presets' English gloss ("ไวไฟ (WiFi)") wrapped the Thai page's two-column grid to two lines (critique 2026-12-15).
-describe("ListSection labels", () => {
-  const labels = ["ไวไฟ (WiFi)", "ที่จอดรถ (2 คัน)"];
-  const shown = () => [...container.querySelectorAll("#amenities span:not([class])")].map((s) => s.textContent);
-
-  it("drops the English gloss on the Thai page and keeps the icon it picked", () => {
-    render(labels);
-    expect(shown()).toEqual(["ไวไฟ", "ที่จอดรถ (2 คัน)"]);
-    expect(container.querySelector("#amenities svg")).not.toBeNull();
+  it(`needs no 'show all' up to ${visible}`, () => {
+    render(items(visible));
+    expect(rows()).toHaveLength(visible);
+    expect(toggle()).toBeNull();
   });
 
-  it("keeps the label whole on the English page", () => {
+  it("opens the whole list in place below lg, and closes it again", () => {
+    render(items(visible + 2));
+    expect(rows()).toHaveLength(visible);
+    expect(toggle()!.textContent).toBe("showAll");
+
+    act(() => toggle()!.click());
+    expect(rows()).toHaveLength(visible + 2);
+    expect(dialog()).toBeNull();
+    expect(toggle()!.textContent).toBe("showLess");
+    expect(toggle()!.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector(`#${toggle()!.getAttribute("aria-controls")}`)).toBe(container.querySelector("ul"));
+
+    act(() => toggle()!.click());
+    expect(rows()).toHaveLength(visible);
+    expect(toggle()!.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  // One rule for every "more" on the page (critique 2026-12-15), a dialog from lg since 2026-12-22 (owner).
+  it("opens the whole list in a titled dialog from lg, and leaves the strip one row", () => {
+    screen(true);
+    render(items(visible + 2));
+    act(() => toggle()!.click());
+    expect(dialog()!.querySelector("h2")!.textContent).toBe(id);
+    expect(dialog()!.querySelectorAll("li svg")).toHaveLength(visible + 2);
+    expect(rows()).toHaveLength(visible);
+  });
+
+  // The presets' English gloss ("ไวไฟ (WiFi)") wrapped the Thai page's two-column grid (critique 2026-12-15).
+  it("drops the English gloss on the Thai page only, and keeps the icon it picked", () => {
+    const labels = ["ไวไฟ (WiFi)", "ที่จอดรถ (2 คัน)"];
+    render(labels);
+    expect([...rows()].map((r) => r.textContent)).toEqual(["ไวไฟ", "ที่จอดรถ (2 คัน)"]);
+    expect(rows()[0].querySelector("svg")).not.toBeNull();
     intl.locale = "en";
-    render(labels);
-    expect(shown()).toEqual(labels);
+    render([...labels]);
+    expect([...rows()].map((r) => r.textContent)).toEqual(labels);
   });
 });
 
-describe("AboutSection", () => {
-  const about = (props: { location?: string; hasMap?: boolean } = {}) =>
-    act(() => root.render(createElement(AboutSection, { description: "<p>Hello</p>", maxGuests: 4, location: "", hasMap: false, ...props })));
+// The comp: one row from lg, two columns on phones.
+it("lays the amenities in two columns on phones and one row from lg", () => {
+  amenities(items(3));
+  expect(container.querySelector("ul")!.className).toMatch(/\bgrid-cols-2\b.*\blg:flex\b/);
+});
 
-  // Critique 2026-12-15 (F26): the description was serif at 20-24px; DESIGN.md keeps the serif for names, headings and
-  // prices. Owner: the sans, a step above body so it still opens the page.
-  it("sets the description in the reading sans, as a lead", () => {
-    about();
-    const body = [...container.querySelectorAll("div")].find((d) => d.innerHTML === "<p>Hello</p>")!;
-    expect(body.className).not.toContain("font-serif");
-    expect(body.className).toMatch(/\btext-lg\b.*\bmd:text-xl\b/);
-  });
+// Owner, 2026-12-21: the rules under the amenities, in the amenities' strip: same band, heading, row and items.
+it("gives the rules the amenities' strip", () => {
+  // Classes minus lucide's icon name (lucide-bed-double, lucide-scroll-text): the icons differ, the look doesn't.
+  const look = () => ["section", "section > div", "section > div > svg", "h2", "ul", "li", "li svg"].map((sel) => container.querySelector(sel)?.getAttribute("class")?.replace(/\blucide-[\w-]+/g, ""));
+  amenities(items(3));
+  const strip = look();
+  rules(items(3));
+  expect(look()).toEqual(strip);
+  expect(strip.every(Boolean)).toBe(true);
+});
 
-  it("no longer holds the amenities or rules", () => {
-    about();
-    expect(container.querySelector("#amenities, #rules, h3")).toBeNull();
-  });
-
-  // Critique 2026-12-15: "where" first appeared under the map, about 64% down a phone page.
-  it("says where the place is beside the capacity, with a link down to the map when there is one", () => {
-    about({ location: "บ้านม่อนเงาะ จ.เชียงใหม่", hasMap: true });
-    expect(container.textContent).toContain("upToGuests");
-    expect(container.textContent).toContain("บ้านม่อนเงาะ จ.เชียงใหม่");
-    expect(container.querySelector('a[href="#location"]')?.textContent).toBe("mapTitle");
-
-    about({ location: "บ้านม่อนเงาะ จ.เชียงใหม่", hasMap: false });
-    expect(container.textContent).toContain("บ้านม่อนเงาะ จ.เชียงใหม่");
-    expect(container.querySelector('a[href="#location"]')).toBeNull();
-  });
-
-  it("leaves the place out when the host gave no address, and keeps the capacity a plain line", () => {
-    about({ location: "  " });
-    expect(container.querySelector("svg.lucide-map-pin")).toBeNull();
-    expect(container.querySelector(".rounded-full.border")).toBeNull();
-  });
+// Owner, 2026-12-22: one list for the whole place. The page can't tell which house has what, so it never says "in every house".
+it("says the amenities may differ by house only when there are several", () => {
+  amenities(items(3));
+  expect(container.textContent).not.toContain("amenitiesMayDiffer");
+  act(() => root.render(createElement(AmenityStrip, { labels: items(3), severalHouses: true })));
+  expect(container.querySelector("h2 + p")!.textContent).toBe("amenitiesMayDiffer");
 });

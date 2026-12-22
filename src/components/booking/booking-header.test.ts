@@ -52,13 +52,14 @@ const menu = () => document.querySelector('[role="dialog"]');
 describe("BookingHeader price", () => {
   const price = () => [...container.querySelectorAll("p")].find((p) => p.textContent?.includes("฿"));
 
-  it("shows tonight's price beside Book once scrolled, from md until xl", () => {
+  it("shows tonight's price beside Book once scrolled, from lg until xl", () => {
     vi.spyOn(window, "scrollY", "get").mockReturnValue(2000);
     render({ bookHref: "/baan/book", price: { price: 1200, from: true } });
     expect(price()!.textContent).toContain("card.from");
     expect(price()!.textContent).toContain("฿1,200");
     expect(price()!.textContent).toContain("perNight");
-    expect(price()!.className).toMatch(/\bhidden md:block xl:hidden\b/);
+    // Below lg the bottom bar shows it (redesign 2026-12-20).
+    expect(price()!.className).toMatch(/\bhidden lg:block xl:hidden\b/);
     expect(price()!.className).toMatch(/\bvisible\b/);
   });
 
@@ -95,9 +96,51 @@ describe("BookingHeader", () => {
     expect(nav).not.toContain("glass-nav");
   });
 
+  // Owner's phone, 2026-12-22: the shade repeated into the see-through 1px border and drew a black line on the photo.
+  it("keeps the shade over the phone photo out of the header's border", () => {
+    render({ bookHref: "/baan/book" });
+    const nav = container.querySelector("nav")!.className;
+    expect(nav).toContain("border-transparent");
+    expect(nav).toContain("bg-gradient-to-b");
+    expect(nav).toContain("bg-no-repeat");
+  });
+
   it("links the landing's Book button to the booking page", () => {
     render({ bookHref: "/baan/book" });
     expect(container.querySelector('a[href="/baan/book"]')).not.toBeNull();
+  });
+
+  // Redesign 2026-12-20: at the top the booking card sits beside the photos, and below lg the bottom bar books.
+  it("shows the landing's Book button from lg once scrolled only", () => {
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(0);
+    render({ bookHref: "/baan/book" });
+    expect(container.querySelector('nav a[href="/baan/book"]')!.className).toMatch(/(^|\s)hidden$/);
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(2000);
+    render({ bookHref: "/baan/book" });
+    expect(container.querySelector('nav a[href="/baan/book"]')!.className).toMatch(/\bhidden lg:inline-flex\b/);
+  });
+
+  // No full-screen hero repeats the name any more, so the landing's header names the place from the first paint, in
+  // the page's bold sans; /book's hero still names it, so its header shows the name once scrolled.
+  it("names the place at the top of the landing; /book has its photo header for that, and says where the way back goes", () => {
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(0);
+    const name = () => [...container.querySelectorAll("nav span")].find((s) => s.textContent === "Baan");
+    render({ bookHref: "/baan/book" });
+    expect(name()!.className).toMatch(/\bfont-bold\b/);
+    render({});
+    expect(name()).toBeUndefined();
+    expect(container.querySelector('nav a[href="/baan"]')!.textContent).toBe("backToStay");
+  });
+
+  it("stays on the photo of /book and scrolls away with it, while the landing's follows the page and turns solid", () => {
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(2000);
+    const nav = () => container.querySelector("[data-site-header]")!.className;
+    render({ bookHref: "/baan/book" });
+    expect(nav()).toMatch(/\bfixed\b/);
+    expect(nav()).toMatch(/\bbg-white\b/);
+    render({});
+    expect(nav()).toMatch(/\babsolute\b/);
+    expect(nav()).not.toMatch(/\bbg-white\b/);
   });
 
   it("drops the landing's Book button while the host can't take bookings", () => {
@@ -129,15 +172,15 @@ describe("BookingHeader", () => {
   });
 
   // Critique 2026-12-15 (F3): on the landing's xl row, beside six section links, an icon-only ≡ read as "more links".
-  it("names the landing's wide-screen booking menu in words, and keeps /book's as it was", () => {
+  it("names the booking menu in words on the landing's wide screens and on /book", () => {
     render({ bookHref: "/baan/book", navItems: [{ href: "#about", label: "about" }] });
     const landing = container.querySelector('button[aria-haspopup="menu"]')!;
     expect(landing.textContent).toBe("myBooking");
     expect(landing.hasAttribute("aria-label")).toBe(false);
     render({});
     const book = container.querySelector('button[aria-haspopup="menu"]')!;
-    expect(book.getAttribute("aria-label")).toBe("aria");
-    expect(book.textContent).toBe("");
+    expect(book.hasAttribute("aria-label")).toBe(false);
+    expect(book.textContent).toBe("myBooking");
   });
 
   it("gives the booking page the same tools, after a link back to the homestay's page", () => {

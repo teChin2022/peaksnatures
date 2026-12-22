@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations, useLocale } from "next-intl";
-import { Sparkles } from "lucide-react";
 import { formatSpecialPriceRule } from "@/lib/special-price-label";
 import { fmtDateStr } from "@/lib/format-date";
 import { billingTodayStr } from "@/lib/billing-dates";
@@ -11,8 +10,7 @@ import type { Room, RoomSeasonalPrice, RoomSpecialPrice } from "@/types/database
 
 /**
  * A house's base, special and seasonal rates: what it costs across the year.
- * Shared by the house card's "วันว่าง & ราคา" dialog and the availability
- * calendar's house detail, so the two cannot drift apart.
+ * Shown in the house's details dialog on /book.
  */
 export function RoomRateTable({
   room,
@@ -34,76 +32,43 @@ export function RoomRateTable({
   // The season the house card prices tonight by (cardPrice's rule), so the card's price is findable here.
   const nowId = seasons.find((s) => s.start_date <= today && today <= s.end_date)?.id;
 
+  /** One rate: its name with what it applies to, and the price a night. */
+  const row = (key: string, name: string, note: string | null, price: string, now = false) => (
+    <li key={key} className="flex items-baseline justify-between gap-4 border-b border-line py-2.5">
+      <span className="min-w-0">
+        <span className="text-ink">{name}</span>
+        {now && <span className="ml-1.5 rounded-full bg-pine-mist px-2 py-px text-xs font-semibold whitespace-nowrap text-pine">{t("seasonNow")}</span>}
+        {note && <span className="block text-[13px] text-ink-2 lining-nums">{note}</span>}
+      </span>
+      <span className="font-bold whitespace-nowrap text-ink tabular-nums lining-nums">
+        {price} <span className="text-[13px] font-normal text-ink-2">{tc("perNight")}</span>
+      </span>
+    </li>
+  );
+  const group = "mt-3 mb-0.5 text-[13px] font-semibold text-ink-2";
+
   return (
-    <div className={cn("rounded-2xl bg-mist px-5 py-5", className)}>
-      {/* Eyebrow + hairline */}
-      <div className="mb-4 flex items-center gap-3">
-        {/* h3: both dialogs that show this table title it with an h2. */}
-        <h3 className="text-xs font-semibold text-ink-3">{t("priceDetailsTitle")}</h3>
-        <div className="h-px flex-1 bg-line" />
-      </div>
-
-      {/* Base price — the anchor. "Standard rate" (owner, 2026-12-16): the card's price may be a season's, tagged below. */}
-      <div className="flex items-baseline justify-between gap-4">
-        <span className="text-sm font-medium text-ink">{t("ratePrice")}</span>
-        <div className="flex items-baseline gap-1 tabular-nums">
-          <span className="font-serif text-2xl text-ink lining-nums tabular-nums">฿{room.price_per_night.toLocaleString()}</span>
-          <span className="text-xs text-ink-3">{tc("perNight")}</span>
-        </div>
-      </div>
-
-      {specialPrices.length > 0 && (
-        <div className="mt-5 border-t border-dashed border-line-strong pt-4">
-          <div className="mb-3 flex items-center gap-2">
-            <Sparkles className="h-3 w-3 text-pine" strokeWidth={2.5} />
-            <span className="text-xs font-semibold text-ink-3">{t("specialRates")}</span>
-          </div>
-          <ul className="space-y-3">
-            {specialPrices.map((s) => (
-              <li key={s.id} className="flex items-baseline justify-between gap-4">
-                <div className="min-w-0 pr-2">
-                  <div className="truncate text-sm font-medium text-ink">{s.name}</div>
-                  <div className="mt-0.5 text-xs text-ink-3 tabular-nums">{formatSpecialPriceRule(s, locale)}</div>
-                </div>
-                <div className="flex shrink-0 items-baseline gap-1 tabular-nums">
-                  <span className="font-serif text-lg text-pine lining-nums tabular-nums">+฿{s.surcharge.toLocaleString()}</span>
-                  <span className="text-xs text-ink-3">{tc("perNight")}</span>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
+    <section className={cn("text-sm", className)}>
+      {/* h3: the dialog that shows this table titles it with an h2. */}
+      <h3 className="text-[15px] font-bold text-ink">{t("priceDetailsTitle")}</h3>
+      {/* "Standard rate" (owner, 2026-12-16): the row's price may be a season's, tagged below. */}
+      <ul>{row("base", t("ratePrice"), null, `฿${room.price_per_night.toLocaleString()}`)}</ul>
       {seasons.length > 0 && (
-        <div className="mt-5 border-t border-dashed border-line-strong pt-4">
-          <div className="mb-3 flex items-center gap-2">
-            <Sparkles className="h-3 w-3 text-pine" strokeWidth={2.5} />
-            <span className="text-xs font-semibold text-ink-3">{t("seasonalRates")}</span>
-          </div>
-          <ul className="space-y-3">
-            {seasons.map((s) => (
-              <li key={s.id} className="flex items-baseline justify-between gap-4">
-                <div className="min-w-0 pr-2">
-                  <div className="flex items-center gap-2">
-                    <span className="truncate text-sm font-medium text-ink">{s.name}</span>
-                    {s.id === nowId && (
-                      <span className="shrink-0 rounded-full bg-pine-mist px-2 py-0.5 text-xs font-semibold text-pine">{t("seasonNow")}</span>
-                    )}
-                  </div>
-                  <div className="mt-0.5 text-xs text-ink-3 tabular-nums">
-                    {fmtDateStr(s.start_date, "d MMM", locale)} – {fmtDateStr(s.end_date, "d MMM yyyy", locale)}
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-baseline gap-1 tabular-nums">
-                  <span className="font-serif text-lg text-pine lining-nums tabular-nums">฿{s.price_per_night.toLocaleString()}</span>
-                  <span className="text-xs text-ink-3">{tc("perNight")}</span>
-                </div>
-              </li>
-            ))}
+        <>
+          <p className={group}>{t("seasonalRates")}</p>
+          <ul>
+            {seasons.map((s) =>
+              row(s.id, s.name, `${fmtDateStr(s.start_date, "d MMM", locale)} – ${fmtDateStr(s.end_date, "d MMM yyyy", locale)}`, `฿${s.price_per_night.toLocaleString()}`, s.id === nowId),
+            )}
           </ul>
-        </div>
+        </>
       )}
-    </div>
+      {specialPrices.length > 0 && (
+        <>
+          <p className={group}>{t("specialRates")}</p>
+          <ul>{specialPrices.map((s) => row(s.id, s.name, formatSpecialPriceRule(s, locale), `+฿${s.surcharge.toLocaleString()}`))}</ul>
+        </>
+      )}
+    </section>
   );
 }

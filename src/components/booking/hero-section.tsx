@@ -1,26 +1,28 @@
 import Image from "next/image";
+import { MapPin } from "lucide-react";
 
 interface HeroSectionProps {
   name: string;
-  tagline: string | null;
+  location: string | null;
   heroImageUrl: string | null;
 }
 
-/** Photo header of /[slug]/book: the name and tagline, centred and still, so nothing moves while the guest picks dates. */
-export function HeroSection({ name, tagline, heroImageUrl }: HeroSectionProps) {
+/** Photo header of /[slug]/book: the name and the address, left-aligned with the page (redesign 2026-12-22). */
+export function HeroSection({ name, location, heroImageUrl }: HeroSectionProps) {
   return (
-    <section className="relative h-[42svh] min-h-[320px] w-full overflow-hidden bg-pine-deep md:h-[50vh] md:min-h-[400px]">
-      {heroImageUrl && (
-        <Image src={heroImageUrl} alt={name} fill sizes="100vw" priority quality={85} className="object-cover object-center" />
-      )}
-      {/* Flat, as on /[slug]: the centred text gets the same shade wherever the photo is bright. */}
-      <div className="absolute inset-0 bg-black/55" />
-
-      {/* pt-16 clears the header over the photo; the bottom padding the date panel overlapping the bottom edge. */}
-      <div className="absolute inset-0 flex items-center justify-center px-6 pt-16 pb-8 md:pb-12">
-        <div className="max-w-4xl text-center text-white text-shadow-lg text-shadow-black/40">
-          <h1 className="font-serif text-3xl leading-tight text-balance sm:text-4xl md:text-5xl">{name}</h1>
-          {tagline && <p className="mt-3 font-serif text-base text-white/90 sm:text-lg">{tagline}</p>}
+    <section className="relative h-[248px] w-full overflow-hidden bg-pine-deep md:h-64">
+      {heroImageUrl && <Image src={heroImageUrl} alt="" fill sizes="100vw" priority quality={85} className="object-cover object-[center_45%]" />}
+      {/* Dark at the top for the header and at the bottom for the name. */}
+      <div className="absolute inset-0 bg-gradient-to-b from-[rgb(12_24_21/0.62)] via-[rgb(12_24_21/0.3)] via-[38%] to-[rgb(12_24_21/0.72)]" />
+      <div className="absolute inset-x-0 bottom-[46px] text-white md:bottom-12">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <h1 className="line-clamp-2 text-[26px] leading-[1.35] font-bold text-balance md:text-[40px] md:leading-tight">{name}</h1>
+          {location && (
+            <p className="mt-1 flex items-start gap-1.5 text-sm md:mt-2 md:text-base">
+              <MapPin aria-hidden className="mt-0.5 size-[18px] shrink-0" />
+              <span className="line-clamp-2">{location}</span>
+            </p>
+          )}
         </div>
       </div>
     </section>

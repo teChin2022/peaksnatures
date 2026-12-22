@@ -1,4 +1,4 @@
-import { expect, test, type BrowserContext, type Page, type Request, type Route } from "@playwright/test";
+import { expect, test, type BrowserContext, type Locator, type Page, type Request, type Route } from "@playwright/test";
 import th from "../messages/th.json";
 
 /**
@@ -217,7 +217,7 @@ export async function startSession(
 }
 
 /**
- * Opens /{slug}/book and works through the date picker, the houses (the last one's "Book Now") and the guest details to the payment step.
+ * Opens /{slug}/book and works through the dates, the houses and the guest details to the payment step.
  * A slip (EasySlip) host's guest first gets the Bangkok Bank warning over step 3; this taps รับทราบ unless `keepBblDialog`.
  */
 export async function reachPayment(page: Page, slug: string, options: { houses?: number; province?: boolean; keepBblDialog?: boolean } = {}) {
@@ -241,8 +241,6 @@ export async function reachPayment(page: Page, slug: string, options: { houses?:
 export async function reachReview(page: Page, slug: string, options: { houses?: number; province?: boolean } = {}) {
   const { houses = 1, province = true } = options;
   await page.goto(`/${slug}/book`);
-  await expect(page.getByRole("button", { name: T.booking.selectDates }).first()).toBeVisible();
-
   await chooseDates(page);
   await addHouses(page, houses, { book: true });
 
@@ -261,77 +259,76 @@ export async function reachReview(page: Page, slug: string, options: { houses?: 
   await expect(page.getByRole("button", { name: T.booking.confirmProceed })).toBeVisible();
 }
 
-/** Picks two consecutive free nights some days ahead, trying later pairs when a house is not free for them. */
 /**
- * The month availability grid's section, unfolded. Phones fold it before dates
- * (critique 2026-12-16, F14); its toggle works only once the page hydrates, so
- * the click is retried until the grid opens. Tablets and desktops show it as is.
+ * The calendar's days on /book: in the date card from tablets up, in the sheet its field opens on phones. The field
+ * works only once the page hydrates, so the tap is retried until the days show.
  */
-export async function openMonthGrid(page: Page) {
-  const section = page.locator("section").filter({ has: page.getByRole("heading", { name: T.availability.title }) });
-  const show = section.getByRole("button", { name: T.availability.showCalendar });
-  if (await show.isVisible()) {
-    const hide = section.getByRole("button", { name: T.availability.hideCalendar });
-    await expect(async () => {
-      if (!(await hide.isVisible())) await show.click();
-      await expect(hide).toBeVisible({ timeout: 1000 });
-    }).toPass();
-  }
-  await expect(section.getByRole("button", { name: / — / }).first()).toBeVisible();
-  return section;
+export async function openCalendar(page: Page) {
+  const days = page.locator("button[data-day]");
+  const field = page.locator('#date-panel button[aria-haspopup="dialog"]');
+  await expect(async () => {
+    if ((await field.isVisible()) && !(await page.getByRole("dialog").isVisible())) await field.click();
+    await expect(days.first()).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  return days;
 }
 
-export async function chooseDates(page: Page) {
-  for (let attempt = 0; attempt < 10; attempt += 1) {
-    // The date panel's check-out field: its name is its label and the date, so it is found on a retry too.
-    await page.locator("#date-panel").getByRole("button", { name: new RegExp(`^${T.booking.checkOutLabel}`) }).click();
-    const dialog = page.getByRole("dialog");
-    const days = dialog.locator("button[data-day]");
-    await expect(days.first()).toBeVisible();
-    const total = await days.count();
+/** Indexes of the days that can start a one-night stay: free, with the next day tappable too. */
+export async function freePairs(days: Locator) {
+  const on = await days.evaluateAll((els) => els.map((el) => !(el as HTMLButtonElement).disabled));
+  return on.flatMap((free, i) => (free && on[i + 1] ? [i] : []));
+}
 
-    const free: number[] = [];
-    for (let i = 0; i < total - 1; i += 1) {
-      const [a, b] = await Promise.all([days.nth(i).isEnabled(), days.nth(i + 1).isEnabled()]);
-      if (a && b) free.push(i);
-    }
-    const pick = free[Math.min(4 + attempt * 3, free.length - 1)];
+/** Picks one night some days ahead, trying later ones when no house is free for it. */
+export async function chooseDates(page: Page) {
+  const free = page.locator("[data-room-main]:not([disabled])");
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    const days = await openCalendar(page);
+    // A phone shows one month: near its end there is little left to pick.
+    if ((await freePairs(days)).length < 6) await page.getByRole("button", { name: "ไปเดือนถัดไป" }).click();
+    const pairs = await freePairs(days);
+    const pick = pairs[Math.min(4 + attempt * 3, pairs.length - 1)];
     await days.nth(pick).click();
     await days.nth(pick + 1).click();
-    await dialog.getByRole("button", { name: T.common.done }).click();
-
-    const available = page.getByRole("button", { name: T.rooms.selectThisRoom }).filter({ hasNot: page.locator("[disabled]") });
-    try {
-      await expect(available.first()).toBeEnabled({ timeout: 4000 });
-      return;
-    } catch {
-      // No house free for those nights: try another pair.
-    }
-  }
-  throw new Error("No two consecutive free nights with an available house were found.");
-}
-
-/**
- * Chooses `count` houses. The list starts at one house after the date picker, and a chosen
- * house drops its "select" button, so the next one is always the first enabled "select";
- * "choose another house" shows the rest. With `book`, the last house's "Book Now" opens the
- * guest details (the page has no cart).
- */
-export async function addHouses(page: Page, count: number, { book = false }: { book?: boolean } = {}) {
-  for (let i = 0; i < count; i += 1) {
-    const choose = page.getByRole("button", { name: T.rooms.selectThisRoom, disabled: false });
-    test.skip((await choose.count()) === 0, `needs ${count} houses free for the chosen dates`);
-    await choose.first().click();
-    const dialog = page.getByRole("dialog");
-    // Ready at once: a house priced by guest group opens on its normal-price group.
-    const more = dialog.getByRole("button", { name: T.booking.chooseAnotherHouse });
-    if (book && i === count - 1) {
-      await dialog.getByRole("button", { name: new RegExp(`^${T.common.bookNow}`) }).click();
-      await expect(page.locator('[data-checkout="open"]')).toBeVisible();
-    } else {
-      await more.click();
+    const done = page.getByRole("dialog").getByRole("button", { name: T.bookPage.seeFreeHouses.split("{")[0] });
+    if (await done.isVisible()) {
+      await done.click();
       await expect(page.getByRole("dialog")).toBeHidden();
     }
+    try {
+      await expect(free.first()).toBeVisible({ timeout: 4000 });
+      return;
+    } catch {
+      // No house free for that night: try another.
+    }
+  }
+  throw new Error("No free night with an available house was found.");
+}
+
+/** Ticks (or unticks) a house. The whole row takes the tap, but its photo and its link sit above it, so tap by the tick. */
+export async function tapHouse(main: Locator) {
+  const box = (await main.boundingBox())!;
+  await main.click({ position: { x: box.width - 22, y: box.height / 2 } });
+}
+
+/** The button that moves the guest on: in the summary strip from tablets up, in the bar at the bottom of a phone. */
+export const nextButton = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).filter({ visible: true }).last();
+
+/** The ticked houses. */
+export const chosenHouses = (page: Page) => page.locator('[data-room-main][aria-checked="true"]');
+
+/** Chooses `count` houses. With `book`, จองเลย then opens the guest details (the page has no cart). */
+export async function addHouses(page: Page, count: number, { book = false }: { book?: boolean } = {}) {
+  const chosen = chosenHouses(page);
+  for (let i = 0; i < count; i += 1) {
+    const free = page.locator('[data-room-main][aria-checked="false"]:not([disabled])');
+    test.skip((await free.count()) === 0, `needs ${count} houses free for the chosen dates`);
+    await tapHouse(free.first());
+    await expect(chosen).toHaveCount(i + 1);
+  }
+  if (book) {
+    await nextButton(page, T.common.bookNow).click();
+    await expect(page.locator('[data-checkout="open"]')).toBeVisible();
   }
 }
 

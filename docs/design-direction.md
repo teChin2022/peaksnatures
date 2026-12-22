@@ -194,15 +194,16 @@ Grounded in Emil Kowalski's rules (`emil-design-eng`, `improve-animations`).
   - Keep fades, drop movement.
 - **Remove:** parallax, scroll-linked fades, the scroll progress bar, the
   hero mist loop, and hover lift on cards that are not links.
-- **Settled exceptions, kept:** the `/[slug]` hero entrance and scroll cue,
-  the `SectionMark` rule and the `SectionHeading` reveal.
+- **Settled exceptions:** none left on `/[slug]`. Its hero entrance, scroll
+  cue, `SectionMark` rule, `SectionHeading` reveal and scroll unveils went
+  with the 2026-12-20 redesign (§9).
 
 ## 8. Density by surface
 
 | Surface | Impeccable mode | Density | What comes first |
 |---|---|---|---|
 | Platform home `/` | Persuade | airy | search, real homestays, provinces, how booking goes, real reviews, hosts |
-| Homestay `/[slug]` | Persuade | airy | photos, houses, reviews (settled order) |
+| Homestay `/[slug]` | Persuade | comfortable | name, photos and booking card, houses, then the guest's checks in cards (settled order) |
 | Booking `/[slug]/book` | Operate inside Persuade | comfortable, 44px targets | dates, house, price, status, payment |
 | Host dashboard | Operate | compact, phone-first | today's work: check-ins, slips to verify, new bookings; analytics after |
 | Admin | Operate | dense, mobile first (rows below 768px, tables from md) | queues and exceptions; English-only |
@@ -214,7 +215,90 @@ density change.
 ## 9. Settled decisions (ask before changing)
 
 From earlier sessions with the owner:
-- **`/[slug]` landing (2026-11-05):**
+- **`/[slug]` redesign (2026-12-20, owner's comps `Redesign-Slug-Page.png`
+  and `Slug-Page-Mobile.png`, approved as an HTML mock first; replaces the
+  2026-11-05 landing entry below where they differ):**
+  - Order: name, verified badge, address and rating (a breadcrumb from lg);
+    the photos (a 5-photo grid from lg, a carousel with thumbnails below);
+    tagline, description (2-3 lines, read more), four facts (capacity and
+    the first three amenities); the booking card beside them from lg. Then
+    "เลือกบ้านพักของคุณ"; the amenities strip; the house rules in the same
+    strip (one component); four cards in a row from xl (host,
+    reviews summary, FAQ's first four, "ข้อมูลสำคัญก่อนเข้าพัก"); the map,
+    full width, headed "ที่ที่คุณจะไป" over the homestay's name; check-in
+    and policies (in full) as cards; the footer. No full-screen hero, no
+    numbered chapters, no closing band. (Owner, 2026-12-21: rules moved up
+    from beside the map, host before reviews, the map's topic.)
+  - House cards: one design at every width (owner's crop): an inset photo
+    (33%, 40% from xl) | name, "มี {n} หลัง" badge (rooms.quantity, never
+    "ว่าง": the page knows no dates), guests, tonight's price, filled Pine
+    "เลือกบ้านพัก" to `/book#house-<id>`. Three a row from lg, two from md,
+    one on phones. Open houses first, the popular one leading, then
+    cheapest tonight (owner, 2026-12-22; cheapest led for a few hours that
+    day, so the first price may now be above the "from" price). `/book` leads
+    with the same house and keeps the rest in the order they were added. The
+    popular house is the most-booked one while it is open (`popularRoomId`,
+    `data.ts`); its amber tag sits on the guests line, since beside the name it
+    wrapped and made the card taller.
+  - The booking card's dates and the phone bar's date field open `/book`'s
+    date panel (`#date-panel`); `/book` reads no dates from a link. The
+    comp's guests field is left out: nothing on `/book` takes it.
+  - Headings are bold sans; white cards take `shadow-soft` (as on `/`).
+    No scroll motion: everything is visible at rest.
+  - Below lg a floating Pine Deep bar: price, "วันที่เข้าพัก / เลือกวันที่",
+    a white จองเลย. The header names the place from the first paint; its
+    Book button shows from lg once scrolled.
+  - Footer on `/[slug]` and `/book`: the platform footer's design (Pine
+    Deep, ridge, link columns), the homestay's own content (white-label):
+    its section links (`/book`: back to the landing), the booking tools,
+    policies and legal, contact.
+  - The row of four as the comp draws it (owner, 2026-12-21): reviews are
+    the score beside one guest's words (the quote opens the whole review),
+    not a full review card; the host card has no "last booking" line; the
+    stay times are bold.
+  - Even cards (owner, 2026-12-21: "the data inside the cards is not
+    equal"): the row stood at the before-stay card's height and the reviews
+    card was 149px empty. Reviews add the guests' average per category
+    (star-colour bars, one decimal, only categories someone rated); the
+    host's record is two figures on Mist; "several houses in one booking"
+    moved from the before-stay card to the houses' subtitle; four across
+    from xl, two by two from md (at 1024 a card was ~225px wide). At 1280
+    the largest gap is the FAQ's 29px.
+  - Layout A of the four-card mock (owner, 2026-12-21,
+    `.impeccable/mocks/proto/slug-cards.html`): the host centred, photo
+    over name, contact as rows; reviews: score with stars, the category
+    bars, the latest quote on Mist with initials, province and date; the
+    FAQ's first answer open; the stay times in one box (two tiles once the
+    card is 360px wide) and paying as three numbered steps (quick-only
+    hosts get their own). One even column per card from xl, so a homestay
+    without reviews or FAQ has no empty column; an odd last card spans
+    both columns from md. Layout B (host and reviews as full-width bands)
+    was not chosen.
+  - Real-data mock (owner, 2026-12-22, `.impeccable/mocks/proto/slug-real.html`,
+    built for phones too): the main photo shows clearly behind the top from
+    lg, veiled only where text sits (`BACKDROP_VEIL`, sized so text passes AA
+    over a black photo); the booking card says who gets the money and who
+    confirms (quick-only hosts get their own line); the amenities strip starts
+    after the three in the facts row and, with several houses, says
+    "อาจแตกต่างกันในแต่ละบ้านพัก" (the page can't know what every house has);
+    the quoted review shows up to four of the guest's photos, opening the
+    viewer.
+  - "อ่านเพิ่มเติม" and "ดูทั้งหมด" (owner, 2026-12-22, asked for the FAQ):
+    from lg the description, both strips, the FAQ and the check-in details
+    open in one dialog (`ReadMoreDialog`), as "all reviews" does; in place,
+    the FAQ stretched its whole row of cards (498 → 595px at 1440) and the
+    check-in text pushed the page down 338px. Below lg they still open in
+    place. One rule for all of them, so the same words always do the same.
+  - Copy that had to move: the host's check-in text card is now
+    "รายละเอียดการเช็คอิน" / "Check-in details" (it shared
+    "ข้อมูลสำคัญก่อนเข้าพัก" with the comp's card); the footer's policies
+    link reads "นโยบายของที่พัก" under its "นโยบาย" column. The description
+    clamps at three lines at every width (two let the fade hide the second).
+  - Left out of the comps: the Peaksnature logo and เข้าสู่ระบบ (white-label;
+    guests have no login), "รูปจริงจาก Gallery" and per-house feature chips
+    (no such data).
+- **`/[slug]` landing (2026-11-05; superseded where the 2026-12-20 redesign
+  differs):**
   - Section order: Hero, Gallery, About, Amenities, Houses, Reviews, Host
     and Location, FAQ, House rules, Check-in, Policies, closing band. The
     FAQ moved before the fine print so the reading doesn't end on the
@@ -241,7 +325,10 @@ From earlier sessions with the owner:
     page showed until hydration. The slide-up and the mark's line stay.
   - The verified badge shows only for verified hosts; "last booking" only
     within 30 days.
-  - Blocked hosts show the unavailable notice. Their `/book` redirects to
+  - Blocked hosts, and a homestay with every house closed: the booking card
+    and phone bar keep their layout with the controls off, and the button
+    says "ไม่พร้อมรับจองชั่วคราว" (owner, 2026-12-22; an amber notice alone in
+    the card looked broken). A blocked host's `/book` redirects to
     the landing (owner, 2026-12-02: on `/book` a guest could choose a house
     and "จองเลย" then did nothing).
   - Phones: 3 gallery tiles, then "Show all"; reviews in a swipe row; read
@@ -249,33 +336,46 @@ From earlier sessions with the owner:
   - House rows stack on phones (3:2 photo over the details) and alternate
     photo and details from `md` (owner's pick 2026-11-11, reversing the
     2026-11-05 side-by-side phone layout).
+- **`/book` redesign (2026-12-22, owner's comp; mock and plan approved):**
+  replaces the one-house-first list, the house config dialog, the folded month
+  grid, the date search bar, the desktop dock and the serif on this page.
+  - A photo header (the host's `hero_image_url`) with the name and the address,
+    left on the cards' edge; it scrolls away with the photo. A Mist sheet rises
+    over it with three steps: วันเข้าพัก, บ้านพัก, ยืนยัน.
+  - Two cards: the dates and the houses, side by side from lg. One calendar
+    shows availability and picks the stay; phones get one field that opens it
+    in a sheet. A tap after a full stay starts a new one. The month's name
+    opens the 13 months in the days' own space, by year (owner, 2026-12-22;
+    mock approved), in a house's own calendar too; the arrows stay.
+  - Every house shows at every step, free ones first after dates; a full or
+    closed one stays, greyed and tagged. Tapping a row chooses the house or
+    lets it go, and only with a full stay. Its guests and add-ons are edited in
+    place under it, with the normal-price group already chosen.
+  - One next step, in the strip from md and the Pine Deep bar on phones
+    (DESIGN.md, Navigation). "จองเลย" lives only there.
+  - The page ends in "จองง่าย ใน 3 ขั้นตอน", worded for the host's booking mode,
+    with the stay times and how cancelling works.
+  - Checkout: the same steps, handlers and wording rules as before, in the new
+    look: a summary card beside every step from lg, folded into one line on the
+    details step below it. The done page's summary is the last card on phones.
+  - `calendar_view` demand events now fire when a quarter of the calendar is on
+    screen, or when the phone's sheet opens, so desktop counts start a new
+    baseline on the day this ships.
 - **No cart on `/book` (2026-11-15, replaces the cart tile and cart
-  dialog):** a chosen house shows on its own card (lines with edit and
-  remove). The house dialog ends in "จองเลย" (straight to the guest details
-  with every chosen house) or "เลือกบ้านพักหลังอื่นเพิ่ม".
-- **Mobile sticky booking bar:** nothing chosen, one Forest CTA that carries
-  the dates on a second line (no separate date field); a house chosen for a
-  full stay, a summary and "จองเลย" at the same height. Dates then change
-  from the date panel or the houses heading's "เปลี่ยนวัน".
+  dialog):** a chosen house shows on its own row, and "จองเลย"
+  goes straight to the guest details with every chosen house.
 - **Guest AI assistant on `/book` (owner, 2026-11-19):** only when the host's
-  assistant is approved and on. Phones: an outline "ถาม" button left of the
-  bar's CTA (icon only, 52px, beside the chosen-house summary) and a Pine
-  underlined "ถามผู้ช่วยของที่พัก" link under the date panel, both opening a
-  bottom sheet. From 768px: an outline button (white, Line Strong border,
+  assistant is approved and on. Phones: an icon-only button at the left of
+  the bar and a Pine underlined "ถามผู้ช่วยของที่พัก" link under the houses,
+  both opening a bottom sheet. From 768px: an outline button (white, Line Strong border,
   Pine icon; owner 2026-11-19, so Pine stays the booking CTA's alone) in the
-  bottom-right corner, above the desktop dock while it shows, opening a
+  bottom-right corner, above the summary strip, opening a
   non-modal 380px panel on the right, no scrim; it pushes the page from
   1024px. Applied dates ring the date panel once. Replies are plain text;
-  dates go through the cart and `dates-picked`, like the picker's Done.
-- **One house first (2026-11-15):** after a date picker's Done the house
-  list shows one house (the one picked on the availability calendar, else
-  the chosen ones, else the first free), with "ดูบ้านพักหลังอื่น" /
-  "จองบ้านพักเพิ่ม" for the rest. Without a full stay every house shows.
-  From the availability calendar, Done also opens that house's dialog.
+  dates go through the cart, and a suggested house is chosen on the page with
+  its options open.
 - **New dates and chosen houses:** a chosen house the stay no longer fits is
   removed (or cut to its free units) and named in a notice.
-- **House-card "เลือกบ้านพักนี้":** disabled until both check-in and
-  check-out are chosen.
 - **Image delete control:** the always-visible top-right X badge
   (`pointer-fine:` hover only on mouse).
 - **Vocabulary:** บ้านพัก / House, never ห้องพัก / Room, in copy. Thai counts
@@ -342,7 +442,7 @@ From earlier sessions with the owner:
   line. The language switcher on `/`, `/[slug]` and `/book` is a "TH / EN"
   text button, one tap to switch (owner, 2026-12-15; flag emoji before).
   The landing's xl booking menu is named "การจองของฉัน" / "My booking";
-  `/book` keeps the icon. The landing's header links have their own labels
+  `/book` says it too from md (2026-12-22). The landing's header links have their own labels
   (`landing.nav`): Thai as the section titles, English short (Photos, About,
   Houses, Reviews, Host, FAQ), so both fit the 1280px row.
 - **Pine on `/[slug]` (2026-12-15, after the critique):** filled Pine is the
@@ -405,19 +505,18 @@ From earlier sessions with the owner:
   F16/F21/F25/F26/F27/F34/F35, owner's wording):** reopened F10: the rate
   table's base row is "ราคาปกติ" / "Standard rate", and the season covering
   today (the one the house card prices by) is tagged "ใช้อยู่ตอนนี้" / "In
-  effect now"; the card keeps "ราคา". Reopened F25: /book's "before you
-  stay" always has the cancellation card; at 0 days it carries the homestay
-  page's "contact the host" line. Houses full for the chosen stay are named
-  under the list, each with "วันว่าง & ราคา". The checkout header leads with
+  effect now"; the card keeps "ราคา". Reopened F25: /book's closing
+  band always says how cancelling works; at 0 days it carries the homestay
+  page's "contact the host" line. Houses full for the chosen stay stay in the
+  list, tagged, each with "ดูวันว่างและราคา". The checkout header leads with
   dates · nights · house (homestay name in front only from 768px); the same
   line sits under the amount to transfer, the details form shows the house
   and the total, and a note under "ยืนยันและชำระ" says the house is held
   for 10 minutes. The PromptPay name is labelled "เจ้าของที่พัก" (it is the
-  host's profile name, not checked against the account). The calendar's
-  house button says "เลือกบ้านพักนี้", as the card does. The done page's
+  host's profile name, not checked against the account). The done page's
   "กลับหน้าที่พัก" opens `/[slug]` and forgets the tab's saved stay.
 - **`/book` layout round (2026-12-16, /book critique F14/F11/F22/F30,
-  owner):** reopened F14: below 768px the month availability grid starts
+  owner; the grid it describes went with the redesign of 2026-12-22):** reopened F14: below 768px the month availability grid starts
   folded under its heading before dates too ("ดูปฏิทินว่างทั้งเดือน" opens
   it), so the houses follow the date search; from 768px it shows until a full
   stay is chosen, and a full stay folds it at every width (2026-11-17). The
@@ -428,12 +527,10 @@ From earlier sessions with the owner:
   outline), not on the photo. Grid days are 44px on phones (the calendar's
   padding moves to the card, as in the date picker).
 - **`/book` polish round (2026-12-16, /book critique F6/F12/F13/F17-F20/
-  F23/F24/F29/F33):** once a house is chosen, the other houses' "เลือก
-  บ้านพักนี้" is an outline, so จองเลย is the one filled Pine button (the
-  label stays: one label for one act, F21). Guest dialog buttons share one
+  F23/F24/F29/F33):** จองเลย is the one filled Pine button once a house is
+  chosen. Guest dialog buttons share one
   pill (`pill-classes.ts`: 15px medium, 48px, no shadow, colour transition).
-  Rate-table prices are the serif at 400 with lining figures, like the card.
-  Partly booked grid days carry a small amber dot, in the legend too. Thai
+    Partly booked grid days carry a small amber dot, in the legend too. Thai
   headings on /book are not tracked; the grid card has no shadow at rest;
   dialog descriptions are Ink 2; the AI panel's notes are 14px; the popular
   tag is amber-100/amber-800; "EN" over the hero photo is full white.

@@ -90,13 +90,13 @@ describe("RoomRateTable", () => {
     expect(container.textContent).not.toContain("seasonNow");
   });
 
-  it("sets every price in the serif at regular weight with lining figures, as the house card does (critique 2026-12-16, F19)", () => {
+  it("sets every price in bold sans with lining figures, as the house row does (redesign 2026-12-22)", () => {
     act(() => root.render(createElement(RoomRateTable, { room, seasonalPrices: [season("s1", "2026-03-01", 1800)], specialPrices: [] })));
     const prices = [...container.querySelectorAll("span")].filter((s) => /^\+?฿/.test(s.textContent ?? ""));
     expect(prices).toHaveLength(2);
     for (const p of prices) {
-      expect(p.className).toMatch(/\bfont-serif\b/);
-      expect(p.className).not.toMatch(/font-bold/);
+      expect(p.className).toMatch(/\bfont-bold\b/);
+      expect(p.className).not.toMatch(/font-serif/);
       expect(p.className).toMatch(/\blining-nums\b/);
       expect(p.className).toMatch(/\btabular-nums\b/);
     }

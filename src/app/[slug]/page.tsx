@@ -4,7 +4,6 @@ import { getTranslations } from "next-intl/server";
 import { resolveSlugRedirect } from "@/lib/slug-redirect";
 import { richTextToPlainText } from "@/lib/sanitize";
 import { bookingPath } from "@/lib/booking-path";
-import { isMapEmbedUrl } from "@/lib/map-links";
 import { allowsNormal, guestBookingModeOf } from "@/lib/quick-booking";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { cardPrice, homestayPrice } from "@/lib/room-rates";
@@ -12,23 +11,19 @@ import { lodgingPrices } from "@/lib/lodging-prices";
 import { galleryPhotos } from "@/lib/gallery-layout";
 import { BookingHeader } from "@/components/booking/booking-header";
 import { BookingFooter } from "@/components/booking/booking-footer";
-import { LandingHero } from "@/components/booking/landing-hero";
-import { AboutSection, ListSection } from "@/components/booking/about-section";
-import { GallerySection } from "@/components/booking/gallery-section";
-import { HostLocationSection } from "@/components/booking/host-location-section";
+import { FACT_AMENITIES, LandingIntro } from "@/components/booking/landing-hero";
+import { AmenityStrip, RulesStrip } from "@/components/booking/about-section";
+import { HostCard, LocationCard } from "@/components/booking/host-location-section";
 import { CheckInInfoSection } from "@/components/booking/check-in-info-section";
 import { PoliciesSection } from "@/components/booking/policies-section";
 import { FaqSection } from "@/components/booking/faq-section";
-import { LandingBookBar, LandingCta } from "@/components/booking/landing-cta";
+import { LandingBookBar, LandingBookCard } from "@/components/booking/landing-cta";
 import { PageViewTracker } from "@/components/booking/page-view-tracker";
-import { SectionMark } from "@/components/booking/section-mark";
-import { RevealScope } from "@/components/booking/reveal";
 import { RespectReducedMotion } from "@/components/respect-reduced-motion";
 import { ReviewsDisplay } from "@/components/reviews/reviews-display";
-import { LandingRooms, type LandingRoom } from "@/components/booking/landing-rooms";
+import { BeforeStayCard, LandingRooms, type LandingRoom } from "@/components/booking/landing-rooms";
 import { JsonLd } from "@/components/seo/json-ld";
-import { Breadcrumbs } from "@/components/seo/breadcrumbs";
-import { SITE_NAME, SITE_URL } from "@/lib/seo";
+import { SITE_URL } from "@/lib/seo";
 import { homestayCapacity } from "@/lib/homestay-capacity";
 import { getHomestayData, homestayMetadata, notFoundMetadata, readLocale } from "./data";
 
@@ -67,29 +62,30 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
     notFound();
   }
 
-  const { homestay, rooms, seasonalPrices, reviews, averageRating, categoryAverages, reviewCount, totalBookings, lastBookingDate, amenityIcons, prohibitionIcons, bookingDisabled, province } = data;
+  const { homestay, rooms, seasonalPrices, reviews, averageRating, categoryAverages, reviewCount, totalBookings, amenityIcons, prohibitionIcons, bookingDisabled, popularRoomId } = data;
 
   const activeRooms = rooms.filter((r) => r.is_active);
-  // No open house means nothing to book: the landing shows the booking-off notice instead of Book links. /book is unchanged.
+  // No open house means nothing to book: the landing's Book buttons are off and say so. /book is unchanged.
   const canBook = !bookingDisabled && activeRooms.length > 0;
   // Every price on the page is tonight's (Bangkok): the season covering today, else the base price.
   const today = billingTodayStr();
-  const barPrice = homestayPrice(activeRooms, seasonalPrices, today);
+  // With every house closed, the closed ones' price, as their cards show: the booking card keeps its layout.
+  const barPrice = homestayPrice(activeRooms.length > 0 ? activeRooms : rooms, seasonalPrices, today);
   const bookHref = bookingPath(homestay.slug);
   // Same rule as /book's tutorial: only a host without slip bookings loses the "confirmed automatically" line.
   const quickOnly = !allowsNormal(guestBookingModeOf(homestay.host));
-  const photos = galleryPhotos(homestay.gallery || [], activeRooms.map((r) => r.images ?? []));
-  // Every house, bookable ones first as on the booking page; only the fields the cards show.
-  const landingRooms: LandingRoom[] = [...activeRooms, ...rooms.filter((r) => !r.is_active)].map((r) => {
+  // The main photo leads the photos now that no full-screen hero shows it (redesign 2026-12-20).
+  const photos = [...new Set([homestay.hero_image_url, ...galleryPhotos(homestay.gallery || [], activeRooms.map((r) => r.images ?? []))].filter((u): u is string => Boolean(u)))];
+  // Every house; only the fields the cards show.
+  const landingRooms: LandingRoom[] = rooms.map((r) => {
     // The same price as the house card on /book.
     const price = cardPrice(r.price_per_night, seasonalPrices.filter((s) => s.room_id === r.id), today);
     return {
       id: r.id,
       name: r.name,
-      // Sanitized by getHomestayData; an editor left empty ("<p></p>") has no text and counts as none.
-      description: richTextToPlainText(r.description) ? r.description : null,
       price,
       max_guests: r.max_guests,
+      quantity: r.quantity,
       images: r.images ?? [],
       is_active: r.is_active,
     };
@@ -148,11 +144,6 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
     }));
   }
 
-  const breadcrumbItems = [
-    { label: SITE_NAME, href: "/" },
-    { label: homestay.name },
-  ];
-
   const faqItems = (homestay.faq || []).filter(
     (f) => f.question?.trim() && f.answer?.trim(),
   );
@@ -169,22 +160,20 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
     : null;
 
   const tl = await getTranslations("landing");
-  // Section links: the header's xl row, and the phone menu above the booking tools. The numbered
-  // chapters only, in page order (the fine print is reached from them: critique 2026-12-15), and
-  // only to the sections that render: each one hides itself when empty.
-  // Their own labels, not the section titles: the English titles were too long for the 1280px header row (owner,
-  // 2026-12-15). Thai reads as the titles do.
+  const hasPolicies = Boolean(richTextToPlainText(homestay.policies));
+  // Section links: the header's xl row, the phone menu and the footer's first column. Only the sections that render:
+  // each one hides itself when empty. Their own labels, not the section titles: the English titles were too long for
+  // the 1280px header row (owner, 2026-12-15).
   const navItems = [
-    ...(photos.length > 0 ? [{ href: "#gallery", label: tl("nav.photos") }] : []),
     { href: "#about", label: tl("nav.about") },
     ...(landingRooms.length > 0 ? [{ href: "#rooms", label: tl("nav.houses") }] : []),
-    ...(reviewCount > 0 ? [{ href: "#reviews", label: tl("nav.reviews") }] : []),
     { href: "#host", label: tl("nav.host") },
+    ...(reviewCount > 0 ? [{ href: "#reviews", label: tl("nav.reviews") }] : []),
     ...(faqItems.length > 0 ? [{ href: "#faq", label: tl("nav.faq") }] : []),
   ];
 
   return (
-    <div className="min-h-screen bg-mist">
+    <div className="relative min-h-screen bg-mist">
       <JsonLd data={lodgingLd} id="ld-lodging" />
       {faqLd && <JsonLd data={faqLd} id="ld-faq" />}
       <PageViewTracker homestayId={homestay.id} />
@@ -198,51 +187,58 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
         navItems={navItems}
         price={barPrice}
       />
-      {/* Fixed to the bottom on phones; this early in the page so screen readers meet it before the footer. */}
+      {/* Fixed to the bottom below lg; this early in the page so screen readers meet it before the footer. */}
       <LandingBookBar bookHref={bookHref} price={barPrice} bookingDisabled={!canBook} />
 
       <RespectReducedMotion>
-      {/* Resets the counter that numbers each SectionMark. */}
-      <main className="[counter-reset:landing-section]">
-        {/* Scroll entrances for the photos, stars and closing band below (globals.css "Landing motion"). */}
-        <RevealScope>
-        <Breadcrumbs items={breadcrumbItems} visuallyHidden />
-        <LandingHero
+      {/* The redesign of 2026-12-20 (owner's comp): the place and its booking card, the houses, then everything a guest
+          checks before booking in cards. Every card hides itself when the host left it empty. */}
+      <main className="pb-14 lg:pb-16">
+        <LandingIntro
           name={homestay.name}
           tagline={homestay.tagline}
-          province={province}
-          heroImageUrl={homestay.hero_image_url}
-          discoverHref={photos.length > 0 ? "#gallery" : "#about"}
-          bookingDisabled={!canBook}
-        />
-
-        {/* What guests decide on comes first: photos, the place, its houses, reviews. Then host, map and the fine print. */}
-        <GallerySection images={photos} name={homestay.name} />
-
-        <AboutSection
-          description={homestay.description}
-          maxGuests={homestayCapacity(activeRooms)}
+          description={richTextToPlainText(homestay.description) ? homestay.description : ""}
           location={homestay.location}
-          hasMap={isMapEmbedUrl(homestay.map_embed_url)}
-        />
-        <ListSection kind="amenity" labels={homestay.amenities} icons={amenityIcons} />
-
-        <LandingRooms
-          rooms={landingRooms}
-          bookHref={bookHref}
-          bookingDisabled={!canBook}
-          quickOnly={quickOnly}
-          checkInTime={homestay.check_in_time}
-          checkOutTime={homestay.check_out_time}
-          cancellationDays={homestay.host.cancellation_days ?? 0}
-          hasPolicies={Boolean(richTextToPlainText(homestay.policies))}
+          photos={photos}
+          heroImageUrl={homestay.hero_image_url}
+          verified={homestay.host.is_verified}
+          averageRating={averageRating}
+          reviewCount={reviewCount}
+          maxGuests={homestayCapacity(activeRooms)}
+          amenities={homestay.amenities}
+          amenityIcons={amenityIcons}
+          bookCard={<LandingBookCard bookHref={bookHref} price={barPrice} bookingDisabled={!canBook} quickOnly={quickOnly} />}
         />
 
-        {/* Results only: writing a review starts from the booking page's menu. */}
-        {reviewCount > 0 && (
-          <section id="reviews" className="bg-pine-mist scroll-mt-20 py-14 md:py-20 lg:py-28">
-            <div className="mx-auto max-w-6xl px-4 sm:px-6">
-              <SectionMark />
+        <LandingRooms rooms={landingRooms} bookHref={bookHref} bookingDisabled={!canBook} severalHouses={activeRooms.length > 1} popularRoomId={popularRoomId} />
+
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          {/* After the ones the facts row already shows: a place with three amenities had the same three twice (owner, 2026-12-22). */}
+          <AmenityStrip
+            labels={homestay.amenities.slice(FACT_AMENITIES)}
+            icons={amenityIcons?.slice(FACT_AMENITIES)}
+            severalHouses={activeRooms.length > 1}
+          />
+          {/* Under the amenities (owner, 2026-12-21): what the place has, then what it asks. */}
+          <RulesStrip labels={homestay.prohibitions} icons={prohibitionIcons} />
+
+          {/* Four across from xl: at 1024 each card was ~225px and the row stood 416px tall around one long card.
+              Host first, then reviews (owner, 2026-12-21). One even column per card shown (layout A, owner
+              2026-12-21): a fixed four left a homestay without reviews an empty last column. Two by two from md, an
+              odd last card full width. */}
+          <div className="grid gap-3.5 pt-6 md:grid-cols-2 md:max-xl:[&>:last-child:nth-child(odd)]:col-span-2 lg:gap-5 lg:pt-8 xl:grid-flow-col xl:grid-cols-none xl:auto-cols-fr">
+            <HostCard
+              hostName={homestay.host.name}
+              hostPhone={homestay.host.phone}
+              facebookUrl={homestay.facebook_url}
+              lineId={homestay.line_id}
+              hostAvatarUrl={homestay.host.avatar_url}
+              isVerified={homestay.host.is_verified}
+              hostCreatedAt={homestay.host.created_at}
+              totalBookings={totalBookings}
+            />
+            {/* Results only: writing a review starts from the booking menu. */}
+            {reviewCount > 0 && (
               <ReviewsDisplay
                 reviews={reviews}
                 averageRating={averageRating}
@@ -250,47 +246,37 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
                 categoryAverages={categoryAverages}
                 homestayId={homestay.id}
               />
-            </div>
-          </section>
-        )}
+            )}
+            <FaqSection items={homestay.faq} />
+            <BeforeStayCard
+              checkInTime={homestay.check_in_time}
+              checkOutTime={homestay.check_out_time}
+              cancellationDays={homestay.host.cancellation_days ?? 0}
+              quickOnly={quickOnly}
+              hasPolicies={hasPolicies}
+              bookingDisabled={!canBook}
+            />
+          </div>
 
-        <HostLocationSection
-          hostName={homestay.host.name}
-          hostPhone={homestay.host.phone}
-          facebookUrl={homestay.facebook_url}
-          lineId={homestay.line_id}
-          hostAvatarUrl={homestay.host.avatar_url}
-          isVerified={homestay.host.is_verified}
-          hostCreatedAt={homestay.host.created_at}
-          totalBookings={totalBookings}
-          lastBookingDate={lastBookingDate}
-          location={homestay.location}
-          mapEmbedUrl={homestay.map_embed_url}
-        />
-
-        {/* The FAQ before the fine print, so the reading doesn't end on the no-refund line (owner, re-critique 2026-12-16). */}
-        <FaqSection items={homestay.faq} />
-
-        {/* House rules lead the fine print (owner, 2026-12-13). */}
-        <ListSection kind="rule" labels={homestay.prohibitions} icons={prohibitionIcons} />
-
-        {/* Check-in, then policies, in the FAQ's reading column. Side by side, the clamped check-in sat beside policies
-            shown in full and left an 860px hole (owner, final polish 2026-12-15). Each renders nothing when empty. */}
-        <div className="mx-auto grid max-w-[820px] gap-14 px-4 pb-14 empty:hidden sm:px-6 md:pb-20 lg:pb-28">
-          <CheckInInfoSection content={homestay.check_in_info} />
-          <PoliciesSection content={homestay.policies} />
+          {/* The map, then the fine print, in full width cards; each renders nothing when empty. */}
+          <div className="grid gap-3.5 pt-3.5 empty:hidden lg:gap-5 lg:pt-5">
+            <LocationCard homestayName={homestay.name} location={homestay.location} mapEmbedUrl={homestay.map_embed_url} />
+            <CheckInInfoSection content={homestay.check_in_info} />
+            <PoliciesSection content={homestay.policies} />
+          </div>
         </div>
-
-        <LandingCta bookHref={bookHref} bookingDisabled={!canBook} imageUrl={homestay.hero_image_url} quickOnly={quickOnly} name={homestay.name} />
-        </RevealScope>
       </main>
       </RespectReducedMotion>
 
       <BookingFooter
         homestayName={homestay.name}
+        slug={homestay.slug}
         logoUrl={homestay.logo_url}
+        tagline={homestay.tagline}
         location={homestay.location}
         hostPhone={homestay.host.phone}
+        aboutLinks={navItems}
+        hasPolicies={hasPolicies}
         socialLinks={{
           facebook_url: homestay.facebook_url,
           tiktok_url: homestay.tiktok_url,
@@ -298,8 +284,8 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           line_id: homestay.line_id,
         }}
       />
-      {/* Room under the fixed Book bar at the very bottom, in the footer's color. */}
-      <div aria-hidden className="h-[calc(5rem+env(safe-area-inset-bottom))] bg-pine-deep md:hidden" />
+      {/* Room under the floating Book bar at the very bottom, in the footer's color. */}
+      <div aria-hidden className="h-[calc(6rem+env(safe-area-inset-bottom))] bg-pine-deep lg:hidden" />
     </div>
   );
 }

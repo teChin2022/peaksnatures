@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
-import { act, createElement, type ComponentProps } from "react";
+import { act, createElement, Fragment, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HostLocationSection } from "@/components/booking/host-location-section";
+import { HostCard, LocationCard } from "@/components/booking/host-location-section";
 
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key, useLocale: () => "en" }));
 
@@ -26,33 +26,48 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const render = (props: Partial<ComponentProps<typeof HostLocationSection>>) =>
+type Props = ComponentProps<typeof HostCard> & ComponentProps<typeof LocationCard>;
+// Both cards, as the page renders them (the host in the row of four, the map full width under it).
+const render = (props: Partial<Props>) => {
+  const { homestayName = "Baan Mon Mok", location = "Chiang Mai", mapEmbedUrl = null, ...host } = props;
   act(() =>
     root.render(
-      createElement(HostLocationSection, {
-        hostName: "Somchai Jaidee",
-        hostPhone: null,
-        facebookUrl: null,
-        hostAvatarUrl: null,
-        isVerified: true,
-        hostCreatedAt: "2024-01-01T00:00:00Z",
-        totalBookings: 12,
-        lastBookingDate: null,
-        location: "Chiang Mai",
-        mapEmbedUrl: null,
-        ...props,
-      }),
+      createElement(
+        Fragment,
+        null,
+        createElement(HostCard, {
+          hostName: "Somchai Jaidee",
+          hostPhone: null,
+          facebookUrl: null,
+          hostAvatarUrl: null,
+          isVerified: true,
+          hostCreatedAt: "2024-01-01T00:00:00Z",
+          totalBookings: 12,
+          ...host,
+        }),
+        createElement(LocationCard, { homestayName, location, mapEmbedUrl }),
+      ),
     ),
   );
+};
 
 // Re-critique 2026-12-16 (F2): a share link (maps.app.goo.gl) became an iframe Google and the CSP refuse: a blank box.
-describe("HostLocationSection map", () => {
+describe("LocationCard", () => {
   const embed = "https://www.google.com/maps/embed?pb=!1m18!2d98.88!3d19.12";
 
   it("embeds a Google Maps embed link, with the address and directions under it", () => {
     render({ mapEmbedUrl: embed });
     expect(container.querySelector("iframe")?.getAttribute("src")).toBe(embed);
     expect(container.querySelector("#location")?.textContent).toContain("Chiang Mai");
+  });
+
+  // Owner, 2026-12-21: the map got a topic like the cards above it, the homestay's name under it.
+  it("heads the map with where you'll be and the homestay's name", () => {
+    render({ mapEmbedUrl: embed });
+    const heading = container.querySelector("#location h2")!;
+    expect(heading.textContent).toBe("whereYoullBe");
+    expect(heading.nextElementSibling?.textContent).toBe("Baan Mon Mok");
+    expect(container.querySelectorAll("#location h2")).toHaveLength(1);
   });
 
   it("shows no map card for a link that isn't a Maps embed, as for a host without a map", () => {
@@ -62,7 +77,7 @@ describe("HostLocationSection map", () => {
   });
 });
 
-describe("HostLocationSection trust signals", () => {
+describe("HostCard", () => {
   // The footer below wrote 062-206-6259 while this card wrote 0622066259 (critique 2026-12-13).
   it("shows the phone as the footer does, 062-206-6259, and calls the number as stored", () => {
     render({ hostPhone: "0622066259" });
@@ -71,14 +86,16 @@ describe("HostLocationSection trust signals", () => {
     expect(call.getAttribute("href")).toBe("tel:0622066259");
   });
 
-  // Critique 2026-12-15 (F2): a filled Pine phone button sat on screen with the Pine Book bar.
-  it("keeps Pine for booking: the phone is an outline pill like the chat", () => {
+  // Critique 2026-12-15 (F2): a filled Pine phone button sat on screen with the Pine Book bar. Layout A (owner,
+  // 2026-12-21): the phone and the chat are rows alike, their icons on Pine Mist.
+  it("keeps Pine for booking: the phone is a row like the chat, its icon on Pine Mist", () => {
     render({ hostPhone: "0622066259", facebookUrl: "https://www.facebook.com/baanmonmok" });
     const call = container.querySelector('a[href^="tel:"]')!;
     const chat = container.querySelector('a[href="https://m.me/baanmonmok"]')!;
     expect(call.className).not.toMatch(/\bbg-pine\b/);
-    expect(call.className).toContain("border-line-strong");
-    expect(call.className.replace(/\s+/g, " ")).toBe(chat.className.replace(/\s+/g, " ").replace("shrink-0 ", ""));
+    expect(call.className).toBe(chat.className);
+    expect(call.querySelector("span")!.className).toMatch(/\bbg-pine-mist\b/);
+    expect(call.querySelector('[class*="bg-pine "], [class$="bg-pine"]')).toBeNull();
   });
 
   it("offers a Messenger chat beside the phone, opening outside the page, and no LINE button", () => {
@@ -145,21 +162,23 @@ describe("HostLocationSection trust signals", () => {
     expect(initials.className).toMatch(/\btext-ink\b/);
   });
 
-  it("marks the last booking with a quiet ink dot, not Pine", () => {
-    render({ lastBookingDate: "2026-11-01T00:00:00Z" });
-    const line = [...container.querySelectorAll("p")].find((p) => p.textContent?.includes("lastBooking"))!;
-    const dot = line.querySelector("span[aria-hidden]")!;
-    expect(dot.className).toMatch(/\bbg-ink-2\b/);
-    expect(dot.className).not.toMatch(/\bbg-pine\b/);
-  });
-
-  it("shows a last booking from the past 30 days", () => {
-    render({ lastBookingDate: "2026-10-26T03:00:00Z" });
-    expect(container.textContent).toContain("lastBooking");
-  });
-
-  it("hides a last booking older than 30 days: a stale date reads as a quiet listing", () => {
-    render({ lastBookingDate: "2026-09-26T03:00:00Z" });
+  // The comp has no "last booking" line (owner, 2026-12-21): the card is the host, their record and their contact.
+  it("shows no last-booking line", () => {
+    render({});
     expect(container.textContent).not.toContain("lastBooking");
+  });
+
+  // Owner, 2026-12-21: the record as two figures filled the card that sat half empty; it had wrapped mid-line.
+  const stats = () => [...container.querySelectorAll("#host .bg-mist > p")].map((p) => [...p.children].map((c) => c.textContent));
+  it("gives the time hosting and the bookings each as a number over its label", () => {
+    render({ hostCreatedAt: "2026-01-01T00:00:00Z", totalBookings: 1234 });
+    expect(stats()).toEqual([["10", "monthsHosting"], [(1234).toLocaleString(), "totalBookings"]]);
+    render({ hostCreatedAt: "2024-01-01T00:00:00Z" });
+    expect(stats()[0]).toEqual(["2", "yearsHosting"]);
+  });
+
+  it("says a host new this month in words, and leaves out zero bookings", () => {
+    render({ hostCreatedAt: "2026-11-01T00:00:00Z", totalBookings: 0 });
+    expect(stats()).toEqual([["monthsHosting"]]);
   });
 });

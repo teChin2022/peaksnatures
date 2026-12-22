@@ -3,233 +3,286 @@
 import { Fragment, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Banknote, CalendarX, Clock, House, Users } from "lucide-react";
+import { ArrowRight, BedDouble, CalendarClock, CircleCheck, House, LogIn, LogOut, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { SectionHeading, SectionMark } from "@/components/booking/section-mark";
-import { ExpandableText } from "@/components/booking/expandable-text";
 import { PhotoViewer } from "@/components/booking/gallery-section";
 
 /** The fields a landing house card shows; the page sends nothing more to the browser. */
 export interface LandingRoom {
   id: string;
   name: string;
-  /** Sanitized rich text (getHomestayData), or null when it has no text. */
-  description: string | null;
   /** The house's price tonight (cardPrice), as its card on /book shows it. */
   price: number;
   max_guests: number;
+  /** rooms.quantity: how many houses of this kind there are. */
+  quantity: number;
   images: string[];
   is_active: boolean;
 }
 
 interface LandingRoomsProps {
-  /** Bookable houses first, then closed ones, as on the booking page. */
+  /** Shown open houses first, the popular one leading, then the cheapest tonight. */
   rooms: LandingRoom[];
-  /** The booking page. /book picks dates first and can't preselect a house, so the link says "check availability". */
+  /** The booking page; a card's button lands on its own card there (#house-<id>). */
   bookHref: string;
-  /** The host can't take bookings: the houses show without a link. */
+  /** The host can't take bookings: the houses show without a button. */
   bookingDisabled?: boolean;
-  /** The host takes quick bookings only and confirms by hand, so the payment note can't promise automatic confirmation. */
-  quickOnly?: boolean;
-  /** homestays.check_in_time / check_out_time ("14:00"), shown as /book's "before you stay" shows them. */
-  checkInTime?: string | null;
-  checkOutTime?: string | null;
-  /** hosts.cancellation_days: free cancellation up to this many days before check-in; 0 means no such promise. */
-  cancellationDays?: number;
-  /** The host wrote policies (the #policies section renders): the cancellation row links to them. */
-  hasPolicies?: boolean;
+  /** Two or more open houses: the subtitle says they fit one booking (re-critique 2026-12-16, F5). */
+  severalHouses?: boolean;
+  /** The most-booked open house (data.ts), tagged and first, as on /book. */
+  popularRoomId?: string | null;
 }
 
-/** Every house with its normal price. Booking itself happens on /book. */
-export function LandingRooms({
-  rooms,
-  bookHref,
-  bookingDisabled = false,
-  quickOnly = false,
-  checkInTime = null,
-  checkOutTime = null,
-  cancellationDays = 0,
-  hasPolicies = false,
-}: LandingRoomsProps) {
+/**
+ * Every house with tonight's price (redesign 2026-12-20): the same card on every width, one a row on phones, two on
+ * tablets, three from lg. The photo sits inset and wide enough to show a landscape shot; the popular house leads as on
+ * /book, then the cheapest (owner, 2026-12-22). The badge counts the houses of a kind, never "free":
+ * the page knows no dates yet (owner's pick, 2026-12-20).
+ */
+export function LandingRooms({ rooms, bookHref, bookingDisabled = false, severalHouses = false, popularRoomId = null }: LandingRoomsProps) {
   const t = useTranslations("rooms");
-  const tb = useTranslations("booking");
   const tc = useTranslations("common");
-  const ta = useTranslations("about");
   const tav = useTranslations("availability");
-  const th = useTranslations("hero");
   const tg = useTranslations("gallery");
+  const th = useTranslations("home.hero");
   // The house whose photos are open, and which one shows.
   const [viewer, setViewer] = useState<{ room: LandingRoom; index: number } | null>(null);
 
   if (rooms.length === 0) return null;
-
-  const times = [checkInTime && tb("checkInTime", { time: checkInTime }), checkOutTime && tb("checkOutTime", { time: checkOutTime })].filter(
-    (time): time is string => Boolean(time),
+  const sorted = [...rooms].sort(
+    (a, b) =>
+      Number(b.is_active) - Number(a.is_active) ||
+      Number(b.id === popularRoomId) - Number(a.id === popularRoomId) ||
+      a.price - b.price,
   );
 
   return (
-    <section id="rooms" className="scroll-mt-20 pb-14 md:pb-20 lg:pb-28">
-      <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <SectionMark />
-        <SectionHeading>{t("title")}</SectionHeading>
-        {/* What a guest weighs before picking a house: how paying works (no deposit claim: deposits change by month),
-            then the stay times and the free-cancellation window as /book's "before you stay" words them, each only
-            when the host set it. */}
+    <section id="rooms" className="mx-auto max-w-7xl scroll-mt-20 px-4 pt-10 sm:px-6 lg:px-8 lg:pt-12">
+      <div className="mb-[18px] flex items-center gap-3.5">
+        <BedDouble aria-hidden className="size-9 shrink-0 text-pine" strokeWidth={1.75} />
+        <div className="min-w-0">
+          <h2 className="text-[22px] leading-snug font-bold text-ink">{t("chooseTitle")}</h2>
+          {/* Beside the houses, not in the before-stay card, where it made the row's tallest card taller (owner, 2026-12-21). */}
+          <p className="text-sm text-ink-2">{t(severalHouses && !bookingDisabled ? "severalHouses" : "chooseSubtitle")}</p>
+        </div>
         {!bookingDisabled && (
-          <ul className="mt-4 max-w-xl space-y-2 text-[15px] leading-relaxed text-ink-2">
-            <li className="flex gap-3">
-              <Banknote className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
-              <span>
-                {/* Breaks only at the copy's spaces, so a Thai phrase never splits across lines. */}
-                {t(quickOnly ? "paymentNoteQuick" : "paymentNote").split(" ").map((phrase, i) => (
-                  <Fragment key={i}>
-                    {i > 0 && " "}
-                    <span className="inline-block">{phrase}</span>
-                  </Fragment>
-                ))}
-              </span>
-            </li>
-            {/* Several houses go in one booking, in both modes (/book's group booking; re-critique 2026-12-16). */}
-            {rooms.length > 1 && (
-              <li className="flex gap-3">
-                <House className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
-                <span>{t("severalHouses")}</span>
-              </li>
-            )}
-            {times.length > 0 && (
-              <li className="flex gap-3">
-                <Clock className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
-                <span>
-                  {times.map((time, i) => (
-                    <Fragment key={time}>
-                      {i > 0 && " · "}
-                      <span className="whitespace-nowrap">{time}</span>
-                    </Fragment>
-                  ))}
-                </span>
-              </li>
-            )}
-            {/* Always said (critique 2026-12-15): at 0 days the cancel API refuses guests, and the host's refund terms
-                sat clamped in Policies. Checkout states the same fact. */}
-            <li className="flex gap-3">
-              <CalendarX className="mt-[3px] size-[18px] shrink-0 text-pine" aria-hidden="true" />
-              <span>
-                {cancellationDays > 0 ? tb("cancellationPolicyNote", { days: cancellationDays }) : t.rich("cancellationNone", { nw: (chunks) => <span className="whitespace-nowrap">{chunks}</span> })}
-                {hasPolicies && (
-                  <>
-                    {" "}
-                    <a
-                      href="#policies"
-                      className="whitespace-nowrap rounded-sm font-medium text-pine underline underline-offset-4 hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
-                    >
-                      {t("readPolicies")}
-                    </a>
-                  </>
-                )}
-              </span>
-            </li>
-          </ul>
+          <Link
+            href={bookHref}
+            className="ml-auto hidden shrink-0 items-center gap-1 self-end rounded-sm text-sm font-semibold text-pine hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 lg:inline-flex"
+          >
+            {t("viewAllDates")}
+            <ArrowRight aria-hidden className="size-4" />
+          </Link>
         )}
+      </div>
 
-        <div className="mt-9 grid gap-6">
-          {rooms.map((room, i) => (
-            // Phones stack the photo (3:2) over the details (the owner's choice, 2026-11-11, so prices line up down the page).
-            // From md the photo fills one side of the card, sides alternating. Without a photo the frame stays from md so
-            // the sides keep alternating, and on phones the details take the whole card.
-            // 320, not 400: a short description left a 120-150px hole above the price (critique 2026-12-15).
-            <article key={room.id} className="grid overflow-hidden rounded-[20px] bg-white md:min-h-[320px] md:grid-cols-[1.15fr_1fr]">
-              <div
-                // Unveils as it scrolls in (RevealScope); the card's own corners clip it.
-                data-reveal-kind="unveil"
-                className={`group relative aspect-[3/2] overflow-hidden bg-mist-2 md:aspect-auto ${i % 2 === 1 ? "md:order-last" : ""} ${
-                  room.images[0] ? "" : "hidden md:block"
-                }`}
-              >
-                {!room.images[0] && (
-                  // No photo yet: a quiet mark instead of an empty half-card (critique 2026-12-15, owner).
-                  <div className="flex h-full items-center justify-center">
-                    <House className="size-14 text-fog" strokeWidth={1.25} aria-hidden="true" />
-                  </div>
-                )}
-                {room.images[0] && (
+      <ul className="grid gap-3.5 md:grid-cols-2 lg:grid-cols-3 lg:gap-5">
+        {sorted.map((room) => {
+          const bookable = room.is_active && !bookingDisabled;
+          return (
+            <li key={room.id} className="grid min-h-[136px] grid-cols-[33%_1fr] rounded-[14px] bg-white p-1.5 shadow-soft xl:grid-cols-[40%_1fr]">
+              <div className="relative overflow-hidden rounded-[10px] bg-mist-2">
+                {room.images[0] ? (
                   <Image
                     src={room.images[0]}
                     alt={room.name}
                     fill
-                    sizes="(min-width: 768px) 55vw, 100vw"
+                    sizes="(min-width: 768px) 160px, 33vw"
                     // A closed house dims its photo only, so its text stays readable.
                     className={`object-cover ${room.is_active ? "" : "opacity-60 grayscale"}`}
                   />
+                ) : (
+                  // No photo yet: a quiet mark instead of an empty frame (critique 2026-12-15, owner).
+                  <div className="flex h-full items-center justify-center">
+                    <House aria-hidden className="size-9 text-fog" strokeWidth={1.25} />
+                  </div>
                 )}
                 {room.images.length > 1 && (
-                  // The house's own photos, from its card: in the gallery they mix with every other photo, unlabelled
-                  // (critique 2026-12-13). The pill is the gallery's own "show all".
+                  // The house's own photos: in the gallery they mix with every other photo, unlabelled (critique 2026-12-13).
                   <button
                     type="button"
                     onClick={() => setViewer({ room, index: 0 })}
                     className="absolute inset-0 outline-none focus-visible:shadow-[inset_0_0_0_3px_var(--color-pine),inset_0_0_0_6px_white]"
                   >
-                    <span className="sr-only">{room.name}</span>
-                    <span className="absolute right-3 bottom-3 inline-flex min-h-11 items-center rounded-full bg-white/95 px-4 text-sm font-medium text-ink">
-                      {tg("showAll")} ({room.images.length})
-                    </span>
+                    <span className="sr-only">{`${room.name}: ${tg("showAllCount", { count: room.images.length })}`}</span>
                   </button>
                 )}
               </div>
-              <div className="flex min-w-0 flex-col gap-2.5 px-5 pt-5 pb-6 md:px-10 md:py-9">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                  <h3 className="font-serif text-[28px] leading-[1.3] text-ink md:text-[34px]">{room.name}</h3>
-                  {!room.is_active && (
-                    <span className="rounded-full bg-mist-2 px-3 py-1 text-xs font-medium text-ink-2">
-                      {tav("roomClosed")}
-                    </span>
+              <div className="flex min-w-0 flex-col justify-between gap-1 py-2 pr-1.5 pl-3 xl:pr-2 xl:pl-3.5">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="min-w-0 text-lg leading-snug font-bold break-words text-ink">{room.name}</h3>
+                  <span
+                    className={`inline-flex h-[26px] shrink-0 items-center rounded-full px-2.5 text-xs font-semibold whitespace-nowrap ${
+                      room.is_active ? "bg-pine-mist text-pine" : "bg-mist-2 text-ink-2"
+                    }`}
+                  >
+                    {room.is_active ? t("unitCount", { count: room.quantity }) : tav("roomClosed")}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <p className="inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap text-ink-2">
+                    <Users aria-hidden className="size-3.5" />
+                    {th("guestsCount", { count: room.max_guests })}
+                  </p>
+                  {/* /book's tag, on this line: beside the name it wrapped and made the card taller than its row. */}
+                  {room.id === popularRoomId && (
+                    <span className="rounded-full bg-amber-100 px-2 py-px text-xs font-semibold whitespace-nowrap text-amber-800">{t("popular")}</span>
                   )}
                 </div>
-                <p className="inline-flex items-center gap-1.5 text-sm text-ink-2">
-                  <Users className="h-4 w-4" />
-                  {ta("upToGuests", { count: room.max_guests })}
-                </p>
-                {room.description && (
-                  <ExpandableText html={room.description} clampClassName="line-clamp-3 lg:line-clamp-5" fadeClassName="from-white via-white/80" />
-                )}
-                {/* Price over the button below lg, side by side from lg: wrapping by the price's width put the button under it on some
-                    cards and beside it on others, and a 4-digit price wraps on phones anyway (critique 2026-12-15). */}
-                <div className="mt-auto flex flex-col items-start gap-3 border-t border-line pt-4 lg:flex-row lg:flex-wrap lg:items-end lg:justify-between lg:gap-x-4">
-                  <div>
-                    <p className="text-[13px] text-ink-2">{t("priceTonight")}</p>
-                    <p className="whitespace-nowrap">
-                      {/* Lining figures: the serif's old-style ones read "฿100" as "฿1OO". Set here, not with .tabular-nums, which resets the feature list. */}
-                      <span className="font-serif text-3xl leading-tight text-ink" style={{ fontFeatureSettings: '"lnum", "tnum"' }}>
-                        ฿{room.price.toLocaleString()}
-                      </span>
-                      <span className="ml-1 text-sm text-ink-2">{tc("perNight")}</span>
-                    </p>
-                  </div>
-                  {room.is_active && !bookingDisabled && (
-                    // Secondary pill: the page's one filled action is the Book button.
+                {/* A long price, or a narrow card, puts the button on its own line instead of over the price. */}
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
+                  <p className="text-[13px] whitespace-nowrap text-ink-2">
+                    <span className="text-[19px] font-bold text-pine lining-nums tabular-nums xl:text-xl">฿{room.price.toLocaleString()}</span>{" "}
+                    {tc("perNight")}
+                  </p>
+                  {bookable && (
                     // Lands on this house's card on /book (#house-<id>), which leads the list once dates are picked.
                     <Link
                       href={`${bookHref}#house-${room.id}`}
-                      className="group/cta inline-flex min-h-12 items-center gap-2 rounded-full border border-line-strong px-6 text-[15px] font-medium text-ink outline-none transition-colors hover:bg-mist focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+                      className="ml-auto inline-flex h-11 items-center rounded-full bg-pine px-3.5 text-sm font-semibold whitespace-nowrap text-white transition-colors hover:bg-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 max-[389px]:px-3 max-[389px]:text-[13px] xl:h-10"
                     >
-                      {th("checkAvailability")}
-                      <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover/cta:translate-x-[3px] motion-reduce:transition-none" />
+                      {t("chooseHouse")}
                     </Link>
                   )}
                 </div>
               </div>
-            </article>
-          ))}
-        </div>
-      </div>
+            </li>
+          );
+        })}
+      </ul>
+
       <PhotoViewer
         images={viewer?.room.images ?? []}
         index={viewer ? viewer.index : null}
         onIndexChange={(index) => setViewer((v) => (v && index !== null ? { ...v, index } : null))}
         title={viewer?.room.name ?? ""}
-        description={viewer ? `${tg("showAll")} (${viewer.room.images.length})` : ""}
+        description={viewer ? tg("showAllCount", { count: viewer.room.images.length }) : ""}
         photoAlt={(index) => tg("photoAlt", { name: viewer?.room.name ?? "", number: index + 1 })}
       />
     </section>
+  );
+}
+
+interface BeforeStayCardProps {
+  /** homestays.check_in_time / check_out_time ("14:00"), shown as /book's "before you stay" shows them. */
+  checkInTime?: string | null;
+  checkOutTime?: string | null;
+  /** hosts.cancellation_days: free cancellation up to this many days before check-in; 0 means no such promise. */
+  cancellationDays?: number;
+  /** The host takes quick bookings only and confirms by hand, so the payment line can't promise automatic confirmation. */
+  quickOnly?: boolean;
+  /** The host wrote policies (the #policies card renders): the card links to them. */
+  hasPolicies?: boolean;
+  /** The host can't take bookings: how paying and cancelling work no longer applies. */
+  bookingDisabled?: boolean;
+}
+
+/** Breaks only at the copy's spaces, so a Thai phrase never splits across lines. */
+function Phrases({ text }: { text: string }) {
+  return text.split(" ").map((phrase, i) => (
+    <Fragment key={i}>
+      {i > 0 && " "}
+      <span className="inline-block">{phrase}</span>
+    </Fragment>
+  ));
+}
+
+const PAYMENT_STEPS = ["paymentStepTransfer", "paymentStepUploadSlip", "paymentStepAutoConfirm"] as const;
+const PAYMENT_STEPS_QUICK = ["paymentStepTransfer", "paymentStepSendSlip", "paymentStepHostConfirms"] as const;
+
+/**
+ * "ข้อมูลสำคัญก่อนเข้าพัก" (redesign 2026-12-20; layout A of the four-card mock, owner 2026-12-21): the stay times, the
+ * cancellation window and how paying works in three steps, the times worded as /book's "before you stay" words them.
+ */
+export function BeforeStayCard({
+  checkInTime = null,
+  checkOutTime = null,
+  cancellationDays = 0,
+  quickOnly = false,
+  hasPolicies = false,
+  bookingDisabled = false,
+}: BeforeStayCardProps) {
+  const t = useTranslations("rooms");
+  const tb = useTranslations("booking");
+  const tl = useTranslations("landing");
+  if (!checkInTime && !checkOutTime && bookingDisabled && !hasPolicies) return null;
+  // "เช็คอินหลัง 14:00 น." as its words, then the time in bold with what follows it ("น.") a size down.
+  const times = [
+    { time: checkInTime, text: checkInTime && tb("checkInTime", { time: checkInTime }), Icon: LogIn },
+    { time: checkOutTime, text: checkOutTime && tb("checkOutTime", { time: checkOutTime }), Icon: LogOut },
+  ].flatMap(({ time, text, Icon }) => {
+    if (!time || !text) return [];
+    const at = text.indexOf(time);
+    return [at < 0 ? { Icon, label: text, time: "", rest: "" } : { Icon, label: text.slice(0, at), time, rest: text.slice(at + time.length) }];
+  });
+
+  return (
+    <article id="before-stay" className="@container flex flex-col rounded-[14px] bg-white p-5 shadow-soft">
+      <h2 className="mb-4 flex items-center gap-2.5 text-base font-bold text-ink">
+        <CalendarClock aria-hidden className="size-[18px] text-pine" />
+        {tl("beforeStay")}
+      </h2>
+      {/* A narrow card (the row of four, phones) lists the two times in one box; from 360px wide they stand as tiles. */}
+      {times.length > 0 && (
+        <ul className="grid divide-y divide-line rounded-[10px] border border-line text-sm @min-[360px]:grid-cols-2 @min-[360px]:gap-2.5 @min-[360px]:border-0">
+          {times.map(({ Icon, label, time, rest }) => (
+            <li
+              key={label}
+              className="flex items-center justify-between gap-2 px-3.5 py-2.5 @min-[360px]:block @min-[360px]:rounded-[10px] @min-[360px]:border @min-[360px]:border-line @min-[360px]:py-3"
+            >
+              <span className="flex items-center gap-1.5 text-ink-2 @min-[360px]:text-[13px]">
+                <Icon aria-hidden className="size-4 shrink-0" />
+                {label}
+              </span>
+              {time && (
+                <b className="text-lg leading-tight font-bold whitespace-nowrap text-ink tabular-nums lining-nums @min-[360px]:mt-1 @min-[360px]:block @min-[360px]:text-[22px]">
+                  {time}
+                  <span className="text-sm font-semibold">{rest}</span>
+                </b>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!bookingDisabled && (
+        <>
+          {/* Always said (critique 2026-12-15): at 0 days the cancel API refuses guests. Checkout states the same fact. */}
+          <p className="mt-3.5 flex items-start gap-2 rounded-[10px] bg-pine-mist px-3 py-2.5 text-[13px] leading-normal font-semibold text-pine">
+            <CircleCheck aria-hidden className="mt-px size-[18px] shrink-0" />
+            <span>
+              {cancellationDays > 0
+                ? tb("cancellationPolicyNote", { days: cancellationDays })
+                : t.rich("cancellationNone", { nw: (chunks) => <span className="whitespace-nowrap">{chunks}</span> })}
+            </span>
+          </p>
+          {/* How paying works, in order. A quick-only host confirms by hand, so "confirmed automatically" would be false
+              there (critique 2026-12-13). */}
+          <p className="mt-4 text-[13px] font-semibold text-ink-2">{t("paymentHow")}</p>
+          <ol className="mt-2">
+            {(quickOnly ? PAYMENT_STEPS_QUICK : PAYMENT_STEPS).map((key, i, steps) => (
+              <li key={key} className="relative flex gap-3 pb-3 text-[13px] leading-normal text-ink last:pb-0">
+                {/* The line from this step's number down to the next one's. */}
+                {i < steps.length - 1 && <span aria-hidden className="absolute top-6 bottom-0 left-[11.5px] w-px bg-line" />}
+                <span aria-hidden className="flex size-6 shrink-0 items-center justify-center rounded-full border border-line-strong bg-white text-xs font-semibold lining-nums">
+                  {i + 1}
+                </span>
+                <span className="pt-0.5"><Phrases text={t(key)} /></span>
+              </li>
+            ))}
+          </ol>
+        </>
+      )}
+      {hasPolicies && (
+        <p className="mt-auto pt-3.5">
+          <a
+            href="#policies"
+            className="inline-flex min-h-11 items-center gap-1 rounded-sm text-sm font-semibold text-pine hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+          >
+            {t("readPolicies")}
+            <ArrowRight aria-hidden className="size-4" />
+          </a>
+        </p>
+      )}
+    </article>
   );
 }

@@ -1,24 +1,22 @@
 import { Skeleton } from "@/components/ui/skeleton";
 
+/** The landing's top as it lands (redesign 2026-12-20): the phone photo, then from lg the title, photos and booking card. */
 export default function HomestayLandingLoading() {
   return (
     <div className="min-h-screen bg-mist">
-      {/* Hero skeleton: dark like the hero itself, so loading doesn't flash light to dark */}
-      <div className="flex h-[100svh] min-h-[560px] items-center justify-center bg-pine-deep">
-        <div className="flex w-full max-w-md flex-col items-center gap-4 px-6">
-          <Skeleton className="h-12 w-3/4 bg-white/10" />
-          <Skeleton className="h-5 w-1/2 bg-white/10" />
-        </div>
-      </div>
+      {/* Below lg: the carousel's frame, dark like the photo frame itself, so loading doesn't flash light to dark */}
+      <div className="aspect-[16/10] bg-pine-deep md:aspect-auto md:h-[400px] lg:hidden" />
 
-      {/* About skeleton */}
-      <div className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-20 sm:px-6 md:grid-cols-12 md:gap-12">
-        <Skeleton className="h-9 w-48 bg-mist-2 md:col-span-5 lg:col-span-4" />
-        <div className="space-y-3 md:col-span-7 lg:col-span-8">
-          <Skeleton className="h-4 w-full bg-mist-2" />
-          <Skeleton className="h-4 w-11/12 bg-mist-2" />
-          <Skeleton className="h-4 w-full bg-mist-2" />
-          <Skeleton className="h-4 w-3/4 bg-mist-2" />
+      <div className="mx-auto max-w-7xl px-4 pt-5 sm:px-6 lg:px-8 lg:pt-[82px]">
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-7">
+          <div className="flex flex-col gap-4 lg:gap-3.5">
+            <Skeleton className="hidden h-4 w-40 bg-mist-2 lg:block" />
+            <Skeleton className="h-9 w-3/4 bg-mist-2 lg:h-12 lg:w-1/2" />
+            <Skeleton className="h-4 w-2/3 bg-mist-2" />
+            <Skeleton className="hidden h-[306px] w-full rounded-[14px] bg-mist-2 lg:block" />
+            <Skeleton className="h-20 w-full rounded-[14px] bg-mist-2" />
+          </div>
+          <Skeleton className="hidden h-[444px] rounded-[14px] bg-white lg:mt-[78px] lg:block" />
         </div>
       </div>
     </div>

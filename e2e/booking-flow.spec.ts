@@ -6,12 +6,16 @@ import {
   addHouses,
   bookingPosts,
   chooseDates,
+  chosenHouses,
   expectNoUnexpectedWrites,
-  openMonthGrid,
+  freePairs,
+  nextButton,
+  openCalendar,
   reachPayment,
   reachReview,
   requireSlug,
   startSession,
+  tapHouse,
   type HostMode,
   type Session,
 } from "./support";
@@ -50,8 +54,8 @@ test.afterEach(() => {
   if (session) expectNoUnexpectedWrites(session);
 });
 
-/** A message as the guest reads it: <nw> only keeps a Thai phrase on one line. */
-const plain = (message: string) => message.replace(/<\/?nw>/g, "");
+/** A message as the guest reads it: <nw> only keeps a Thai phrase on one line, <b> only makes it bold. */
+const plain = (message: string) => message.replace(/<\/?(nw|b)>/g, "");
 
 test.describe("the guest details step", () => {
   test("lets a guest book without choosing a province", async ({ page, context }) => {
@@ -366,70 +370,104 @@ test.describe("landing booking facts", () => {
     const quickOnly = mode === "quick";
 
     await page.goto(`/${slug}`);
-    await expect(page.locator("#rooms")).toContainText(quickOnly ? T.rooms.paymentNoteQuick : T.rooms.paymentNote);
-    await expect(page.getByText(quickOnly ? T.bookingTutorial.introQuick : T.bookingTutorial.intro, { exact: true })).toBeVisible();
+    // Paying in three steps since layout A (owner, 2026-12-21); the last one says who confirms.
+    const card = page.locator("#before-stay");
+    await expect(card).toContainText(quickOnly ? T.rooms.paymentStepHostConfirms : T.rooms.paymentStepAutoConfirm);
+    await expect(card).not.toContainText(quickOnly ? T.rooms.paymentStepAutoConfirm : T.rooms.paymentStepHostConfirms);
+    // The booking card beside the photos says it too, by the same rule (owner, 2026-12-22); it shows from lg.
+    const aside = page.locator("#about aside");
+    await expect(aside).toContainText(quickOnly ? T.rooms.paymentStepHostConfirms : T.rooms.paymentStepAutoConfirm);
+    await expect(aside).not.toContainText(quickOnly ? T.rooms.paymentStepAutoConfirm : T.rooms.paymentStepHostConfirms);
   });
 
-  // The stay times and the cancellation window sat only in the host's prose; the landing now lists them under the houses
-  // heading. Whatever the E2E host set, the landing lists what /book's "before you stay" lists. One addition (critique
-  // 2026-12-15): with no free-cancellation window /book lists none, and the landing says guests can't cancel on the
-  // website, as checkout does. When the host wrote policies, that row links to them.
+  // Owner, 2026-12-22: cheapest first, so the first house carries the page's "from" price; and the amenities strip
+  // starts after the facts row (a place with three amenities showed the same three twice).
+  test("leads with the cheapest house, keeps each price clear of its button, and lists no amenity twice", async ({ page, context }) => {
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}`);
+    const cards = await page.locator("#rooms li", { has: page.locator('a[href*="/book#house-"]') }).evaluateAll((els) =>
+      els.map((el) => {
+        const price = [...el.querySelectorAll("span")].find((s) => s.textContent!.startsWith("฿"))!;
+        const box = (n: Element) => n.getBoundingClientRect();
+        const [p, b, c] = [box(price.parentElement!), box(el.querySelector("a")!), box(el)];
+        return { price: Number(price.textContent!.replace(/\D/g, "")), overlaps: p.right > b.left && p.bottom > b.top && p.top < b.bottom, inside: b.right <= c.right && p.right <= c.right };
+      }),
+    );
+    test.skip(cards.length === 0, "The E2E homestay has no open house.");
+    const prices = cards.map((c) => c.price);
+    expect(prices).toEqual([...prices].sort((a, b) => a - b));
+    for (const c of cards) expect(c, JSON.stringify(c)).toMatchObject({ overlaps: false, inside: true });
+
+    const facts = await page.locator("#about ul.order-3 li").allTextContents();
+    const strip = await page.locator("#amenities li").allTextContents();
+    expect(strip.filter((label) => facts.includes(label))).toEqual([]);
+  });
+
+  // The stay times and the cancellation window sat only in the host's prose; since the redesign of 2026-12-20 the landing
+  // says them in its "before you stay" card. Whatever the E2E host set, the card says what /book's "before you stay"
+  // lists, and links to the policies when the host wrote some.
   test("lists the same stay times and cancellation window as /book's before-you-stay", async ({ page, context }) => {
     const slug = requireSlug();
     session = await startSession(page, context);
     await page.goto(`/${slug}/book`);
-    const facts = await page.locator('section[aria-labelledby="before-you-stay"] li p').allTextContents();
+    const facts = await page.locator('section[aria-labelledby="before-you-stay"] ul li').allTextContents();
     const windowNote = new RegExp(T.booking.cancellationPolicyNote.replace("{days}", "\\d+"));
     // /book always says how cancelling works: the window, or with none the homestay page's own line (clarify 2026-12-16, F25).
     expect(facts.filter((fact) => windowNote.test(fact) || fact === plain(T.rooms.cancellationNone))).toHaveLength(1);
 
     await page.goto(`/${slug}`);
-    // The first list in the section; house descriptions below it are host rich text and may hold lists of their own.
-    const list = page.locator("#rooms ul").first();
-    // Plus "several houses in one booking" when two or more are open (re-critique 2026-12-16, F5).
-    const several = (await page.locator("#rooms article").count()) > 1;
-    await expect(list.locator(":scope > li")).toHaveCount(1 + facts.length + (several ? 1 : 0));
-    if (several) await expect(list).toContainText(T.rooms.severalHouses);
-    for (const fact of facts) await expect(list).toContainText(fact);
+    const card = page.locator("#before-stay");
+    // "Several houses in one booking" when two or more are open (re-critique 2026-12-16, F5): in the houses' subtitle
+    // since 2026-12-21, so the before-stay card no longer stands taller than the rest of its row.
+    const several = (await page.locator('#rooms a[href*="/book#house-"]').count()) > 1;
+    await expect(page.locator("#rooms h2 + p")).toHaveText(several ? T.rooms.severalHouses : T.rooms.chooseSubtitle);
+    await expect(card).not.toContainText(T.rooms.severalHouses);
+    for (const fact of facts) await expect(card).toContainText(fact);
 
-    const policiesLink = list.locator('a[href="#policies"]');
+    const policiesLink = card.locator('a[href="#policies"]');
     if ((await page.locator("#policies").count()) > 0) await expect(policiesLink).toHaveText(T.rooms.readPolicies);
     else await expect(policiesLink).toHaveCount(0);
   });
 
-  // Final polish 2026-12-15: side by side from lg, the clamped check-in card (about 400px) sat beside the policies shown
-  // in full (1,260-1,470px), leaving an 860px hole. Owner: one reading column, the FAQ's 820px, at every width.
-  // Re-critique layout 2026-12-16 (F20, F24/F11): the house rules sat 166px left of that column, and the page's reading
-  // ended on the policies' no-refund line. The FAQ now comes first, then rules, check-in and policies.
-  test("reads the FAQ, then house rules, check-in and policies, down one 820px column", async ({ page, context }) => {
+  // Redesign 2026-12-20 (owner's comp): what a guest checks before booking sits in cards under the houses, four in a row
+  // from xl (host, reviews, FAQ, before you stay; two by two from md), then the map, then the fine print in full.
+  // Owner, 2026-12-21: the house rules moved from beside the map to under the amenities, and the host came before the
+  // reviews.
+  test("sets the guest's checks out in cards: four in a row from xl, stacked on phones", async ({ page, context }, testInfo) => {
     const slug = requireSlug();
     session = await startSession(page, context);
     await page.goto(`/${slug}`);
-    const faq = page.locator("#faq");
-    test.skip((await faq.count()) === 0 || (await page.locator("#policies").count()) === 0, "The E2E host needs a FAQ and policies.");
-    // The streamed page is revealed a moment after load: measured before that, every box sat at left 0.
-    await expect(faq).toBeVisible();
-    const pad = page.viewportSize()!.width < 640 ? 16 : 24;
-    const blocks = await page.evaluate((pad) => {
-      const box = (el: Element | null, inset: number) => {
-        if (!el) return null;
-        const r = el.getBoundingClientRect();
-        return { id: el.closest("section")!.id || "check-in", left: r.left + inset, top: r.top, bottom: r.bottom, width: r.width - 2 * inset };
-      };
-      const policies = document.querySelector("#policies")!;
-      return [
-        box(document.querySelector("#faq > div"), pad), // the column, padded
-        box(document.querySelector("#rules > div"), pad),
-        box(policies.previousElementSibling, 0), // check-in, already inside the padded column
-        box(policies, 0),
-      ].filter((b) => b !== null);
-    }, pad);
-    expect(blocks.map((b) => b.id)).toEqual(["faq", "rules", "check-in", "policies"]);
-    for (const [i, block] of blocks.entries()) {
-      expect(block.width).toBeLessThanOrEqual(820 - 2 * pad);
-      expect(Math.abs(block.left - blocks[0].left)).toBeLessThanOrEqual(1);
-      if (i > 0) expect(block.top).toBeGreaterThanOrEqual(blocks[i - 1].bottom);
+    await expect(page.locator("#host")).toBeVisible();
+    const boxes = await page.evaluate(() =>
+      ["#amenities", "#rules", "#host", "#reviews", "#faq", "#before-stay", "#location", "#policies"]
+        .map((id) => [id, document.querySelector(id)?.getBoundingClientRect()] as const)
+        .filter((entry): entry is readonly [string, DOMRect] => Boolean(entry[1]))
+        .map(([id, r]) => ({ id, top: Math.round(r.top + window.scrollY), left: Math.round(r.left), right: Math.round(r.right), bottom: Math.round(r.bottom + window.scrollY) })),
+    );
+    const row = boxes.filter((b) => ["#host", "#reviews", "#faq", "#before-stay"].includes(b.id));
+    const [amenities, rules, map] = ["#amenities", "#rules", "#location"].map((id) => boxes.find((b) => b.id === id));
+    // The rules under the amenities, above every card; the map under every card.
+    if (amenities && rules) expect(rules.top).toBeGreaterThanOrEqual(amenities.bottom);
+    if (rules) for (const card of row) expect(card.top, card.id).toBeGreaterThanOrEqual(rules.bottom);
+    if (map) for (const card of row) expect(map.top, card.id).toBeGreaterThanOrEqual(card.bottom);
+    if (testInfo.project.name === "desktop") {
+      for (const card of row) expect(card.top, card.id).toBe(row[0].top);
+      // Host first, left to right.
+      for (let i = 1; i < row.length; i++) expect(row[i].left, row[i].id).toBeGreaterThan(row[i - 1].left);
+      // Full width now that nothing sits beside them: the edges of the cards' grid.
+      const grid = (await page.locator("#host").locator("..").boundingBox())!;
+      for (const card of [rules, map]) if (card) expect([card.left, card.right], card.id).toEqual([Math.round(grid.x), Math.round(grid.x + grid.width)]);
+      // One column per card shown (layout A, owner 2026-12-21): a fixed four left a homestay without reviews (or FAQ)
+      // an empty last column, so the last card ends at the grid's edge too.
+      expect(row.at(-1)!.right, row.at(-1)!.id).toBe(Math.round(grid.x + grid.width));
+    } else {
+      for (const card of row) expect(card.left, card.id).toBe(16);
+      for (let i = 1; i < row.length; i++) expect(row[i].top).toBeGreaterThanOrEqual(row[i - 1].bottom);
     }
+    // The policies come last, under every card (it is the contract: shown in full).
+    const policies = boxes.find((b) => b.id === "#policies");
+    if (policies) for (const card of boxes.filter((b) => b.id !== "#policies")) expect(policies.top).toBeGreaterThanOrEqual(card.bottom);
   });
 });
 
@@ -442,12 +480,12 @@ test.describe("the landing header", () => {
     session = await startSession(page, context);
     await page.goto(`/${slug}`);
     const rooms = page.locator("#rooms h2");
-    await expect(rooms).toHaveText(T.rooms.title);
+    await expect(rooms).toHaveText(T.rooms.chooseTitle);
     const toEnglish = page.getByRole("button", { name: `${T.bookingMenu.languageAria} TH / EN`, exact: true });
     await toEnglish.click();
-    await expect(rooms).toHaveText(en.rooms.title);
+    await expect(rooms).toHaveText(en.rooms.chooseTitle);
     await page.getByRole("button", { name: `${en.bookingMenu.languageAria} TH / EN`, exact: true }).click();
-    await expect(rooms).toHaveText(T.rooms.title);
+    await expect(rooms).toHaveText(T.rooms.chooseTitle);
   });
 
   test("names the wide-screen booking menu, which opens the booking tools", async ({ page, context }, testInfo) => {
@@ -496,30 +534,33 @@ test.describe("finding your way on the landing", () => {
     await expect(page.locator("#rooms h2")).toBeInViewport();
   });
 
-  // Re-critique 2026-12-16 (F10): the province first appeared about 1,850px down. Owner: under the hero's tagline.
-  test("names the province on the first screen, read from the Thai address", async ({ page, context }) => {
+  // Re-critique 2026-12-16 (F10): where the place is first appeared about 1,850px down. Since the redesign of
+  // 2026-12-20 the address sits under the name, on the first screen at every width, with the booking card beside it
+  // from lg and the bottom bar below lg.
+  test("says what and where the place is on the first screen, with a way to book", async ({ page, context }, testInfo) => {
     const slug = requireSlug();
     session = await startSession(page, context);
     await page.goto(`/${slug}`);
-    const address = (await page.locator("#about").textContent()) ?? "";
-    const province = address.match(/(?:จ\.|จังหวัด)\s*([\u0E00-\u0E7F]+)/)?.[1];
-    test.skip(!province, "The E2E homestay's address names no province with จ. or จังหวัด.");
-    const line = page.locator("section h1 ~ p", { hasText: T.landing.heroProvince.replace("{province}", province!) });
-    await expect(line).toBeVisible();
-    await expect(line).toBeInViewport();
+    await expect(page.locator("#about h1")).toBeInViewport();
+    const where = page.locator("#about p", { has: page.locator("svg.lucide-map-pin") });
+    test.skip((await where.count()) === 0, "The E2E homestay has no address.");
+    await expect(where).toBeInViewport();
+    const book = testInfo.project.name === "desktop" ? page.locator("#about aside") : page.locator("[data-bottom-bar]");
+    await expect(book).toBeInViewport();
   });
 
-  // Re-critique 2026-12-16 (F9): from md the phone bar is gone; the price sits beside the scrolled Book button until xl.
-  test("shows tonight's price beside the header's Book button on tablets, not over the hero or at 1280", async ({ page, context }, testInfo) => {
+  // Re-critique 2026-12-16 (F9): the price sits beside the scrolled Book button until xl. Since the redesign of
+  // 2026-12-20 the bottom bar books below lg, and at the top the booking card holds the price.
+  test("shows tonight's price beside the header's Book button at 1024, not at the top, at 1280 or below lg", async ({ page, context }, testInfo) => {
     test.skip(testInfo.project.name !== "desktop", "the desktop project sets the tablet width itself");
     const slug = requireSlug();
     session = await startSession(page, context);
     await page.setViewportSize({ width: 1024, height: 800 });
     await page.goto(`/${slug}`);
     const price = page.locator("nav p", { hasText: "฿" });
-    test.skip((await page.locator("#rooms article").count()) === 0, "The E2E homestay has no open house to price.");
-    await expect(price).toBeHidden(); // over the hero
-    await page.locator("#about").scrollIntoViewIfNeeded();
+    test.skip((await page.locator('#rooms a[href*="/book#house-"]').count()) === 0, "The E2E homestay has no open house to price.");
+    await expect(price).toBeHidden(); // at the top, beside the booking card
+    await page.locator("#rooms").scrollIntoViewIfNeeded();
     await expect(price).toBeVisible();
     await expect(price).toContainText(T.common.perNight);
     // In the same row as Book, to its left.
@@ -529,17 +570,21 @@ test.describe("finding your way on the landing", () => {
     expect(Math.abs(p.y + p.height / 2 - (b.y + b.height / 2))).toBeLessThanOrEqual(4);
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(price).toBeHidden();
+    await page.setViewportSize({ width: 768, height: 1024 });
+    await expect(price).toBeHidden();
+    await expect(page.locator("[data-bottom-bar]")).toContainText(T.common.perNight);
   });
 
-  test("About says where the place is and links down to the map", async ({ page, context }) => {
+  test("the map card names the place and routes to it in Google Maps", async ({ page, context }) => {
     const slug = requireSlug();
     session = await startSession(page, context);
     await page.goto(`/${slug}`);
-    const toMap = page.locator('#about a[href="#location"]');
     test.skip((await page.locator("#location").count()) === 0, "The E2E homestay has no map.");
-    await expect(page.locator("#about")).toContainText((await page.locator("#location p").first().textContent()) ?? "");
-    await toMap.click();
-    await expect(page.locator("#location")).toBeInViewport();
+    // Topped by "where you'll be" and the homestay's name (owner, 2026-12-21).
+    await expect(page.locator("#location h2")).toHaveText(T.about.whereYoullBe);
+    await expect(page.locator("#location h2 + p")).toHaveText((await page.locator("h1").first().textContent()) ?? "");
+    // The same address as under the name.
+    await expect(page.locator("#about")).toContainText((await page.locator("#location h3 + p").textContent()) ?? "");
     // The route goes to the map's own place in Google Maps, in a new tab.
     const directions = page.locator("#location").getByRole("link", { name: T.about.directions });
     await expect(directions).toHaveAttribute("href", /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&destination=/);
@@ -559,26 +604,26 @@ test.describe("finding your way on the landing", () => {
       expect(await height()).toBe(288);
     } else {
       await page.setViewportSize({ width: 768, height: 1024 });
-      await expect.poll(height).toBe(384);
+      await expect.poll(height).toBe(320);
+      // From lg a set height: the house rules it stretched beside moved up (owner, 2026-12-21).
       await page.setViewportSize({ width: 1280, height: 800 });
-      await expect.poll(height).toBeGreaterThanOrEqual(320);
+      await expect.poll(height).toBe(384);
     }
   });
 });
 
 // Critique 2026-12-15: motion wrote its `initial` state into the server HTML, so every section heading sat below its mask
-// from the moment streaming showed the page until React hydrated (seconds on a slow phone). Now the HTML is the final
-// state and RevealScope sets only below-the-fold headings back to "pending" (globals.css "rise"/"rule"). The bundles are
+// from the moment streaming showed the page until React hydrated (seconds on a slow phone). The landing's heading motion
+// went with the redesign of 2026-12-20; these keep both pages' headings in place before hydration. The bundles are
 // blocked to hold the page before hydration: turning JavaScript off would test nothing, since loading.tsx's streamed
-// content then never leaves its hidden boundary. Checked on a production build: the dev server can serve a stale
-// globals.css.
+// content then never leaves its hidden boundary.
 test.describe("section headings before the page hydrates", () => {
-  test("on /book are in place too, the houses' and the calendar's (critique 2026-12-16, F11)", async ({ page, context }) => {
+  test("on /book are in place too, the houses' and the dates' (critique 2026-12-16, F11)", async ({ page, context }) => {
     const slug = requireSlug();
     session = await startSession(page, context);
     await page.route("**/_next/static/chunks/**/*.js", (route) => route.abort());
     await page.goto(`/${slug}/book`);
-    for (const name of [T.rooms.title, T.availability.title]) {
+    for (const name of [T.bookPage.housesTitle, T.bookPage.datesTitle]) {
       const heading = page.getByRole("heading", { level: 2, name });
       await heading.scrollIntoViewIfNeeded();
       await expect(heading).toBeVisible();
@@ -595,72 +640,29 @@ test.describe("section headings before the page hydrates", () => {
     await expect(headings.first()).toBeVisible();
     expect(await headings.count()).toBeGreaterThan(3);
     for (const heading of await headings.all()) await expect(heading).toHaveCSS("transform", "none");
-    const lines = page.locator('main [class*="counter-increment"] > span');
-    expect(await lines.count()).toBeGreaterThan(3);
-    for (const line of await lines.all()) await expect(line).toHaveCSS("transform", "none");
-  });
-});
-
-test.describe("section heading entrance", () => {
-  test("waits below the fold, then rises into place as it scrolls in", async ({ page, context }) => {
-    const slug = requireSlug();
-    session = await startSession(page, context);
-    await page.goto(`/${slug}`);
-    const mask = page.locator('#host [data-reveal-kind="rise"]');
-    const heading = page.locator("#host h2");
-    const line = page.locator('#host [data-reveal-kind="rule"] > span');
-    await expect(mask).toHaveAttribute("data-reveal", "pending");
-    await expect(heading).not.toHaveCSS("transform", "none");
-    await expect(line).not.toHaveCSS("transform", "none");
-    // Let the move to "pending" finish: a heading caught halfway down still showed enough of itself to pass.
-    await heading.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-    // Scroll the window like a guest. scrollIntoView on the heading also scrolls its overflow-hidden mask, which once
-    // let this test pass while no heading on the page ever rose.
-    await page.evaluate(() => {
-      const top = document.querySelector("#host")!.getBoundingClientRect().top;
-      window.scrollTo(0, top + window.scrollY - 80);
-    });
-    await expect(mask).toHaveAttribute("data-reveal", "in");
-    await expect(heading).toHaveCSS("transform", "none");
-    await expect(line).toHaveCSS("transform", "none");
-  });
-
-  test("never hides a heading under reduced motion", async ({ page, context }) => {
-    const slug = requireSlug();
-    session = await startSession(page, context);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto(`/${slug}`);
-    await page.waitForLoadState("networkidle");
-    await expect(page.locator('#host [data-reveal-kind="rise"]')).not.toHaveAttribute("data-reveal", /./);
-    await expect(page.locator("#host h2")).toHaveCSS("transform", "none");
   });
 });
 
 test.describe("a house chosen on the landing", () => {
-  test("opens /book on that house, which leads the list once dates are picked", async ({ page, context }) => {
+  test("opens /book on that house, marked as the one they looked at, before and after dates", async ({ page, context }) => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}`);
     const links = page.locator('#rooms a[href*="/book#house-"]');
-    test.skip((await links.count()) < 2, "The E2E homestay needs two open houses: with one, every picker starts at it anyway.");
+    test.skip((await links.count()) < 2, "The E2E homestay needs two open houses: with one, every link lands on it anyway.");
 
-    // The last house: the list would otherwise start at the first free one, so a lost choice shows.
+    // The last house: a lost choice would leave the page at the first.
     const link = links.last();
     const id = (await link.getAttribute("href"))!.split("#house-")[1];
     await link.click();
     await expect(page).toHaveURL(new RegExp(`/${slug}/book#house-${id}$`));
     const card = page.locator(`[data-room-id="${id}"]`);
-    await expect(card).toHaveAttribute("data-arrived", "");
+    await expect(card).toContainText(T.bookPage.seenTag);
     await expect(card).toBeInViewport();
 
+    // Every house stays on the page once dates are picked; this one is marked, unless it is full for that stay.
     await chooseDates(page);
-    const firstShown = await page.locator("[data-room-id]").first().getAttribute("data-room-id");
-    if (firstShown !== id) {
-      // Allowed only when that house is not free for the nights chooseDates found: then it never shows at all.
-      const others = page.getByRole("button", { name: T.rooms.showOtherHouses });
-      if (await others.count()) await others.first().click();
-      await expect(card, "the house the guest came for is free but did not lead the list").toHaveCount(0);
-    }
+    await expect(card).toContainText(new RegExp(`${T.bookPage.seenTag}|${T.bookPage.fullTag}`));
   });
 });
 
@@ -670,11 +672,11 @@ test.describe("a house's own photos on the landing", () => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}`);
-    const opener = page.locator("#rooms article button", { hasText: T.gallery.showAll });
+    const label = new RegExp(T.gallery.showAllCount.replace("{count}", "(\\d+)"));
+    const opener = page.locator("#rooms li button", { hasText: label });
     test.skip((await opener.count()) === 0, "The E2E homestay needs a house with more than one photo.");
 
-    const pill = (await opener.first().innerText()).trim();
-    const count = Number(pill.match(/\((\d+)\)/)![1]);
+    const count = Number((await opener.first().textContent())!.match(label)![1]);
     await opener.first().scrollIntoViewIfNeeded();
     await opener.first().click();
 
@@ -695,7 +697,7 @@ test.describe("Back with a viewer or dialog open", () => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}`);
-    const opener = page.locator("#rooms article button", { hasText: T.gallery.showAll });
+    const opener = page.locator("#rooms li button", { hasText: new RegExp(T.gallery.showAllCount.replace("{count}", "\\d+")) });
     test.skip((await opener.count()) === 0, "The E2E homestay needs a house with more than one photo.");
     await opener.first().scrollIntoViewIfNeeded();
     await opener.first().click();
@@ -720,19 +722,19 @@ test.describe("Back with a viewer or dialog open", () => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}`);
-    const card = page
-      .locator("#reviews div.rounded-\\[20px\\].bg-white")
-      .filter({ has: page.getByRole("button", { name: T.reviews.readMore, exact: true }) })
-      .filter({ has: page.locator("button img") });
-    // "Read more" appears once the page measures the clamped comment (after hydration): wait before deciding to skip.
-    await card.first().waitFor({ timeout: 8000 }).catch(() => {});
-    test.skip((await card.count()) === 0, "The E2E homestay needs a review with photos and a read more.");
-    await card.first().scrollIntoViewIfNeeded();
-    await card.first().getByRole("button", { name: T.reviews.readMore, exact: true }).click();
+    // The summary card's quote opens the whole review (redesign 2026-12-20, matched to the comp 2026-12-21).
+    const quote = page.locator("#reviews figure button").first();
+    test.skip((await quote.count()) === 0, "The E2E homestay needs a review with words.");
+    // A tap before hydration does nothing: wait for the page to settle.
+    await page.waitForLoadState("networkidle");
+    await quote.scrollIntoViewIfNeeded();
+    await quote.click();
     // By element, not role: the photo's dialog hides the review's from the accessibility tree (aria-hidden).
     const dialogs = page.locator('[role="dialog"]');
     await expect(dialogs).toHaveCount(1);
-    await dialogs.first().locator("button img").first().click();
+    const photos = dialogs.first().locator("button img");
+    test.skip((await photos.count()) === 0, "The quoted review has no photos.");
+    await photos.first().click();
     await expect(dialogs).toHaveCount(2);
 
     await page.goBack();
@@ -740,6 +742,53 @@ test.describe("Back with a viewer or dialog open", () => {
     await page.goBack();
     await expect(dialogs).toHaveCount(0);
     expect(new URL(page.url()).pathname).toBe(`/${slug}`);
+
+    // The same photos sit under the quote (owner, 2026-12-22): one opens without the review, and Back closes it.
+    await page.locator("#reviews figure button img").first().click();
+    await expect(dialogs).toHaveCount(1);
+    await page.goBack();
+    await expect(dialogs).toHaveCount(0);
+    expect(new URL(page.url()).pathname).toBe(`/${slug}`);
+  });
+});
+
+// Owner, 2026-12-22: on a desktop "show all" in place stretched the whole row of four cards (FAQ) and pushed the page down.
+test.describe("read more on the landing", () => {
+  test("opens a dialog on a desktop and leaves the page as it was, and opens in place on a phone", async ({ page, context }, testInfo) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}`);
+    await page.waitForLoadState("networkidle");
+    const more = new RegExp(`^(${T.common.readMore}|${T.about.showAll.replace("{count}", "\\d+")})$`);
+    const dialog = page.getByRole("dialog");
+    const height = () => page.evaluate(() => document.documentElement.scrollHeight);
+    let checked = 0;
+    for (const id of ["#about", "#amenities", "#rules", "#faq", "#check-in-info"]) {
+      const button = page.locator(id).getByRole("button", { name: more });
+      if ((await button.count()) === 0) continue; // This homestay has nothing more to show there.
+      checked++;
+      await button.scrollIntoViewIfNeeded();
+      const before = await height();
+      await button.click();
+      if (testInfo.project.name === "phone") {
+        await expect(page.locator(id).getByRole("button", { name: T.common.showLess })).toBeVisible();
+        await expect(dialog).toHaveCount(0);
+        expect(await height(), id).toBeGreaterThan(before);
+        continue;
+      }
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("heading").first()).toBeVisible();
+      expect(await height(), id).toBe(before);
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(button, id).toBeFocused();
+      await button.click();
+      await expect(dialog).toBeVisible();
+      await page.goBack();
+      await expect(dialog).toHaveCount(0);
+      expect(new URL(page.url()).pathname).toBe(`/${slug}`);
+    }
+    test.skip(checked === 0, "The E2E homestay has no text or list long enough to cut.");
   });
 });
 
@@ -758,7 +807,7 @@ test.describe("Thai typography", () => {
         latin: tracked.filter((el) => el.closest("[lang]")?.getAttribute("lang") === "en").map(of),
       };
     });
-    expect(spacing.thai.length).toBeGreaterThan(0);
+    // Since the redesign of 2026-12-20 a Thai-named homestay may have no tracked text on the page at all.
     expect(spacing.thai.every((s) => s === "normal")).toBe(true);
     // The house numerals were the landing's tracked Latin until 2026-12-13 (dropped: they doubled the section marks).
     // The Latin side is now checked on the done page's booking code, in "the checkout overlay".
@@ -772,7 +821,7 @@ test.describe("Thai typography", () => {
     await open(page, context, "normal");
     await page.goto(`/${slug}`);
     await page.getByRole("button", { name: `${T.bookingMenu.languageAria} TH / EN`, exact: true }).click();
-    await expect(page.locator("#rooms h2")).toHaveText(en.rooms.title);
+    await expect(page.locator("#rooms h2")).toHaveText(en.rooms.chooseTitle);
     await page.waitForLoadState("networkidle");
 
     const bad = await page.evaluate(() =>
@@ -784,38 +833,13 @@ test.describe("Thai typography", () => {
     expect(bad).toEqual([]);
   });
 
-  // Critique 2026-12-13: Chrome's Thai dictionary split the closing headline พัก|ผ่อน on phones and left ไป alone at 1280,
-  // and left lone words (เพิ่ม|เติม, กลาง|คืน) on the last lines of host text. The title marks its whole words with <nw>.
-  test("keeps the closing headline's marked words whole, and wraps host text pretty", async ({ page, context }) => {
+  // Critique 2026-12-13: Chrome left lone words (เพิ่ม|เติม, กลาง|คืน) on the last lines of host text.
+  test("wraps host text pretty", async ({ page, context }) => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}`);
-    const whole = [...T.finalCta.title.matchAll(/<nw>(.*?)<\/nw>/g)].map((m) => m[1]);
-    expect(whole.length).toBeGreaterThan(0);
-
-    // Since 2026-12-15 the title names the place ("<place>{name}</place>"), so the first whole phrase finds it.
-    const headline = page.locator("h2", { hasText: whole[0] });
-    await headline.scrollIntoViewIfNeeded();
-    const lines = await headline.evaluate((el) => {
-      const chars: { top: number; ch: string }[] = [];
-      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        const text = node.textContent ?? "";
-        for (let i = 0; i < text.length; i++) {
-          const range = document.createRange();
-          range.setStart(node, i);
-          range.setEnd(node, i + 1);
-          const rect = range.getClientRects()[0];
-          if (rect && rect.width > 0) chars.push({ top: Math.round(rect.top), ch: text[i] });
-        }
-      }
-      // Thai vowel and tone marks sit a few pixels off their base letter's top, so a line is a band, not one top.
-      const tops = [...new Set(chars.map((c) => c.top))].sort((a, b) => a - b).filter((top, i, all) => i === 0 || top - all[i - 1] > 6);
-      return tops.map((top) => chars.filter((c) => Math.abs(c.top - top) <= 6).map((c) => c.ch).join(""));
-    });
-    for (const word of whole) expect(lines.some((line) => line.includes(word)), `"${word}" split across ${JSON.stringify(lines)}`).toBe(true);
-
     const hostText = page.locator('[class*="list-disc"]').first();
+    test.skip((await hostText.count()) === 0, "The E2E homestay has no rich text on the page.");
     await expect(hostText).toHaveCSS("text-wrap-style", "pretty");
   });
 
@@ -845,30 +869,24 @@ test.describe("Thai typography", () => {
 });
 
 test.describe("the booking page header", () => {
-  test("shows only the name and tagline, centred, and stays put while the guest scrolls to the dates", async ({ page, context }) => {
+  test("shows only the name and address, on the same left edge as the cards, and scrolls away with the photo", async ({ page, context }) => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}/book`);
 
     const name = page.getByRole("heading", { level: 1 });
     await expect(name).toBeVisible();
-    const hero = page.locator("section").filter({ has: name });
     // Nothing else in the header: no rating, badges, promise or links.
+    const hero = page.locator("section").filter({ has: name });
     await expect(hero.getByRole("link")).toHaveCount(0);
-    await expect(hero.locator("svg")).toHaveCount(0);
-    // Measure the glyphs, not the h1's box: a left-aligned h1 can still span a centred column.
-    const offCentre = await name.evaluate((el) => {
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const r = range.getBoundingClientRect();
-      return Math.abs(r.left + r.width / 2 - document.documentElement.clientWidth / 2);
-    });
-    expect(offCentre).toBeLessThanOrEqual(4);
+    const [nameLeft, cardLeft] = await Promise.all([name, page.locator("#date-panel")].map(async (l) => (await l.boundingBox())!.x));
+    expect(Math.abs(nameLeft - cardLeft)).toBeLessThanOrEqual(1);
 
-    // The header used to fade out with the scroll and drift with a parallax photo.
-    await page.mouse.wheel(0, 300);
-    await page.waitForTimeout(300);
-    expect(await name.evaluate((el) => getComputedStyle(el.closest("section > div:last-child")!).opacity)).toBe("1");
+    // It belongs to the photo: no bar follows the guest down the page.
+    const header = page.locator("[data-site-header]");
+    await expect(header).toBeInViewport();
+    await page.locator("#before-you-stay").scrollIntoViewIfNeeded();
+    await expect(header).not.toBeInViewport();
   });
 });
 
@@ -914,227 +932,188 @@ test.describe("on a phone", () => {
   });
 });
 
-test.describe("booking from the availability calendar", () => {
-  /** Opens a day some way ahead that still has a house free. */
-  async function openFreeDay(page: Page, slug: string) {
+/** The calendar's box on /book: the date card from tablets up, the sheet on phones. */
+const calendarBox = (page: Page, phone: boolean) => (phone ? page.getByRole("dialog") : page.locator("#date-panel"));
+
+test.describe("the dates on /book", () => {
+  test("one field on a phone, so the houses come first; the calendar itself from tablets up", async ({ page, context }, testInfo) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
     await page.goto(`/${slug}/book`);
-    // Every day ahead carries a status label once the client-only grid renders (opened first on a phone).
-    const section = await openMonthGrid(page);
-    const free = section.getByRole("button", { name: new RegExp(` — (${T.availability.legendAvailable}|${T.availability.legendPartial})$`) });
-    // A month can be fully booked, or nearly over: look up to three months ahead.
-    for (let month = 0; month < 3 && (await free.count()) === 0; month += 1) {
-      await section.getByRole("button", { name: "Go to the Next Month" }).click();
+    const days = page.locator("button[data-day]");
+    const field = page.locator('#date-panel button[aria-haspopup="dialog"]');
+    if (testInfo.project.name !== "phone") {
+      await expect(days.first()).toBeVisible();
+      await expect(field).toBeHidden();
+      return;
     }
-    test.skip((await free.count()) === 0, "no free house in the next three months");
-    await free.nth(Math.min(4, (await free.count()) - 1)).click();
-  }
+    await expect(field).toContainText(T.bookPage.datesPlaceholder);
+    await expect(days).toHaveCount(0);
+    await expect(page.locator("#rooms-heading")).toBeInViewport();
 
-  /** Picks the check-out in the day dialog's picker view; the house list narrows to the house, whose config dialog opens to choose it. */
-  async function pickCheckOutAndAdd(page: Page, house: string) {
-    // Still the one day dialog: the picker replaced its body instead of opening on top.
-    await expect(page.getByRole("dialog")).toHaveCount(1);
-    const picker = page.getByRole("dialog");
-    await expect(picker.getByRole("heading", { name: T.booking.selectDates })).toBeVisible();
-    // The tapped day is already the check-in: only the check-out is left to pick.
-    const pickerDays = picker.locator("button[data-day]");
-    await expect(picker.locator('button[data-selected-single="true"]')).toHaveCount(1);
-    // The month sits centred in the dialog. On a 375px phone Saturday used to touch its right
-    // edge (2px) while Sunday sat 32px from the left. Gaps, not the padding: the seven 44px days
-    // fill the phone's content box to the subpixel. Measured once the open animation is over.
-    const [leftGap, rightGap] = await picker.evaluate(async (el) => {
-      await Promise.all(el.getAnimations().map((a) => a.finished));
-      const box = el.getBoundingClientRect();
-      const days = [...el.querySelectorAll("button[data-day]")].map((d) => d.getBoundingClientRect());
-      return [Math.min(...days.map((d) => d.left)) - box.left, box.right - Math.max(...days.map((d) => d.right))];
-    });
-    expect(Math.abs(leftGap - rightGap)).toBeLessThanOrEqual(4);
-    const startIndex = await pickerDays.evaluateAll((els) => els.findIndex((el) => el.getAttribute("data-selected-single") === "true"));
-    await pickerDays.nth(startIndex + 1).click();
-    await picker.getByRole("button", { name: T.common.done }).click();
-
-    const config = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: T.booking.chooseAnotherHouse }) });
-    await expect(config.getByRole("heading", { name: house })).toBeVisible();
-    // Behind it, the house list shows this house only (owner, 2026-11-15).
-    const cards = page.locator("#rooms-section [data-room-id]");
-    await expect(cards).toHaveCount(1);
-    await expect(cards.first()).toContainText(house);
-    const add = config.getByRole("button", { name: T.booking.chooseAnotherHouse });
-    // A house priced by guest group cannot be chosen until one group is.
-    if (await add.isDisabled()) await config.getByRole("button", { name: /฿/ }).first().click();
-    await add.click();
-
-    await expect(page.getByText(T.booking.addedToast.replace("{name}", house))).toBeVisible();
-    await expect(page.getByRole("dialog")).toBeHidden();
-  }
-
-  test("hands the house picked on a day straight to its config dialog, without choosing it again", async ({ page, context }) => {
-    const slug = requireSlug();
-    await open(page, context, "normal");
-    await openFreeDay(page, slug);
-
-    await page.getByRole("dialog").getByRole("button", { name: T.availability.viewDetails }).first().click();
-    const house = (await page.getByRole("dialog").getByRole("heading").first().textContent())!.trim();
-    await page.getByRole("dialog").getByRole("button", { name: T.availability.bookThisHouse }).click();
-
-    await pickCheckOutAndAdd(page, house);
+    await openCalendar(page);
+    // 44px days on a 375px phone (critique 2026-12-16, F30).
+    const sizes = await days.evaluateAll((els) => els.slice(0, 14).map((el) => Math.round(Math.min(el.getBoundingClientRect().width, el.getBoundingClientRect().height))));
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(44);
   });
 
-  test("books a house straight from the day's list, skipping its details", async ({ page, context }) => {
+  test("clears a picked stay, and is back to nothing chosen", async ({ page, context }, testInfo) => {
     const slug = requireSlug();
     await open(page, context, "normal");
-    await openFreeDay(page, slug);
+    await page.goto(`/${slug}/book`);
+    const phone = testInfo.project.name === "phone";
+    const days = await openCalendar(page);
+    const box = calendarBox(page, phone);
+    const clear = box.getByRole("button", { name: T.booking.clearDates });
+    await expect(clear).toHaveCount(0);
 
-    const row = page.getByRole("dialog").getByRole("listitem").filter({ has: page.getByRole("button", { name: T.availability.bookThisHouse }) }).first();
-    const house = (await row.locator("p").first().textContent())!.trim();
-    await row.getByRole("button", { name: T.availability.bookThisHouse }).click();
+    const [first] = await freePairs(days);
+    test.skip(first === undefined, "no two free nights in a row on show");
+    await days.nth(first).click();
+    await days.nth(first + 1).click();
+    await expect(box.locator('[aria-selected="true"]')).toHaveCount(2);
 
-    await pickCheckOutAndAdd(page, house);
+    await clear.click();
+    await expect(clear).toHaveCount(0);
+    await expect(box.locator('[aria-selected="true"]')).toHaveCount(0);
+    if (phone) await page.keyboard.press("Escape");
+    await expect(nextButton(page, T.bookPage.datesTitle)).toBeVisible();
+    await expect(page.locator("[data-room-main]:not([disabled])")).toHaveCount(0);
   });
 
-  test("a house's details keep Book and close on screen, and many photos stay inside the dialog", async ({ page, context }) => {
+  test("a tap after a full stay starts a new one from that day", async ({ page, context }, testInfo) => {
     const slug = requireSlug();
     await open(page, context, "normal");
-    await openFreeDay(page, slug);
-
-    const dialog = page.getByRole("dialog");
-    const details = dialog.getByRole("button", { name: T.availability.viewDetails }).first();
-    await details.click();
-    const book = dialog.getByRole("button", { name: T.availability.bookThisHouse });
-    // Focus follows the view: the house name, then back to the row it came from.
-    await expect(dialog.getByRole("heading").first()).toBeFocused();
-    await expect(book).toBeInViewport();
-
-    // The body scrolls between a header and a footer that stay put: at the
-    // rate table (the end of the body) Book, Back and close are all still there.
-    await dialog.getByText(T.rooms.priceDetailsTitle).scrollIntoViewIfNeeded();
-    await expect(book).toBeInViewport();
-    await expect(dialog.getByRole("button", { name: T.common.back })).toBeInViewport();
-    await expect(dialog.getByRole("button", { name: "Close" })).toBeInViewport();
-
-    // A house with 12 photos (2026-11-15: 8 pushed the photo past the dialog's
-    // right edge and the dialog scrolled sideways). The test houses have fewer,
-    // so the thumbnail row is padded in place.
-    const measured = await dialog.evaluate(async (el) => {
-      await Promise.all(el.getAnimations().map((a) => a.finished));
-      const thumb = el.querySelector("button[aria-current]");
-      if (!thumb) return null;
-      while (thumb.parentElement!.children.length < 12) thumb.parentElement!.append(thumb.cloneNode(true));
-      const box = el.getBoundingClientRect();
-      const photo = el.querySelector('[style*="pan-y"]')!.getBoundingClientRect();
-      // Any scroll container but the thumbnail row itself, which is meant to scroll sideways.
-      const sideways = [el, ...el.querySelectorAll("*")].some(
-        (n) => n !== thumb.parentElement && ["auto", "scroll"].includes(getComputedStyle(n).overflowX) && n.scrollWidth > n.clientWidth,
-      );
-      return { left: photo.left - box.left, right: box.right - photo.right, sideways };
-    });
-    test.skip(!measured, "the first free house has a single photo, so no thumbnail row");
-    expect(Math.abs(measured!.left - measured!.right)).toBeLessThanOrEqual(1);
-    expect(measured!.sideways).toBe(false);
-
-    await dialog.getByRole("button", { name: T.common.back }).click();
-    await expect(details).toBeFocused();
+    await page.goto(`/${slug}/book`);
+    const days = await openCalendar(page);
+    const pairs = await freePairs(days);
+    test.skip(pairs.length < 4, "needs a few free nights on show");
+    const [start, , , next] = pairs;
+    await days.nth(start).click();
+    await days.nth(start + 1).click();
+    const selected = calendarBox(page, testInfo.project.name === "phone").locator('[aria-selected="true"]');
+    await expect(selected).toHaveCount(2);
+    const day = await days.nth(next).getAttribute("data-day");
+    await days.nth(next).click();
+    await expect(selected).toHaveCount(1);
+    await expect(selected.locator("button")).toHaveAttribute("data-day", day!);
   });
 
-  test("leaving the check-out picker without Done leaves no half-picked dates behind", async ({ page, context }) => {
+  // Owner, 2026-12-22: the arrows were the only way to a month far ahead.
+  test("the month's name opens every month in the days' place, and goes to the one picked", async ({ page, context }, testInfo) => {
     const slug = requireSlug();
     await open(page, context, "normal");
-    await openFreeDay(page, slug);
+    await page.goto(`/${slug}/book`);
+    const phone = testInfo.project.name === "phone";
+    await openCalendar(page);
+    const box = calendarBox(page, phone);
+    const name = box.getByRole("button", { name: T.bookPage.chooseMonth }).first();
+    const list = box.locator("[data-month-list]");
+    // By tag: a role locator skips the hidden one and finds the next month's.
+    const table = box.locator("table").first();
 
-    const dialog = page.getByRole("dialog");
-    await dialog.getByRole("button", { name: T.availability.bookThisHouse }).first().click();
-    await expect(dialog.getByRole("heading", { name: T.booking.selectDates })).toBeVisible();
-    await dialog.getByRole("button", { name: T.common.back }).click();
+    await name.click();
+    const months = list.getByRole("button");
+    await expect(months).toHaveCount(13);
+    // The days wait hidden behind it, and it stays inside their space.
+    await expect(table).toBeHidden();
+    const overhang = await list.evaluate((el) => el.getBoundingClientRect().bottom - el.closest(":has(> table)")!.querySelector("table")!.getBoundingClientRect().bottom);
+    expect(overhang).toBeLessThanOrEqual(1);
+    // offsetHeight: the sheet's opening scale does not change it.
+    if (phone) expect(Math.min(...(await months.evaluateAll((els) => els.map((el) => (el as HTMLElement).offsetHeight))))).toBeGreaterThanOrEqual(44);
+
+    // Escape closes the list and leaves the phone's sheet open.
     await page.keyboard.press("Escape");
-    await expect(dialog).toBeHidden();
+    await expect(list).toHaveCount(0);
+    await expect(name).toBeFocused();
 
-    // The page's own date picker shows no check-in: the tapped day was not kept.
-    await page.getByRole("button", { name: T.booking.selectDates }).last().click();
-    const checkIn = page.getByRole("dialog").locator("div.rounded-xl", { hasText: T.booking.checkInLabel });
-    await expect(checkIn).toContainText(T.booking.addDate);
+    await name.click();
+    const target = months.nth(5);
+    const label = (await target.getAttribute("aria-label"))!;
+    await target.click();
+    await expect(list).toHaveCount(0);
+    await expect(name).toContainText(label);
+    await expect(name).toBeFocused();
+    await expect(table).toBeVisible();
   });
 
-  test("fits a 320px phone: the month grid and the check-out picker", async ({ page, context }, testInfo) => {
+  test("the sheet fits a 320px phone: seven days with even gaps either side", async ({ page, context }, testInfo) => {
     test.skip(testInfo.project.name !== "phone", "phone layout only");
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.setViewportSize({ width: 320, height: 640 });
-    await openFreeDay(page, slug);
-
-    // Seven days inside the box that holds them, with even gaps either side,
-    // measured once a dialog's open animation (a scale) is over.
-    const fits = (box: Locator, days: string) =>
-      box.evaluate(async (el, sel) => {
-        await Promise.all(el.getAnimations().map((a) => a.finished));
-        const r = el.getBoundingClientRect();
-        const d = [...el.querySelectorAll(sel)].map((b) => b.getBoundingClientRect());
-        const left = Math.min(...d.map((x) => x.left)) - r.left;
-        const right = r.right - Math.max(...d.map((x) => x.right));
-        return { left, right };
-      }, days);
-
-    await page.keyboard.press("Escape");
-    const grid = page.locator("section").filter({ has: page.getByRole("heading", { name: T.availability.title }) }).locator("div.rounded-2xl").first();
-    const gridGaps = await fits(grid, 'button[aria-label*=" — "]');
-    expect(gridGaps.right).toBeGreaterThanOrEqual(0);
-    expect(Math.abs(gridGaps.left - gridGaps.right)).toBeLessThanOrEqual(4);
-
-    await openFreeDay(page, slug);
-    await page.getByRole("dialog").getByRole("button", { name: T.availability.bookThisHouse }).first().click();
-    const pickerGaps = await fits(page.getByRole("dialog"), "button[data-day]");
-    expect(pickerGaps.right).toBeGreaterThanOrEqual(0);
-    expect(Math.abs(pickerGaps.left - pickerGaps.right)).toBeLessThanOrEqual(4);
+    await page.goto(`/${slug}/book`);
+    await openCalendar(page);
+    const dialog = page.getByRole("dialog");
+    // Measured once the open animation is over.
+    const gaps = await dialog.evaluate(async (el) => {
+      await Promise.all(el.getAnimations().map((a) => a.finished));
+      const r = el.getBoundingClientRect();
+      const d = [...el.querySelectorAll("button[data-day]")].map((b) => b.getBoundingClientRect());
+      return { left: Math.min(...d.map((x) => x.left)) - r.left, right: r.right - Math.max(...d.map((x) => x.right)) };
+    });
+    expect(gaps.right).toBeGreaterThanOrEqual(0);
+    expect(Math.abs(gaps.left - gaps.right)).toBeLessThanOrEqual(4);
+    // The way on stays on screen under a calendar taller than the phone.
+    await expect(dialog.getByRole("button", { name: T.bookPage.pickBothDays })).toBeInViewport();
   });
 });
 
-test.describe("the date picker's clear button", () => {
-  test("drops a picked stay so the guest can start over, and is gone once nothing is picked", async ({ page, context }) => {
+test.describe("a house's details", () => {
+  test("keep the choose button and close on screen, keep many photos inside, and choose the house", async ({ page, context }) => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}/book`);
-    await page.locator("#date-panel").getByRole("button", { name: new RegExp(`^${T.booking.checkInLabel}`) }).click();
+    await chooseDates(page);
+    const row = page.locator("#rooms-section [data-room-id]").filter({ has: page.locator("[data-room-main]:not([disabled])") }).first();
+    await row.getByRole("button", { name: new RegExp(`^${T.availability.viewDetails}`) }).click();
 
     const dialog = page.getByRole("dialog");
-    const clear = dialog.getByRole("button", { name: T.booking.clearDates });
-    const days = dialog.locator("button[data-day]");
-    await expect(days.first()).toBeVisible();
-    await expect(clear).toHaveCount(0);
+    const choose = dialog.getByRole("button", { name: T.rooms.selectThisRoom });
+    await expect(choose).toBeInViewport();
+    // The body scrolls between a title and a footer that stay put.
+    await dialog.getByText(T.rooms.priceDetailsTitle).scrollIntoViewIfNeeded();
+    await expect(choose).toBeInViewport();
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeInViewport();
 
-    // Two enabled days in a row make a one-night stay.
-    const total = await days.count();
-    let pick = -1;
-    for (let i = 0; i < total - 1 && pick < 0; i += 1) {
-      if ((await days.nth(i).isEnabled()) && (await days.nth(i + 1).isEnabled())) pick = i;
-    }
-    test.skip(pick < 0, "no two free nights in a row this month");
-    await days.nth(pick).click();
-    await days.nth(pick + 1).click();
-    await expect(dialog.getByText(`1 ${T.common.night}`, { exact: true })).toBeVisible();
+    // A house with 12 photos (2026-11-15: 8 pushed the photo past the dialog's right edge). The test houses have
+    // fewer, so the thumbnail row is padded in place.
+    const sideways = await dialog.evaluate((el) => {
+      const thumb = el.querySelector("button[aria-current]");
+      if (!thumb) return false;
+      while (thumb.parentElement!.children.length < 12) thumb.parentElement!.append(thumb.cloneNode(true));
+      // Any scroll container but the thumbnail row itself, which is meant to scroll sideways.
+      return [el, ...el.querySelectorAll("*")].some(
+        (n) => n !== thumb.parentElement && ["auto", "scroll"].includes(getComputedStyle(n).overflowX) && n.scrollWidth > n.clientWidth,
+      );
+    });
+    expect(sideways).toBe(false);
 
-    await clear.click();
-    await expect(clear).toHaveCount(0);
-    await expect(dialog.locator("div.rounded-xl", { hasText: T.booking.checkInLabel })).toContainText(T.booking.addDate);
-    await expect(dialog.locator("div.rounded-xl", { hasText: T.booking.checkOutLabel })).toContainText(T.booking.addDate);
-    await expect(dialog.locator('[aria-selected="true"]')).toHaveCount(0);
-
-    // The page behind it lost the stay too.
-    await page.keyboard.press("Escape");
-    await expect(page.locator("#date-panel").getByRole("button", { name: T.booking.chooseStayDates })).toBeVisible();
+    await choose.click();
+    await expect(dialog).toBeHidden();
+    await expect(row.locator("[data-room-main]")).toHaveAttribute("aria-checked", "true");
   });
 });
 
-test.describe("a house card's photos", () => {
-  test("are named in Thai, and their thumbnails are a 44px touch target", async ({ page, context }) => {
+test.describe("a house's photos on /book", () => {
+  test("open from its row, are named in Thai, and their thumbnails are a 44px touch target", async ({ page, context }) => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}/book`);
-    const card = page.locator("#rooms-section [data-room-id]").first();
-    await card.scrollIntoViewIfNeeded();
-    const name = (await card.getByRole("heading").first().textContent())!.trim();
+    const photo = page.locator("#rooms-section [data-room-id]").first().locator("button").first();
+    const name = (await photo.getAttribute("aria-label"))!.replace(T.bookPage.showPhotos.replace("{name}", ""), "");
+    const dialog = page.getByRole("dialog");
+    // The row works only once the page hydrates.
+    await expect(async () => {
+      await photo.click();
+      await expect(dialog).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await expect(dialog.getByRole("heading", { name, exact: true })).toBeVisible();
     const alt = T.gallery.photoAlt.replace("{name}", name).replace("{number}", "1");
-    await expect(card.getByRole("img", { name: alt, exact: true })).toBeAttached();
-    await expect(card.getByRole("button", { name: T.gallery.showAll, exact: true })).toBeAttached();
+    await expect(dialog.getByRole("img", { name: alt, exact: true })).toBeAttached();
+    await expect(dialog.getByRole("button", { name: T.gallery.showAll, exact: true })).toBeAttached();
 
-    const thumbs = card.locator("button[aria-current]");
+    const thumbs = dialog.locator("button[aria-current]");
     test.skip((await thumbs.count()) === 0, "the first house has a single photo");
     const heights = await thumbs.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
@@ -1145,9 +1124,16 @@ test.describe("toasts", () => {
   test("a success toast's text passes AA (4.5:1) on its own tint", async ({ page, context }) => {
     const slug = requireSlug();
     await open(page, context, "normal");
+    await page.route("**/api/promos/validate", (route) =>
+      route.fulfill({ json: { valid: true, code_id: "promo-e2e", code: "E2E", discount_type: "percentage", discount_value: 10 } }),
+    );
     await page.goto(`/${slug}/book`);
     await chooseDates(page);
-    await addHouses(page, 1);
+    await addHouses(page, 1, { book: true });
+    await expect(page.locator("#bk-name")).toBeVisible();
+    test.skip((await page.locator("#bk-promo").count()) === 0, "this homestay has promo codes turned off");
+    await page.locator("#bk-promo").fill("E2E");
+    await page.getByRole("button", { name: T.booking.promoApply, exact: true }).click();
     const toast = page.locator('[data-sonner-toast][data-type="success"]').first();
     await expect(toast).toBeVisible();
     const ratio = await toast.evaluate((el) => {
@@ -1173,77 +1159,6 @@ test.describe("a host who changed the mode while the page was open", () => {
     await page.getByRole("button", { name: T.booking.quickSubmit }).click();
 
     await expect(page.getByText(T.booking.errorBookingModeChanged)).toBeVisible();
-  });
-});
-
-test.describe("the availability calendar once the stay is chosen", () => {
-  test("folds away so the houses come first, and opens on the stay with its days marked", async ({ page, context }) => {
-    const slug = requireSlug();
-    await open(page, context, "normal");
-    await page.goto(`/${slug}/book`);
-    const section = await openMonthGrid(page);
-    const grid = section.getByRole("button", { name: / — / });
-    await expect(grid.first()).toBeVisible();
-
-    await chooseDates(page);
-    const toggle = section.getByRole("button", { name: T.availability.showCalendar });
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(grid).toHaveCount(0);
-    // Folded to one row: the houses start right under its heading.
-    const gap = await page.locator("#rooms-section").evaluate((rooms, head) => {
-      const h = [...document.querySelectorAll("h2")].find((e) => e.textContent === head)!;
-      return rooms.getBoundingClientRect().top - h.getBoundingClientRect().bottom;
-    }, T.availability.title);
-    expect(gap).toBeLessThan(160);
-
-    await toggle.click();
-    await expect(section.getByRole("button", { name: T.availability.hideCalendar })).toHaveAttribute("aria-expanded", "true");
-    // chooseDates picks one night: check-in and check-out are marked.
-    await expect(section.getByRole("button", { name: new RegExp(`, ${T.availability.legendStay} — `) })).toHaveCount(2);
-    await expect(section.getByText(T.availability.legendStay, { exact: true })).toBeVisible();
-  });
-});
-
-test.describe("house cards once a house is chosen", () => {
-  test("leave จองเลย the only filled Pine button: another house's select is an outline (critique 2026-12-16, F6)", async ({ page, context }) => {
-    const slug = requireSlug();
-    await open(page, context, "normal");
-    await page.goto(`/${slug}/book`);
-    await chooseDates(page);
-    const select = page.getByRole("button", { name: T.rooms.selectThisRoom, disabled: false });
-    await expect(select.first()).toHaveCSS("background-color", "rgb(31, 58, 51)");
-    await addHouses(page, 1);
-    test.skip((await select.count()) === 0, "needs a second house free for the chosen dates");
-    await expect(select.first()).toHaveCSS("background-color", "rgb(255, 255, 255)");
-  });
-});
-
-test.describe("the availability calendar before dates", () => {
-  test("is folded under its heading on a phone, so the houses come first, and opens from its toggle; tablets and desktops show it", async ({ page, context }, testInfo) => {
-    const slug = requireSlug();
-    await open(page, context, "normal");
-    await page.goto(`/${slug}/book`);
-    const section = page.locator("section").filter({ has: page.getByRole("heading", { name: T.availability.title }) });
-    const days = section.getByRole("button", { name: / — / });
-    const show = section.getByRole("button", { name: T.availability.showCalendar });
-    if (testInfo.project.name !== "phone") {
-      await expect(days.first()).toBeVisible();
-      await expect(show).toBeHidden();
-      return;
-    }
-    await expect(show).toHaveAttribute("aria-expanded", "false");
-    await expect(days.first()).toBeHidden();
-    const gap = await page.locator("#rooms-section").evaluate((rooms, head) => {
-      const h = [...document.querySelectorAll("h2")].find((e) => e.textContent === head)!;
-      return rooms.getBoundingClientRect().top - h.getBoundingClientRect().bottom;
-    }, T.availability.title);
-    expect(gap).toBeLessThan(160);
-
-    await openMonthGrid(page);
-    await expect(section.getByRole("button", { name: T.availability.hideCalendar })).toHaveAttribute("aria-expanded", "true");
-    // 44px days on a 375px phone (critique 2026-12-16, F30), measured on the grid's own buttons.
-    const sizes = await days.evaluateAll((els) => els.slice(0, 14).map((el) => Math.round(el.getBoundingClientRect().width)));
-    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(44);
   });
 });
 
@@ -1274,64 +1189,84 @@ test.describe("before paying: can the guest cancel, and how to reach the host", 
   });
 });
 
-test.describe("a house's config dialog", () => {
-  test("opens ready to book: Book Now is on at once, with the normal-price group chosen when the house has groups", async ({ page, context }) => {
+test.describe("a chosen house's guests and add-ons", () => {
+  test("are ready to book at once, with the normal-price group chosen when the house has groups", async ({ page, context }) => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}/book`);
     await chooseDates(page);
-    await page.getByRole("button", { name: T.rooms.selectThisRoom, disabled: false }).first().click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog.getByRole("button", { name: new RegExp(`^${T.common.bookNow}`) })).toBeEnabled();
-    const groups = dialog.locator("button[aria-pressed]");
-    if ((await groups.count()) > 0) await expect(dialog.locator('button[aria-pressed="true"]')).toHaveCount(1);
+    await addHouses(page, 1);
+    await expect(nextButton(page, T.common.bookNow)).toBeEnabled();
+
+    const row = page.locator("#rooms-section [data-room-id]").filter({ has: chosenHouses(page) });
+    const edit = row.locator("[data-edit-line]");
+    test.skip((await edit.count()) === 0, "the first free house has nothing to choose");
+    if ((await edit.getAttribute("aria-expanded")) !== "true") await edit.click();
+    const groups = row.getByRole("radio");
+    if ((await groups.count()) > 0) await expect(row.locator('input[type="radio"]:checked')).toHaveCount(1);
+    await edit.click();
+    await expect(edit).toHaveAttribute("aria-expanded", "false");
   });
 });
 
 test.describe("prices and a refresh on the house list", () => {
-  test("with a stay chosen, a card prices the whole stay, the same total its dialog opens on", async ({ page, context }) => {
+  test("with a stay chosen, a row prices the whole stay, the same total the page then asks for", async ({ page, context }) => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}/book`);
     await chooseDates(page);
-    const card = page.locator("#rooms-section [data-room-id]").filter({ has: page.getByRole("button", { name: T.rooms.selectThisRoom, disabled: false }) }).first();
-    const nights = new RegExp(T.rooms.stayPriceNights.replace("{count}", "\\d+"));
-    const price = card.locator("p").filter({ hasText: nights });
-    await expect(price).toBeVisible();
+    const row = page.locator("#rooms-section [data-room-id]").filter({ has: page.locator("[data-room-main]:not([disabled])") }).first();
+    const price = row.locator("p").filter({ hasText: new RegExp(T.rooms.stayPriceNights.replace("{count}", "\\d+")) });
     const total = (await price.textContent())!.match(/฿[\d,]+/)![0];
 
-    await card.getByRole("button", { name: T.rooms.selectThisRoom }).click();
-    // The normal-price group is chosen for the guest, so the dialog opens on the same total.
-    await expect(page.getByRole("dialog")).toContainText(total);
+    // The normal-price group is chosen for the guest, so the total is the one the row said.
+    await tapHouse(row.locator("[data-room-main]"));
+    await expect(nextButton(page, T.common.bookNow).locator("xpath=..")).toContainText(total);
   });
 
-  test("each house shows tonight's price the same way on the homestay page and on /book, labelled ราคา", async ({ page, context }) => {
+  test("each house shows tonight's price the same way on the homestay page and on /book", async ({ page, context }) => {
     const slug = requireSlug();
     await open(page, context, "normal");
-    // Name → the price line as read ("ราคา฿1,500/คืน"), from each page's house cards.
+    // Name → the price line as read ("฿1,500/คืน"), from each page's houses. On /book the name's line also has tags.
     const prices = (cards: string) =>
       page.locator(cards).evaluateAll((els) =>
         els.map((el) => {
           const price = [...el.querySelectorAll("p")].map((p) => p.textContent ?? "").find((t) => t.includes("฿")) ?? "";
-          return [el.querySelector("h3")?.textContent ?? "", price.replace(/\s+/g, "")] as const;
+          return [el.querySelector("h3")?.firstChild?.textContent?.trim() ?? "", price.replace(/\s+/g, "")] as const;
         }),
       );
     await page.goto(`/${slug}`);
-    // On the homestay page the label sits on its own line above the figure.
-    const landing = await page.locator("#rooms article").evaluateAll((els) =>
-      els.map((el) => [el.querySelector("h3")?.textContent ?? "", (el.querySelector(".border-t")?.textContent ?? "").replace(/\s+/g, "")] as const),
-    );
+    const landing = await prices("#rooms li");
     await page.goto(`/${slug}/book`);
     const book = await prices("#rooms-section [data-room-id]");
     expect(book.length).toBeGreaterThan(0);
     for (const [name, price] of book) {
       // Tonight's price, never a "from" floor (owner, 2026-11-18).
-      expect(price.startsWith(T.rooms.priceTonight + "฿"), `${name}: "${price}"`).toBe(true);
+      expect(price.startsWith("฿"), `${name}: "${price}"`).toBe(true);
       const onLanding = landing.find(([n]) => n === name);
       expect(onLanding, `${name} is on the homestay page`).toBeDefined();
-      // The landing line also holds the "check availability" link; the price comes first.
-      expect(onLanding![1].startsWith(price), `${name}: "${onLanding![1]}" starts with "${price}"`).toBe(true);
+      expect(onLanding![1], name).toBe(price);
     }
+  });
+
+  // Owner, 2026-12-22: the homestay page showed nothing of the popular house /book tags and leads with.
+  test("the homestay page tags the popular house /book tags, and both lead with it", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    // Each house's name, and whether it carries the tag.
+    const houses = (cards: string) =>
+      page.locator(cards).evaluateAll((els, tag) => els.map((el) => ({
+        name: el.querySelector("h3")?.firstChild?.textContent?.trim(),
+        popular: [...el.querySelectorAll("span")].some((s) => s.textContent === tag),
+      })), T.rooms.popular);
+    await page.goto(`/${slug}/book`);
+    const book = await houses("#rooms-section [data-room-id]");
+    test.skip(!book.some((h) => h.popular), "The E2E homestay has no confirmed booking for an open house.");
+    await page.goto(`/${slug}`);
+    const landing = await houses("#rooms li");
+    expect(landing.filter((h) => h.popular)).toEqual(book.filter((h) => h.popular));
+    expect(landing[0].popular).toBe(true);
+    expect(book[0].popular).toBe(true);
   });
 
   test("the homestay page's structured data quotes the prices its cards show", async ({ page, context }) => {
@@ -1344,8 +1279,8 @@ test.describe("prices and a refresh on the house list", () => {
     };
     const digits = (t: string) => Number(t.replace(/[^\d]/g, ""));
     // Name → the card's figure (the first ฿ amount on its price line).
-    const cards = await page.locator("#rooms article").evaluateAll((els) =>
-      els.map((el) => [el.querySelector("h3")?.textContent ?? "", (el.querySelector(".border-t")?.textContent ?? "").match(/฿[\d,]+/)?.[0] ?? ""] as const),
+    const cards = await page.locator("#rooms li").evaluateAll((els) =>
+      els.map((el) => [el.querySelector("h3")?.textContent ?? "", el.textContent?.match(/฿[\d,]+/)?.[0] ?? ""] as const),
     );
     expect(ld.makesOffer?.length).toBeGreaterThan(0);
     for (const offer of ld.makesOffer!) {
@@ -1362,23 +1297,20 @@ test.describe("prices and a refresh on the house list", () => {
     await page.goto(`/${slug}/book`);
     await chooseDates(page);
     await addHouses(page, 1);
-    const chosen = page.locator("#rooms-section [data-room-id]").getByText(T.rooms.chosen, { exact: true });
-    await expect(chosen.first()).toBeVisible();
+    const name = await chosenHouses(page).getAttribute("aria-label");
 
     await page.reload();
-    await expect(chosen.first()).toBeVisible();
-    // The houses heading names the stay (and offers to change it) only for a full stay.
-    await expect(page.locator("#rooms-section").getByRole("button", { name: T.booking.changeDates, exact: true })).toBeVisible();
+    await expect(chosenHouses(page)).toHaveAttribute("aria-label", name!);
+    await expect(nextButton(page, T.common.bookNow)).toBeVisible();
   });
 
-  test("names a house that is full for the stay under the list, with its availability one tap away", async ({ page, context }) => {
+  test("keeps a house that is full for the stay in the list, marked, with its free days one tap away", async ({ page, context }) => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}/book`);
     const cards = page.locator("#rooms-section [data-room-id]");
     test.skip((await cards.count()) < 2, "needs two houses: one full, one free");
     const roomId = (await cards.first().getAttribute("data-room-id"))!;
-    const name = (await cards.first().locator("h3").textContent())!.trim();
     // The page's live availability read (a GET) says the first house is taken every night, whatever its count.
     await page.route("**/api/bookings/availability*", (route) =>
       route.fulfill({ json: { bookedRanges: Array.from({ length: 20 }, () => ({ room_id: roomId, check_in: "2020-01-01", check_out: "2100-01-01" })) } }),
@@ -1386,22 +1318,20 @@ test.describe("prices and a refresh on the house list", () => {
     await page.reload();
     await chooseDates(page);
 
-    const full = page.getByTestId("full-houses");
-    await expect(full).toContainText(name);
-    await full.getByRole("button", { name: `${T.rooms.viewCalendar} ${name}` }).click();
-    await expect(page.getByRole("dialog", { name: T.rooms.availabilityTitle })).toContainText(name);
+    const full = page.locator(`[data-room-id="${roomId}"]`);
+    await expect(full).toContainText(T.bookPage.fullTag);
+    await expect(full.locator("[data-room-main]")).toHaveCount(0);
+    await full.getByRole("button", { name: new RegExp(`^${T.bookPage.seeFreeDays}`) }).click();
+    await expect(page.getByRole("dialog").getByRole("heading", { name: new RegExp(`^${T.bookPage.freeDaysOf.split("{")[0]}`) })).toBeVisible();
   });
 });
 
 test.describe("booking without a cart", () => {
-  test("one house: the list starts at it, its Book Now opens the guest details, and Back returns to it, still chosen", async ({ page, context }) => {
+  test("one house: Book Now opens the guest details, and Back returns to the houses, still chosen", async ({ page, context }) => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}/book`);
     await chooseDates(page);
-    // After the date picker's Done the list starts with one house.
-    await expect(page.locator("#rooms-section [data-room-id]")).toHaveCount(1);
-
     await addHouses(page, 1, { book: true });
     const overlay = page.locator('[data-checkout="open"]');
     await expect(page.locator("#bk-name")).toBeVisible();
@@ -1410,21 +1340,19 @@ test.describe("booking without a cart", () => {
     await overlay.getByRole("button", { name: T.common.back }).click();
     await expect(page.locator('[data-checkout="closed"]')).toBeAttached();
     await expect(page.locator("#rooms-heading")).toBeFocused();
-    await expect(page.locator("#rooms-section [data-room-id]").getByText(T.rooms.chosen, { exact: true }).first()).toBeVisible();
+    await expect(chosenHouses(page).first()).toBeVisible();
   });
 
-  test("several houses: choosing another shows the rest, and the bottom bar's Book Now takes them all to the guest details", async ({ page, context }) => {
+  test("several houses: Book Now takes them all to the guest details", async ({ page, context }) => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}/book`);
     await chooseDates(page);
     await addHouses(page, 2);
-    // One chosen line (with its edit control) per house.
-    await expect(page.locator("#rooms-section [data-room-id]").getByRole("button", { name: T.common.edit, exact: true })).toHaveCount(2);
-
-    // The phone bar or the desktop dock (one per width); it hides while the date panel is on screen.
-    await page.locator("#rooms-section [data-room-id]").first().scrollIntoViewIfNeeded();
-    await page.locator("[data-bottom-bar]").getByRole("button", { name: T.common.bookNow, exact: true }).click();
+    const next = nextButton(page, T.common.bookNow);
+    await expect(next.locator("xpath=..")).toContainText(T.booking.roomsCount.replace("{count}", "2"));
+    await next.click();
+    await expect(page.locator('[data-testid="details-stay"], aside section').filter({ visible: true }).first()).toContainText("฿");
     await expect(page.locator("#bk-name")).toBeVisible();
   });
 });
@@ -1481,7 +1409,7 @@ test.describe("the checkout overlay", () => {
     await page.goBack();
     await leave.getByRole("button", { name: T.booking.leaveBackToHouses }).click();
     await expect(page.locator('[data-checkout="closed"]')).toBeAttached();
-    await expect(page.locator("#rooms-section [data-room-id]").getByText(T.rooms.chosen, { exact: true }).first()).toBeVisible();
+    await expect(chosenHouses(page).first()).toBeVisible();
   });
 
   test("asks before leaving on Back, over the overlay, and staying keeps the checkout open", async ({ page, context }) => {
@@ -1553,7 +1481,7 @@ test.describe("the guest AI assistant", () => {
   });
 
   for (const mode of ["normal", "quick"] as const) {
-    test(`a suggested house goes through the page's own house dialog to the guest details (${mode} host)`, async ({ page, context }, testInfo) => {
+    test(`a suggested house is chosen on the page, and Book Now leads to the guest details (${mode} host)`, async ({ page, context }, testInfo) => {
       const slug = requireSlug();
       session = await startSession(page, context, { mode, guestAi: true });
       const G = T.guestAiAsk;
@@ -1582,10 +1510,9 @@ test.describe("the guest AI assistant", () => {
       await page.screenshot({ path: testInfo.outputPath(`suggested-${mode}.png`) });
       await suggestions.getByRole("button", { name: new RegExp(`^${G.chooseHouseAria.split("{")[0]}`) }).first().click();
 
-      // The page's own config dialog, then its "Book now", as from a house card.
-      const dialog = page.getByRole("dialog");
-      await expect(dialog).toBeVisible();
-      await dialog.getByRole("button", { name: new RegExp(`^${T.common.bookNow}`) }).click();
+      // Its row is ticked with the options open, as if the guest had tapped it.
+      await expect(chosenHouses(page)).toHaveCount(1);
+      await nextButton(page, T.common.bookNow).click();
       await expect(page.locator('[data-checkout="open"]')).toBeVisible();
       // Nothing was booked or held: the guest is at the details step.
       expect(session.calls.filter((c) => c.method === "POST" && c.path !== "/api/guest-ai")).toEqual([]);
@@ -1604,7 +1531,8 @@ test.describe("a host who can't take bookings", () => {
     await page.goto(`/${blockedSlug}/book?promo=E2E`);
 
     await expect(page).toHaveURL(new RegExp(`/${blockedSlug}$`));
-    await expect(page.getByText(T.booking.unavailableTitle).first()).toBeVisible();
+    // The booking card's button from lg, the phone bar's below it: only one of the two shows.
+    await expect(page.getByRole("button", { name: T.booking.unavailableTitle })).toBeDisabled();
     await expect(page.getByRole("link", { name: T.booking.bookHouse })).toHaveCount(0);
   });
 });

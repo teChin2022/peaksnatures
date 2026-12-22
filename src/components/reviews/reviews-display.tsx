@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
-import { Star, MessageSquare, Loader2, ThumbsUp, Minus, ThumbsDown, Quote, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { useState, useCallback, useRef } from "react";
+import { Star, Loader2, ThumbsUp, Minus, ThumbsDown, Quote, ChevronLeft, ChevronRight, X, ArrowRight } from "lucide-react";
 import { useTranslations, useLocale } from "next-intl";
 import { useSwipe } from "@/hooks/use-swipe";
 import { Button } from "@/components/ui/button";
@@ -13,9 +13,8 @@ import {
 } from "@/components/ui/dialog";
 import { StarRating } from "@/components/reviews/star-rating";
 import { useBackToClose } from "@/hooks/use-back-to-close";
-import { SectionHeading } from "@/components/booking/section-mark";
-import { CountUp } from "@/components/booking/reveal";
 import { ProvinceLabel } from "@/components/reviews/province-label";
+import { getProvinceLabel } from "@/lib/provinces";
 import { fmtDateStr } from "@/lib/format-date";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { getInitials } from "@/lib/utils";
@@ -26,10 +25,7 @@ type ReviewWithProvince = Review & {
   bookings: { guest_province: string | null } | null;
 };
 
-const GRID_LIMIT = 6;
 const MODAL_PAGE_SIZE = 20;
-/** Under this many reviews the score is evidence of little, so it steps down and the cards fill the row. */
-const FEW_REVIEWS = 3;
 
 const CATEGORY_I18N: Record<string, { label: string; sub: string }> = {
   environment: { label: "categoryEnvironment", sub: "categoryEnvironmentSub" },
@@ -55,6 +51,7 @@ const WOULD_RETURN_CONFIG: Record<string, { icon: typeof ThumbsUp; color: string
   no: { icon: ThumbsDown, color: "text-ink-2", label: "wouldReturnNo" },
 };
 
+/** One guest's score for a category, in the full review. */
 function RatingBar({ value, label }: { value: number; label: string }) {
   const pct = value > 0 ? (value / 5) * 100 : 0;
   return (
@@ -68,7 +65,7 @@ function RatingBar({ value, label }: { value: number; label: string }) {
           />
         )}
       </div>
-      <span className="w-4 text-right text-xs font-medium text-ink-2">{value}</span>
+      <span className="w-6 text-right text-xs font-medium text-ink-2 lining-nums">{value}</span>
     </div>
   );
 }
@@ -270,74 +267,6 @@ function ReviewRatings({ review, t }: { review: ReviewWithProvince; t: ReturnTyp
   );
 }
 
-function ReviewCard({
-  review,
-  locale,
-  t,
-  onReadMore,
-  onPhotoClick,
-}: {
-  review: ReviewWithProvince;
-  locale: string;
-  t: ReturnType<typeof useTranslations>;
-  onReadMore: (review: ReviewWithProvince) => void;
-  onPhotoClick: (photos: string[], index: number, name: string) => void;
-}) {
-  const tg = useTranslations("gallery");
-  // Measured, not counted: how much of a comment three lines hold depends on the script and the card's width.
-  const commentRef = useRef<HTMLParagraphElement>(null);
-  const [commentCut, setCommentCut] = useState(false);
-  useEffect(() => {
-    const el = commentRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => setCommentCut(el.scrollHeight > el.clientHeight));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [review.comment]);
-  // The rating bars live in the full review (critique 2026-12-13: on the card they buried the guest's words),
-  // so "read more" also shows when the card hides some.
-  const hasRatings =
-    [review.rating_environment, review.rating_cleanliness, review.rating_service, review.rating_value].some((v) => v != null) ||
-    !!(review.would_return && WOULD_RETURN_CONFIG[review.would_return]);
-
-  return (
-    // Not stretched to the row: a one-line review beside a long one became a tall empty box.
-    <div className="flex flex-col rounded-[20px] bg-white p-[22px]">
-      <ReviewHeader review={review} locale={locale} />
-
-      {/* The guest's words first; the scores support them. */}
-      {review.comment && (
-        // text-pretty: no lone word on the last line ("สดชื่น / มาก" at 768 and 1280, critique 2026-12-15).
-        <p ref={commentRef} className="mt-3 text-base leading-relaxed text-pretty text-ink line-clamp-3">
-          {review.comment}
-        </p>
-      )}
-
-      {/* Photos */}
-      {review.photos && review.photos.length > 0 && (
-        <div className="mt-3 flex gap-1.5 overflow-x-auto">
-          {review.photos.map((url, i) => (
-            <button key={i} type="button" onClick={() => onPhotoClick(review.photos!, i, review.guest_name)} className="h-14 w-14 shrink-0 overflow-hidden rounded-xl border border-line transition-transform hover:scale-105 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2">
-              <img src={url} alt={tg("photoAlt", { name: review.guest_name, number: i + 1 })} className="h-full w-full object-cover" />
-            </button>
-          ))}
-        </div>
-      )}
-
-      <ReviewExtras review={review} t={t} />
-
-      {(commentCut || hasRatings) && (
-        <div className="pt-1">
-          {/* The page's one "more" style (ExpandableText, the lists' show all): it was 12px Thai here. */}
-          <button type="button" onClick={() => onReadMore(review)} className="inline-flex min-h-11 items-center rounded-sm text-[15px] font-medium text-pine underline underline-offset-4 hover:text-pine-hover transition-colors outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2">
-            {t("readMore")}
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function ModalReviewCard({ review, locale, t, onPhotoClick }: { review: ReviewWithProvince; locale: string; t: ReturnType<typeof useTranslations>; onPhotoClick: (photos: string[], index: number, name: string) => void }) {
   const tg = useTranslations("gallery");
   return (
@@ -370,10 +299,11 @@ export function ReviewsDisplay({
   reviews: initialReviews,
   averageRating,
   totalCount,
-  categoryAverages: _categoryAverages,
+  categoryAverages,
   homestayId,
 }: ReviewsDisplayProps) {
   const t = useTranslations("reviews");
+  const tg = useTranslations("gallery");
   const locale = useLocale();
 
   const [selectedReview, setSelectedReview] = useState<ReviewWithProvince | null>(null);
@@ -394,9 +324,11 @@ export function ReviewsDisplay({
     setLightbox({ photos, index, name });
   }, []);
 
-  const gridReviews = initialReviews.slice(0, GRID_LIMIT);
-  const hasMore = totalCount > GRID_LIMIT;
-  const few = totalCount < FEW_REVIEWS;
+  // The latest review with words, quoted beside the score: the guest's own words say more than the number.
+  const quoted = initialReviews.find((r) => r.comment?.trim());
+  const quotedPhotos = quoted?.photos ?? [];
+  // The guests' average per category, for the ones any guest rated (owner, 2026-12-21: the card sat half empty).
+  const categories = Object.entries(categoryAverages).filter(([key, value]) => value > 0 && CATEGORY_I18N[key]);
   const hasMoreInModal = modalReviews.length < modalTotal;
 
   const fetchMoreModal = useCallback(async (reset: boolean) => {
@@ -432,84 +364,96 @@ export function ReviewsDisplay({
 
   return (
     <>
-      <div className="space-y-8">
-        {/* Header: the score large, beside the stars and the count. */}
-        <div>
-          <SectionHeading>{t("title")}</SectionHeading>
-          {totalCount > 0 ? (
-            <div className="mt-6 flex items-end gap-4">
-              {/* Screen readers hear the score with its scale, not the counting digits (re-critique 2026-12-16). */}
-              <span aria-hidden="true" className={`font-serif leading-[0.9] text-ink lining-nums ${few ? "text-5xl" : "text-7xl md:text-[84px]"}`}>
-                <CountUp value={averageRating} />
-              </span>
-              <span className="sr-only">{t("averageOutOf5", { score: averageRating })}</span>
-              <div>
-                {/* The stars appear one by one as the score counts up (RevealScope). */}
-                <div data-reveal-kind="pop">
-                  <StarRating rating={Math.round(averageRating)} size={18} />
-                </div>
-                <p className="mt-1.5 text-sm text-ink-2">
-                  {totalCount} {totalCount === 1 ? t("review") : t("reviewPlural")}
-                </p>
-              </div>
-            </div>
-          ) : (
-            <p className="text-sm text-ink-2">{t("noReviews")}</p>
-          )}
+      {/* "รีวิวจากผู้เข้าพัก" as a card in the row under the houses (redesign 2026-12-20; layout A of the four-card mock,
+          owner 2026-12-21): the score, the guests' averages, the latest guest's words, and every review in the dialog.
+          The page renders it only with reviews. */}
+      <article id="reviews" className="flex scroll-mt-20 flex-col rounded-[14px] bg-white p-5 shadow-soft">
+        <h2 className="mb-4 flex items-center gap-2.5 text-base font-bold text-ink">
+          <Star aria-hidden className="size-[18px] fill-star text-star" />
+          {t("fromGuests")}
+        </h2>
+        <div className="flex items-center gap-3.5">
+          {/* Screen readers hear the score with its scale (re-critique 2026-12-16). */}
+          <p aria-hidden="true" className="text-[40px] leading-none font-bold text-pine lining-nums">
+            {averageRating.toFixed(1)}
+          </p>
+          <span className="sr-only">{t("averageOutOf5", { score: averageRating })}</span>
+          <div>
+            <StarRating rating={averageRating} size={16} />
+            <p className="mt-1 text-[13px] whitespace-nowrap text-ink-2">
+              {totalCount} {totalCount === 1 ? t("review") : t("reviewPlural")}
+            </p>
+          </div>
         </div>
-
-        {/* Category averages */}
-        {/* {totalCount > 0 && Object.values(categoryAverages).some((v) => v > 0) && (
-          <div className="flex flex-wrap gap-3">
-            {RATING_CATEGORIES.map((cat) => {
-              const avg = categoryAverages[cat.key] || 0;
-              if (avg === 0) return null;
+        {/* The guests' average per category, one decimal; in the star colour, as filled Pine is the booking action (§9). */}
+        {categories.length > 0 && (
+          <ul className="mt-4 grid gap-2">
+            {categories.map(([key, value]) => {
+              const label = t(CATEGORY_I18N[key].label);
               return (
-                <div key={cat.key} className="flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5">
-                  <span className="text-sm font-semibold text-ink">{avg}</span>
-                  <Star className="h-3 w-3" style={{ fill: "#2F5D50", color: "#2F5D50" }} />
-                  <span className="text-xs text-ink-3">{t(CATEGORY_I18N[cat.key].label)}</span>
-                </div>
+                <li key={key} className="grid grid-cols-[84px_1fr_26px] items-center gap-2.5 text-[13px] text-ink-2">
+                  <span className="truncate" title={label}>{label}</span>
+                  <span className="h-1.5 overflow-hidden rounded-full bg-star/15">
+                    <span className="block h-full rounded-full bg-star" style={{ width: `${(value / 5) * 100}%` }} />
+                  </span>
+                  <span className="text-right font-semibold text-ink lining-nums">{value.toFixed(1)}</span>
+                </li>
               );
             })}
-          </div>
-        )} */}
-
-        {/* Phones: one card wide with the next one peeking, swiped sideways. The grid from sm up. With one or two
-            reviews there is nothing to swipe to: they stack, then sit side by side; a single card keeps a reading width. */}
-        {totalCount > 0 && (
-          <div
-            className={
-              few
-                ? `grid gap-3.5 ${gridReviews.length > 1 ? "sm:grid-cols-2" : "max-w-2xl"}`
-                : "-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3.5 overflow-x-auto px-4 pt-1 pb-2.5 scrollbar-hide sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-3"
-            }
-          >
-            {gridReviews.map((review) => (
-              <div key={review.id} className={few ? undefined : "w-[85%] shrink-0 snap-start sm:w-auto"}>
-                <ReviewCard review={review} locale={locale} t={t} onReadMore={setSelectedReview} onPhotoClick={openLightbox} />
+          </ul>
+        )}
+        {quoted && (
+          <figure className="mt-4 rounded-[10px] bg-mist px-4 py-3.5">
+            {/* The whole review (photos, ratings) opens from its words. */}
+            <button
+              type="button"
+              onClick={() => setSelectedReview(quoted)}
+              className="block w-full rounded-sm text-left text-[15px] leading-[1.55] text-pretty text-ink hover:text-ink-2 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+            >
+              <span className="line-clamp-3">
+                <q>{quoted.comment}</q>
+              </span>
+              <span className="sr-only">{t("readMore")}</span>
+            </button>
+            {/* What the guest saw, one row of four; the viewer holds the rest (owner, 2026-12-22). */}
+            {quotedPhotos.length > 0 && (
+              <div className="mt-3 grid grid-cols-4 gap-1.5">
+                {quotedPhotos.slice(0, 4).map((url, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => openLightbox(quotedPhotos, i, quoted.guest_name)}
+                    className="aspect-square overflow-hidden rounded-lg bg-mist-2 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+                  >
+                    <img src={url} alt={tg("photoAlt", { name: quoted.guest_name, number: i + 1 })} loading="lazy" className="h-full w-full object-cover" />
+                  </button>
+                ))}
               </div>
-            ))}
-          </div>
+            )}
+            <figcaption className="mt-3 flex items-center gap-2.5 text-[13px] text-ink-2">
+              <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white font-semibold text-ink">
+                {getInitials(quoted.guest_name)}
+              </span>
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-ink">{quoted.guest_name}</span>
+                {quoted.bookings?.guest_province && <>{getProvinceLabel(quoted.bookings.guest_province, locale)} · </>}
+                {/* The Bangkok day of the instant: the UTC day was a day early before 07:00 (critique 2026-12-15). */}
+                <span className="whitespace-nowrap">{fmtDateStr(billingTodayStr(new Date(quoted.created_at)), "d MMM yyyy", locale)}</span>
+              </span>
+            </figcaption>
+          </figure>
         )}
-
-        {/* Under the cards, full width on phones: beside the heading it squeezed the title. */}
-        {hasMore && (
-          <div className="text-center">
-            <Button variant="outline" className="h-11 w-full rounded-full min-h-12 border-line-strong bg-transparent px-6 text-ink shadow-none hover:bg-white sm:w-auto focus-visible:border-line-strong focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2" onClick={openModal}>
-              {t("seeAllReviews", { count: totalCount })}
-            </Button>
-          </div>
-        )}
-
-        {/* Empty state */}
-        {totalCount === 0 && (
-          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-line-strong bg-white/50 py-10 text-center">
-            <MessageSquare className="h-8 w-8 text-line-strong" />
-            <p className="mt-2 text-sm text-ink-3">{t("noReviewsYet")}</p>
-          </div>
-        )}
-      </div>
+        <p className="mt-auto pt-3">
+          <button
+            type="button"
+            onClick={openModal}
+            className="inline-flex min-h-11 items-center gap-1 rounded-sm text-sm font-semibold text-pine hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
+          >
+            {t("seeAllReviews", { count: totalCount })}
+            <ArrowRight aria-hidden className="size-4" />
+          </button>
+        </p>
+      </article>
 
       {/* View All Modal */}
       <Dialog open={modalOpen} onOpenChange={setModalOpen}>

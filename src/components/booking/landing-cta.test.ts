@@ -1,115 +1,101 @@
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { LandingBookBar, LandingCta } from "@/components/booking/landing-cta";
+import { describe, expect, it, vi } from "vitest";
+import { LandingBookBar, LandingBookCard } from "@/components/booking/landing-cta";
 
-const intl = vi.hoisted(() => ({ locale: "th" }));
-vi.mock("next-intl/server", async () => {
-  const { createTranslator } = await import("next-intl");
-  const { default: th } = await import("../../../messages/th.json");
-  // Keys stand in for copy, except rich text: that renders the real Thai, whose <nw> marks decide where a headline may break.
-  const thai = createTranslator({ locale: "th", messages: th }) as unknown as {
-    rich: (key: string, values: Record<string, (chunks: ReactNode) => ReactNode>) => ReactNode;
-  };
-  return {
-    getTranslations: async (namespace: string) =>
-      Object.assign((key: string) => key, {
-        rich: (key: string, values: Record<string, (chunks: ReactNode) => ReactNode>) => thai.rich(`${namespace}.${key}`, values),
-      }),
-    getLocale: async () => intl.locale,
-  };
-});
+vi.mock("next-intl/server", () => ({ getTranslations: async () => (key: string) => key }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children?: ReactNode }) => createElement("a", { href, ...rest }, children),
 }));
 
-beforeEach(() => {
-  intl.locale = "th";
-});
-
-const bar = async (props: { price?: { price: number; from: boolean } | null; bookingDisabled?: boolean } = {}) =>
+type Props = { price?: { price: number; from: boolean } | null; bookingDisabled?: boolean };
+const bar = async (props: Props = {}) =>
   renderToStaticMarkup(await LandingBookBar({ bookHref: "/baan/book", price: { price: 1500, from: true }, ...props }));
-const band = async (bookingDisabled?: boolean, imageUrl: string | null = null, quickOnly?: boolean) =>
-  renderToStaticMarkup(await LandingCta({ bookHref: "/baan/book", bookingDisabled, imageUrl, quickOnly, name: "บ้านริมดอย แม่กำปอง" }));
+const card = async (props: Props & { quickOnly?: boolean } = {}) =>
+  renderToStaticMarkup(await LandingBookCard({ bookHref: "/baan/book", price: { price: 1500, from: true }, ...props }));
+const hrefs = (html: string) => [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
 
-describe("LandingBookBar", () => {
-  it("links to the booking page with tonight's price", async () => {
-    const html = await bar();
-    expect(html).toContain('href="/baan/book"');
+describe.each([
+  ["LandingBookBar", bar],
+  ["LandingBookCard", card],
+])("%s", (_, render) => {
+  it("shows tonight's price, as a minimum when the houses are priced apart", async () => {
+    const html = await render();
     expect(html).toContain("฿1,500");
-  });
-
-  it("labels the price as a minimum when the houses are priced apart", async () => {
-    const html = await bar();
     expect(html).toContain("card.from");
     expect(html).not.toContain("card.price");
   });
 
   it("labels it 'price' when every house costs the same", async () => {
-    const html = await bar({ price: { price: 1500, from: false } });
+    const html = await render({ price: { price: 1500, from: false } });
     expect(html).toContain("card.price");
     expect(html).not.toContain("card.from");
   });
 
-  // It was a Pine pill at 40% opacity: white on about #A5B0AD, 2.2:1, and it read as a broken button.
-  it("is a readable notice, not a link, while the host can't take bookings", async () => {
-    const html = await bar({ bookingDisabled: true });
+  it("shows no price without one", async () => {
+    expect(await render({ price: null })).not.toContain("฿");
+  });
+
+  // Owner's pick, 2026-12-20: /book reads no dates from a link, so the date fields open its date panel.
+  it("sends the dates on to /book's date panel", async () => {
+    expect(hrefs(await render())).toContain("/baan/book#date-panel");
+  });
+
+  // Owner, 2026-12-22: a notice in place of the whole card looked broken. The words are never faded: at 40% opacity
+  // the old Pine pill read at 2.2:1.
+  it("keeps the price and a disabled button that says why, with no link, while bookings are off", async () => {
+    const html = await render({ bookingDisabled: true });
     expect(html).not.toContain("href=");
-    expect(html).not.toContain("opacity-40");
-    expect(html).toContain("text-amber-800"); // 6.9:1 on amber-50, as the hero's notice
-    expect(html).toContain("unavailableTitle");
-  });
-
-  it("never spaces or capitalises the label: the button reads as the header's does", async () => {
-    expect(await bar()).not.toContain("tracking-widest");
-    intl.locale = "en";
-    expect(await bar()).not.toContain("uppercase");
-  });
-
-  it("gives the button the whole bar when there is no price", async () => {
-    const html = await bar({ price: null });
-    expect(html).not.toContain("฿");
-    expect(html).toMatch(/<a [^>]*class="[^"]*\bw-full\b/);
+    expect(html).toContain("฿1,500");
+    const reason = html.match(/<button[^>]*>(?:(?!<\/button>).)*unavailableTitle<\/button>/)![0];
+    expect(reason).toContain("disabled");
+    expect(reason).not.toContain("opacity-");
   });
 });
 
-describe("LandingCta", () => {
-  it("offers the booking page", async () => {
-    const html = await band();
-    expect(html).toContain('href="/baan/book"');
-    expect(html).toContain("แล้วหรือยัง?");
+describe("LandingBookBar", () => {
+  it("books straight on to /book beside the dates", async () => {
+    expect(hrefs(await bar())).toEqual(["/baan/book#date-panel", "/baan/book"]);
+    expect(await bar()).toContain("bookNow");
   });
 
-  // "พร้อมหนีความวุ่นวาย ไปพักผ่อนแล้วหรือยัง?" fit any resort; the page now ends on the place's own name (critique 2026-12-15).
-  // The Thai title marks the phrases that must stay whole, and the name breaks only at its own spaces, as in the hero.
-  it("names the place, keeping its words and the Thai phrases whole", async () => {
-    const html = await band();
-    expect(html).toContain('<span class="whitespace-nowrap">พร้อมไปพักที่</span>');
-    expect(html).toContain('<span class="whitespace-nowrap">แล้วหรือยัง?</span>');
-    expect(html).toContain('<span class="inline-block max-w-full">บ้านริมดอย</span> <span class="inline-block max-w-full">แม่กำปอง</span>');
+  // cookie-consent.tsx lifts its notice over a [data-bottom-bar]; from lg the booking card takes over.
+  it("marks itself as the bottom bar, below lg only", async () => {
+    expect(await bar()).toMatch(/<div data-bottom-bar="true" class="fixed [^"]*\blg:hidden\b/);
+  });
+});
+
+describe("LandingBookCard", () => {
+  it("offers check-in, check-out and the availability check, all on to the date panel", async () => {
+    const html = await card();
+    expect(hrefs(html)).toEqual(Array(3).fill("/baan/book#date-panel"));
+    for (const key of ["checkIn", "checkOut", "checkAvailability", "note"]) expect(html).toContain(key);
   });
 
-  it("names the action as the header and sticky bar do, and says how booking works", async () => {
-    const html = await band();
-    expect(html).toContain("bookHouse");
-    expect(html).toContain("intro");
+  // Owner, 2026-12-22. A quick-only host confirms by hand, so "confirmed automatically" would be false there.
+  it("says who gets the money and who confirms, by the host's booking mode", async () => {
+    const html = await card();
+    expect(html).toContain("payDirect");
+    expect(html).toContain("paymentStepAutoConfirm");
+    expect(html).not.toContain("paymentStepHostConfirms");
+    const quick = await card({ quickOnly: true });
+    expect(quick).toContain("paymentStepHostConfirms");
+    expect(quick).not.toContain("paymentStepAutoConfirm");
   });
 
-  // bookingTutorial.intro says "ยืนยันอัตโนมัติ", false for a quick-only host; introQuick is /book's own line for them.
-  it("says the host confirms, not the system, when the host takes quick bookings only", async () => {
-    expect(await band()).not.toContain("introQuick");
-    expect(await band(false, null, true)).toContain("introQuick");
+  it("keeps its normal parts while bookings are off: both date fields, disabled, and a note that says why", async () => {
+    const off = await card({ bookingDisabled: true });
+    expect(off.match(/<button[^>]*disabled=""/g)).toHaveLength(3);
+    for (const key of ["pickCheckIn", "pickCheckOut", "unavailableDesc", "payDirect"]) expect(off).toContain(key);
+    for (const key of ["checkAvailability", "note"]) expect(off).not.toContain(key);
   });
 
-  it("shows the booking page's notice in place of the button while bookings are off", async () => {
-    const html = await band(true);
-    expect(html).not.toContain("href=");
-    expect(html).toContain("unavailableTitle");
-    expect(html).toContain("unavailableDesc");
+  // Nothing on /book could take a guest count, so the comp's guests field is left out.
+  it("asks for no guest count", async () => {
+    expect(await card()).not.toContain("guests");
   });
 
-  it("sits over the homestay's own photo when it has one, and on solid Pine without", async () => {
-    expect(await band(false, "/hero.jpg")).toContain("hero.jpg");
-    expect(await band()).not.toContain("<img");
+  it("shows from lg only: below it the bottom bar books", async () => {
+    expect(await card()).toMatch(/^<aside class="hidden [^"]*\blg:block\b/);
   });
 });

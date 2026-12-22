@@ -38,8 +38,7 @@ const homestayData = (bookingDisabled: boolean) => ({
   roomOptions: [],
   guestPricing: [],
   bookingDisabled,
-  mostBookedRoomId: null,
-  hasConfirmedBookings: false,
+  popularRoomId: null,
 });
 
 const open = (promo?: string) =>

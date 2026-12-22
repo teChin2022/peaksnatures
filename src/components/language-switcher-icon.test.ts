@@ -73,4 +73,15 @@ describe("LanguageSwitcherIcon", () => {
     render(false);
     expect(button().className).toContain("text-white");
   });
+
+  // Redesign 2026-12-20: the landing's top is a photo below lg and light Mist from lg, so its switcher turns ink there.
+  it("turns ink from lg over the landing's light top, and stays white below it", () => {
+    act(() => root.render(createElement(LanguageSwitcherIcon, { scrolled: false, inkFromLg: true })));
+    expect(button().className).toMatch(/(^|\s)text-white(\s|$)/);
+    expect(button().className).toContain("lg:text-ink");
+    const en = [...button().querySelectorAll("span")].find((s) => s.textContent === "EN")!;
+    expect(en.className).toContain("lg:text-ink-2");
+    render(false);
+    expect(button().className).not.toContain("lg:text-ink");
+  });
 });

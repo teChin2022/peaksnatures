@@ -6,7 +6,6 @@ import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
 import { ArrowUp, CalendarDays, Loader2, MessageCircle, MessageCircleQuestion, Phone, X } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { useBookingCartOptional } from "./booking-cart-context";
-import { useBookingBarVisible } from "./use-booking-bar-visible";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { fmtDate } from "@/lib/format-date";
 import { QUESTION_MAX } from "@/lib/guest-ai/limits";
@@ -23,8 +22,7 @@ import { cn, lineUrl } from "@/lib/utils";
  * a button in the corner, so the guest sees the dates change beside it.
  *
  * The assistant only turns words into a stay: the page's own cart sets the dates
- * (then `dates-picked`, as the date picker's Done sends), and the page's own code
- * says what is free. Availability and prices never come from the model.
+ * and its own code says what is free. Availability and prices never come from the model.
  */
 
 /** Opens the assistant from anywhere on the page (the bar's button, the link under the dates). */
@@ -72,7 +70,7 @@ const localDay = (s: string) => {
 };
 
 /**
- * The link under the date panel, phones only: the booking bar is hidden while the date panel shows.
+ * The link under the two cards, phones only.
  * Server-rendered either way and hidden by `data-guest-ai="off"`, so it never shifts the page in
  * after hydration, and the E2E specs can switch it on in the HTML and the payload alike
  * (e2e/support.ts) without a host row.
@@ -82,7 +80,7 @@ export function GuestAiEntryLink({ guestAiEnabled }: { guestAiEnabled: boolean }
   return (
     <div
       data-guest-ai={guestAiEnabled ? "on" : "off"}
-      className="mx-auto mt-3 flex max-w-4xl justify-center px-4 data-[guest-ai=off]:hidden md:hidden"
+      className="mt-3 flex justify-center data-[guest-ai=off]:hidden md:hidden"
     >
       <button
         type="button"
@@ -123,7 +121,6 @@ function Assistant({ slug, contact }: { slug: string; contact: GuestAiContact })
   const locale = useLocale() === "en" ? "en" : "th";
   const isMobile = useIsMobile();
   const cart = useBookingCartOptional();
-  const dockShown = useBookingBarVisible(!isMobile && !!cart && cart.catalog.rooms.length > 0);
   const ids = useId();
 
   const [open, setOpen] = useState(false);
@@ -140,8 +137,6 @@ function Assistant({ slug, contact }: { slug: string; contact: GuestAiContact })
   const inputRef = useRef<HTMLInputElement>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const nextId = useRef(1);
-  // A stay the cart was just given: once the page has re-rendered, show its first house (as Done does).
-  const picking = useRef<{ prefer: string | null; guests: number | null } | null>(null);
   const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
   useEffect(() => {
@@ -174,13 +169,6 @@ function Assistant({ slug, contact }: { slug: string; contact: GuestAiContact })
 
   const update = (id: number, patch: Partial<Turn>) =>
     setTurns((all) => all.map((turn) => (turn.id === id ? ({ ...turn, ...patch } as Turn) : turn)));
-
-  useEffect(() => {
-    const job = picking.current;
-    if (!job || !cart?.dateRange?.to) return;
-    picking.current = null;
-    document.dispatchEvent(new CustomEvent("dates-picked", { detail: { roomId: targetHouse(cart, job.prefer, job.guests) } }));
-  }, [cart]);
 
   const send = async (id: number, q: string, withToken?: string) => {
     const history = turns
@@ -220,10 +208,9 @@ function Assistant({ slug, contact }: { slug: string; contact: GuestAiContact })
     }
   };
 
-  /** Puts a reply's stay on the page, as the date picker would; then its first house shows (effect above). */
+  /** Puts a reply's stay on the page, as the calendar would. */
   const applyStay = (intent: NonNullable<GuestAiResponse["intent"]>) => {
     if (!cart || !intent.check_in || !intent.check_out) return;
-    picking.current = { prefer: intent.room_ids[0] ?? null, guests: intent.guests };
     cart.setDates({ from: localDay(intent.check_in), to: localDay(intent.check_out) });
     document.dispatchEvent(new Event("dates-applied"));
   };
@@ -273,7 +260,7 @@ function Assistant({ slug, contact }: { slug: string; contact: GuestAiContact })
     setOpen(false);
     if (!isMobile) launcherRef.current?.focus();
   };
-  /** A suggested house: the page's own config dialog takes over (RoomsSection listens), after the sheet or panel is gone. */
+  /** A suggested house: the page chooses it and opens its options in place (RoomsSection listens), after the sheet or panel is gone. */
   const chooseHouse = (roomId: string) => {
     setOpen(false);
     setTimeout(() => document.dispatchEvent(new CustomEvent("choose-house", { detail: { roomId } })), isMobile ? 300 : 0);
@@ -392,7 +379,7 @@ function Assistant({ slug, contact }: { slug: string; contact: GuestAiContact })
           className="max-h-[85dvh] gap-0 rounded-t-[18px] border-line bg-white px-5 pt-3 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
         >
           <div className="mb-2 flex items-center justify-between">
-            <SheetTitle className="font-serif text-xl font-normal text-ink">{t("title")}</SheetTitle>
+            <SheetTitle className="text-[17px] font-bold text-ink">{t("title")}</SheetTitle>
             <button type="button" onClick={close} aria-label={t("close")} className={cn("-mr-2 flex size-11 cursor-pointer items-center justify-center rounded-full text-ink-2 hover:bg-mist", FOCUS)}>
               <X className="size-5" aria-hidden />
             </button>
@@ -415,9 +402,9 @@ function Assistant({ slug, contact }: { slug: string; contact: GuestAiContact })
           onClick={() => setOpen(true)}
           className={cn(
             // Outline, like the phone bar's "ถาม": Pine stays the booking CTA's alone (owner, 2026-11-19).
-            "fixed right-6 z-40 inline-flex min-h-[52px] cursor-pointer items-center gap-2 rounded-full border border-line-strong bg-white px-5 text-[15px] font-medium text-ink shadow-[0_10px_15px_-3px_rgba(0,0,0,0.12)] transition-[background-color,bottom] duration-200 hover:bg-mist",
-            // Above the desktop booking dock while it shows.
-            dockShown ? "bottom-24" : "bottom-6",
+            "fixed right-6 z-40 inline-flex min-h-[52px] cursor-pointer items-center gap-2 rounded-full border border-line-strong bg-white px-5 text-[15px] font-medium text-ink shadow-[0_10px_15px_-3px_rgba(0,0,0,0.12)] transition-colors duration-200 hover:bg-mist",
+            // Clear of the summary strip, which holds to the bottom once a house is chosen.
+            "bottom-[116px]",
             FOCUS,
           )}
         >
@@ -433,7 +420,7 @@ function Assistant({ slug, contact }: { slug: string; contact: GuestAiContact })
           className="fixed inset-y-0 right-0 z-[60] flex max-w-full flex-col border-l border-line bg-white px-6 pt-4 pb-6 shadow-[0_10px_15px_-3px_rgba(0,0,0,0.1)] lg:shadow-none"
         >
           <div className="mb-2 flex items-center justify-between">
-            <h2 id={`${ids}-title`} className="font-serif text-xl text-ink">
+            <h2 id={`${ids}-title`} className="text-[17px] font-bold text-ink">
               {t("title")}
             </h2>
             <button type="button" onClick={close} aria-label={t("close")} className={cn("-mr-2 flex size-11 cursor-pointer items-center justify-center rounded-full text-ink-2 hover:bg-mist", FOCUS)}>
