@@ -343,6 +343,7 @@
     "datesPlaceholder": "เลือกวันเช็คอิน – เช็คเอาท์",
     "tapCheckIn": "<b>แตะวันเช็คอิน</b> แล้วแตะวันเช็คเอาท์",
     "tapCheckOut": "แตะวันเช็คเอาท์",
+    "chooseMonth": "เลือกเดือน",
     "pickBothDays": "เลือกให้ครบสองวัน",
     "seeFreeHouses": "ดูบ้านพักที่ว่าง · {nights} คืน",
     "otherDates": "เลือกวันอื่น",

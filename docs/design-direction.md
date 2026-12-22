@@ -233,9 +233,13 @@ From earlier sessions with the owner:
     (33%, 40% from xl) | name, "มี {n} หลัง" badge (rooms.quantity, never
     "ว่าง": the page knows no dates), guests, tonight's price, filled Pine
     "เลือกบ้านพัก" to `/book#house-<id>`. Three a row from lg, two from md,
-    one on phones. Open houses first, then cheapest tonight, so the first
-    price is the page's "from" price (owner, 2026-12-22); `/book` keeps the
-    order they were added.
+    one on phones. Open houses first, the popular one leading, then
+    cheapest tonight (owner, 2026-12-22; cheapest led for a few hours that
+    day, so the first price may now be above the "from" price). `/book` leads
+    with the same house and keeps the rest in the order they were added. The
+    popular house is the most-booked one while it is open (`popularRoomId`,
+    `data.ts`); its amber tag sits on the guests line, since beside the name it
+    wrapped and made the card taller.
   - The booking card's dates and the phone bar's date field open `/book`'s
     date panel (`#date-panel`); `/book` reads no dates from a link. The
     comp's guests field is left out: nothing on `/book` takes it.
@@ -340,7 +344,9 @@ From earlier sessions with the owner:
     over it with three steps: วันเข้าพัก, บ้านพัก, ยืนยัน.
   - Two cards: the dates and the houses, side by side from lg. One calendar
     shows availability and picks the stay; phones get one field that opens it
-    in a sheet. A tap after a full stay starts a new one.
+    in a sheet. A tap after a full stay starts a new one. The month's name
+    opens the 13 months in the days' own space, by year (owner, 2026-12-22;
+    mock approved), in a house's own calendar too; the arrows stay.
   - Every house shows at every step, free ones first after dates; a full or
     closed one stays, greyed and tagged. Tapping a row chooses the house or
     lets it go, and only with a full stay. Its guests and add-ons are edited in

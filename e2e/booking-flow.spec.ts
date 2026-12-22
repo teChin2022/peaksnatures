@@ -999,6 +999,44 @@ test.describe("the dates on /book", () => {
     await expect(selected.locator("button")).toHaveAttribute("data-day", day!);
   });
 
+  // Owner, 2026-12-22: the arrows were the only way to a month far ahead.
+  test("the month's name opens every month in the days' place, and goes to the one picked", async ({ page, context }, testInfo) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}/book`);
+    const phone = testInfo.project.name === "phone";
+    await openCalendar(page);
+    const box = calendarBox(page, phone);
+    const name = box.getByRole("button", { name: T.bookPage.chooseMonth }).first();
+    const list = box.locator("[data-month-list]");
+    // By tag: a role locator skips the hidden one and finds the next month's.
+    const table = box.locator("table").first();
+
+    await name.click();
+    const months = list.getByRole("button");
+    await expect(months).toHaveCount(13);
+    // The days wait hidden behind it, and it stays inside their space.
+    await expect(table).toBeHidden();
+    const overhang = await list.evaluate((el) => el.getBoundingClientRect().bottom - el.closest(":has(> table)")!.querySelector("table")!.getBoundingClientRect().bottom);
+    expect(overhang).toBeLessThanOrEqual(1);
+    // offsetHeight: the sheet's opening scale does not change it.
+    if (phone) expect(Math.min(...(await months.evaluateAll((els) => els.map((el) => (el as HTMLElement).offsetHeight))))).toBeGreaterThanOrEqual(44);
+
+    // Escape closes the list and leaves the phone's sheet open.
+    await page.keyboard.press("Escape");
+    await expect(list).toHaveCount(0);
+    await expect(name).toBeFocused();
+
+    await name.click();
+    const target = months.nth(5);
+    const label = (await target.getAttribute("aria-label"))!;
+    await target.click();
+    await expect(list).toHaveCount(0);
+    await expect(name).toContainText(label);
+    await expect(name).toBeFocused();
+    await expect(table).toBeVisible();
+  });
+
   test("the sheet fits a 320px phone: seven days with even gaps either side", async ({ page, context }, testInfo) => {
     test.skip(testInfo.project.name !== "phone", "phone layout only");
     const slug = requireSlug();
@@ -1209,6 +1247,26 @@ test.describe("prices and a refresh on the house list", () => {
       expect(onLanding, `${name} is on the homestay page`).toBeDefined();
       expect(onLanding![1], name).toBe(price);
     }
+  });
+
+  // Owner, 2026-12-22: the homestay page showed nothing of the popular house /book tags and leads with.
+  test("the homestay page tags the popular house /book tags, and both lead with it", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    // Each house's name, and whether it carries the tag.
+    const houses = (cards: string) =>
+      page.locator(cards).evaluateAll((els, tag) => els.map((el) => ({
+        name: el.querySelector("h3")?.firstChild?.textContent?.trim(),
+        popular: [...el.querySelectorAll("span")].some((s) => s.textContent === tag),
+      })), T.rooms.popular);
+    await page.goto(`/${slug}/book`);
+    const book = await houses("#rooms-section [data-room-id]");
+    test.skip(!book.some((h) => h.popular), "The E2E homestay has no confirmed booking for an open house.");
+    await page.goto(`/${slug}`);
+    const landing = await houses("#rooms li");
+    expect(landing.filter((h) => h.popular)).toEqual(book.filter((h) => h.popular));
+    expect(landing[0].popular).toBe(true);
+    expect(book[0].popular).toBe(true);
   });
 
   test("the homestay page's structured data quotes the prices its cards show", async ({ page, context }) => {

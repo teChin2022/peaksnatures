@@ -569,7 +569,9 @@ not bubbly.
   sheet on phones. Days are 44px (42px from `lg`); check-in and check-out are
   Pine circles joined by a Pine Mist band; today is an outlined circle. A tap
   after a full stay starts a new one. A night is full only when every house is
-  taken; a small amber dot means some are.
+  taken; a small amber dot means some are. The month's name is a button
+  (chevron, Mist when open): it opens the months in the days' own space, four
+  a row under their year, the one on show filled Pine.
 - **Date picker** (shadcn `Calendar`): the change-dates flow and the
   dashboard.
 - **One calendar language:** every guest calendar uses the same round legend

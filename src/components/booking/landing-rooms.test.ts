@@ -90,6 +90,20 @@ describe("LandingRooms", () => {
     expect([...container.querySelectorAll("li h3")].map((h) => h.textContent)).toEqual(["V1", "V2", "V3", "ปิด"]);
   });
 
+  // Owner, 2026-12-22: /book tagged its popular house and led with it; this page showed nothing of it.
+  it("tags the popular house and leads with it, then the cheapest", () => {
+    const rooms = [
+      { ...ROOM, id: "v1", name: "V1", price: 2900 },
+      { ...ROOM, id: "closed", name: "ปิด", price: 900, is_active: false },
+      { ...ROOM, id: "v3", name: "V3", price: 3900 },
+      { ...ROOM, id: "v2", name: "V2", price: 3500 },
+    ];
+    act(() => root.render(createElement(LandingRooms, { rooms, bookHref: "/baan/book", popularRoomId: "v3" })));
+    const cards = [...container.querySelectorAll("li")];
+    expect(cards.map((c) => c.querySelector("h3")!.textContent)).toEqual(["V3", "V1", "V2", "ปิด"]);
+    expect(cards.map((c) => c.textContent!.includes("popular"))).toEqual([true, false, false, false]);
+  });
+
   it("renders nothing without houses", () => {
     render([]);
     expect(container.innerHTML).toBe("");

@@ -77,7 +77,7 @@ export default async function HomestayBookingPage({ params, searchParams }: Page
   // dates and a house, and "จองเลย" then did nothing. No promo: the landing sends it back here.
   if (data.bookingDisabled) redirect(`/${data.homestay.slug}`);
 
-  const { homestay, rooms, blockedDates, bookedRanges, seasonalPrices, specialPrices, roomOptions, guestPricing, bookingDisabled, mostBookedRoomId, hasConfirmedBookings } = data;
+  const { homestay, rooms, blockedDates, bookedRanges, seasonalPrices, specialPrices, roomOptions, guestPricing, bookingDisabled, popularRoomId } = data;
 
   const [initialPromo, guestAi] = await Promise.all([
     promoParam && homestay.promo_codes_enabled
@@ -102,7 +102,6 @@ export default async function HomestayBookingPage({ params, searchParams }: Page
     bookedRanges,
   };
 
-  const popularRoomId = hasConfirmedBookings && mostBookedRoomId && activeRooms.some((r) => r.id === mostBookedRoomId) ? mostBookedRoomId : null;
   const popularRoomIds = popularRoomId ? new Set<string>([popularRoomId]) : EMPTY_POPULAR_ROOM_IDS;
   const sortedActiveRooms = popularRoomId
     ? [...activeRooms.filter((r) => r.id === popularRoomId), ...activeRooms.filter((r) => r.id !== popularRoomId)]

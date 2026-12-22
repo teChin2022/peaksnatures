@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
-import { addMonths, differenceInCalendarMonths, format, isBefore, isSameDay, parseISO, startOfMonth, startOfToday } from "date-fns";
+import { Fragment, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { addMonths, differenceInCalendarMonths, format, isBefore, isSameDay, isSameMonth, parseISO, startOfMonth, startOfToday } from "date-fns";
+import { Root, useDayPicker, type DayButton, type DayProps, type Modifiers, type MonthCaption } from "react-day-picker";
 import { th as thLocale } from "react-day-picker/locale/th";
-import type { DayButton, DayProps, Modifiers } from "react-day-picker";
-import { AlertTriangle, ArrowRight, CalendarDays } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarDays, ChevronDown } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Calendar } from "@/components/ui/calendar";
 import { useBookingCart } from "@/components/booking/booking-cart-context";
@@ -16,11 +16,14 @@ import { cn } from "@/lib/utils";
 import type { Room } from "@/types/database";
 
 const dayKey = (d: Date) => format(d, "yyyy-MM-dd");
+/** The calendars run from this month to this many months on. */
+const MONTHS_AHEAD = 12;
 
 /** /book's one calendar look, over the shared Calendar's defaults (which the dashboard keeps). */
 const CLASS_NAMES = {
   months: "relative flex gap-8",
-  month: "relative w-full min-w-0 [&+&]:before:absolute [&+&]:before:inset-y-2 [&+&]:before:-left-4 [&+&]:before:w-px [&+&]:before:bg-line",
+  // The month list takes the days' place; hidden, they also leave the tab order.
+  month: "relative w-full min-w-0 has-data-month-list:[&>table]:invisible [&+&]:before:absolute [&+&]:before:inset-y-2 [&+&]:before:-left-4 [&+&]:before:w-px [&+&]:before:bg-line",
   month_caption: "flex h-11 items-center justify-center",
   caption_label: "text-base font-bold text-ink select-none",
   month_grid: "w-full border-collapse",
@@ -99,6 +102,96 @@ function StaticDay({ day, modifiers, className, style, role, children }: DayProp
   );
 }
 
+/**
+ * The month's name opens the list of months in the days' own space; picking one goes there (owner, 2026-12-22). A
+ * calendar using it passes the library's own `Root`: the shared Calendar makes a new one each render, which rebuilt the
+ * whole calendar and lost the open list and the focus.
+ */
+function MonthPicker({ calendarMonth, displayIndex, children, ...props }: ComponentProps<typeof MonthCaption>) {
+  const { goToMonth } = useDayPicker();
+  const t = useTranslations("bookPage");
+  const locale = useLocale();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // On window, before the sheet around the calendar hears it: Escape closes the list, not the sheet.
+      e.stopPropagation();
+      setOpen(false);
+      button.current?.focus();
+    };
+    const onLeave = (e: Event) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("pointerdown", onLeave, true);
+    window.addEventListener("focusin", onLeave);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("pointerdown", onLeave, true);
+      window.removeEventListener("focusin", onLeave);
+    };
+  }, [open]);
+
+  const first = startOfMonth(startOfToday());
+  const months = Array.from({ length: MONTHS_AHEAD + 1 }, (_, i) => addMonths(first, i));
+  const years = [...new Set(months.map((m) => m.getFullYear()))];
+
+  const go = (month: Date) => {
+    // The month picked shows where its list opened; past either end, react-day-picker keeps to the range.
+    goToMonth(addMonths(month, -displayIndex));
+    setOpen(false);
+    button.current?.focus();
+  };
+
+  return (
+    <div ref={box} {...props}>
+      <button
+        ref={button}
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="group/month inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-3.5 text-ink transition-colors hover:bg-mist aria-expanded:bg-mist outline-none focus-visible:ring-2 focus-visible:ring-pine"
+      >
+        {children}
+        <span className="sr-only">, {t("chooseMonth")}</span>
+        <ChevronDown aria-hidden className="size-4 transition-transform group-aria-expanded/month:rotate-180 motion-reduce:transition-none" />
+      </button>
+      {open && (
+        <div data-month-list className="absolute inset-x-0 top-11 pt-1">
+          {years.map((year) => (
+            <Fragment key={year}>
+              <p className="pl-1 text-[13px] leading-7 font-semibold text-ink-2">{fmtDate(new Date(year, 0), "yyyy", locale)}</p>
+              <ul className="mb-1 grid grid-cols-4 gap-1">
+                {months.map(
+                  (m, i) =>
+                    m.getFullYear() === year && (
+                      <li key={i}>
+                        <button
+                          type="button"
+                          aria-label={fmtDate(m, "MMMM yyyy", locale)}
+                          aria-current={isSameMonth(m, calendarMonth.date) || undefined}
+                          onClick={() => go(m)}
+                          className="h-11 w-full cursor-pointer rounded-full text-[15px] text-ink transition-colors hover:bg-pine-mist aria-[current]:bg-pine aria-[current]:font-bold aria-[current]:text-white outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 lg:h-[42px]"
+                        >
+                          {fmtDate(m, "MMM", locale)}
+                        </button>
+                      </li>
+                    ),
+                )}
+              </ul>
+            </Fragment>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function useCalendarBase() {
   const locale = useLocale();
   const today = startOfToday();
@@ -106,7 +199,7 @@ function useCalendarBase() {
     showOutsideDays: false,
     locale: locale === "th" ? thLocale : undefined,
     startMonth: today,
-    endMonth: addMonths(today, 12),
+    endMonth: addMonths(today, MONTHS_AHEAD),
     formatters: { formatCaption: (d: Date) => fmtDate(d, "MMMM yyyy", locale) },
     className: "w-full p-0",
     classNames: CLASS_NAMES,
@@ -296,7 +389,7 @@ export function StayCalendar() {
             stay: from && to ? { from, to } : false,
           }}
           labels={{ labelDayButton: dayLabel }}
-          components={{ DayButton: StayDayButton }}
+          components={{ Root, DayButton: StayDayButton, MonthCaption: MonthPicker }}
         />
       </div>
       <Legend
@@ -327,7 +420,7 @@ export function HouseCalendar({ room }: { room: Room }) {
         {...base}
         defaultMonth={dateRange?.from ?? today}
         modifiers={{ past: (d: Date) => isBefore(d, today), full: (d: Date) => !isBefore(d, today) && booked.has(dayKey(d)) }}
-        components={{ Day: StaticDay }}
+        components={{ Root, Day: StaticDay, MonthCaption: MonthPicker }}
       />
       <Legend items={[["free", tr("legendAvailable")], ["full", tr("legendBooked")]]} />
     </div>

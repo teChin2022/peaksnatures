@@ -192,10 +192,8 @@ async function loadHomestayData(slug: string, locale: SupportedLocale) {
       mostBookedRoomId = id;
     }
   }
-  const hasConfirmedBookings = mostBookedRoomId !== null;
-  if (!mostBookedRoomId && rooms.length > 0) {
-    mostBookedRoomId = rooms[0].id;
-  }
+  // The house both guest pages tag "popular" and lead with: the most-booked one, while it is open.
+  const popularRoomId = rooms.some((r) => r.is_active && r.id === mostBookedRoomId) ? mostBookedRoomId : null;
 
   const localized = host
     ? await localizeHomestay(
@@ -229,8 +227,7 @@ async function loadHomestayData(slug: string, locale: SupportedLocale) {
     totalBookings: totalBookingsCount || 0,
     lastBookingDate: (lastBookingRow as { created_at: string } | null)?.created_at || null,
     bookingDisabled,
-    mostBookedRoomId,
-    hasConfirmedBookings,
+    popularRoomId,
     // The hero's province, from the host's Thai address: on the English page the address is machine-translated.
     province: provinceFromAddress(homestay.location ?? ""),
     // From the Thai labels the host's icon picks are keyed by — before translation rewrites them.

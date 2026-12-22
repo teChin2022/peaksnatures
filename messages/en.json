@@ -343,6 +343,7 @@
     "datesPlaceholder": "Check-in – check-out",
     "tapCheckIn": "<b>Tap your check-in day</b>, then your check-out day",
     "tapCheckOut": "Tap your check-out day",
+    "chooseMonth": "choose the month",
     "pickBothDays": "Choose both days",
     "seeFreeHouses": "See free houses · {nights, plural, one {# night} other {# nights}}",
     "otherDates": "Choose other dates",

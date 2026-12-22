@@ -62,7 +62,7 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
     notFound();
   }
 
-  const { homestay, rooms, seasonalPrices, reviews, averageRating, categoryAverages, reviewCount, totalBookings, amenityIcons, prohibitionIcons, bookingDisabled } = data;
+  const { homestay, rooms, seasonalPrices, reviews, averageRating, categoryAverages, reviewCount, totalBookings, amenityIcons, prohibitionIcons, bookingDisabled, popularRoomId } = data;
 
   const activeRooms = rooms.filter((r) => r.is_active);
   // No open house means nothing to book: the landing's Book buttons are off and say so. /book is unchanged.
@@ -210,7 +210,7 @@ export default async function HomestayLandingPage({ params, searchParams }: Page
           bookCard={<LandingBookCard bookHref={bookHref} price={barPrice} bookingDisabled={!canBook} quickOnly={quickOnly} />}
         />
 
-        <LandingRooms rooms={landingRooms} bookHref={bookHref} bookingDisabled={!canBook} severalHouses={activeRooms.length > 1} />
+        <LandingRooms rooms={landingRooms} bookHref={bookHref} bookingDisabled={!canBook} severalHouses={activeRooms.length > 1} popularRoomId={popularRoomId} />
 
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           {/* After the ones the facts row already shows: a place with three amenities had the same three twice (owner, 2026-12-22). */}

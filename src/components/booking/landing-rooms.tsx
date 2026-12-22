@@ -21,7 +21,7 @@ export interface LandingRoom {
 }
 
 interface LandingRoomsProps {
-  /** Shown open houses first, then the cheapest tonight. */
+  /** Shown open houses first, the popular one leading, then the cheapest tonight. */
   rooms: LandingRoom[];
   /** The booking page; a card's button lands on its own card there (#house-<id>). */
   bookHref: string;
@@ -29,15 +29,17 @@ interface LandingRoomsProps {
   bookingDisabled?: boolean;
   /** Two or more open houses: the subtitle says they fit one booking (re-critique 2026-12-16, F5). */
   severalHouses?: boolean;
+  /** The most-booked open house (data.ts), tagged and first, as on /book. */
+  popularRoomId?: string | null;
 }
 
 /**
  * Every house with tonight's price (redesign 2026-12-20): the same card on every width, one a row on phones, two on
- * tablets, three from lg. The photo sits inset and wide enough to show a landscape shot; the cheapest house leads, so
- * the first price is the page's "from" price (owner, 2026-12-22). The badge counts the houses of a kind, never "free":
+ * tablets, three from lg. The photo sits inset and wide enough to show a landscape shot; the popular house leads as on
+ * /book, then the cheapest (owner, 2026-12-22). The badge counts the houses of a kind, never "free":
  * the page knows no dates yet (owner's pick, 2026-12-20).
  */
-export function LandingRooms({ rooms, bookHref, bookingDisabled = false, severalHouses = false }: LandingRoomsProps) {
+export function LandingRooms({ rooms, bookHref, bookingDisabled = false, severalHouses = false, popularRoomId = null }: LandingRoomsProps) {
   const t = useTranslations("rooms");
   const tc = useTranslations("common");
   const tav = useTranslations("availability");
@@ -47,7 +49,12 @@ export function LandingRooms({ rooms, bookHref, bookingDisabled = false, several
   const [viewer, setViewer] = useState<{ room: LandingRoom; index: number } | null>(null);
 
   if (rooms.length === 0) return null;
-  const sorted = [...rooms].sort((a, b) => Number(b.is_active) - Number(a.is_active) || a.price - b.price);
+  const sorted = [...rooms].sort(
+    (a, b) =>
+      Number(b.is_active) - Number(a.is_active) ||
+      Number(b.id === popularRoomId) - Number(a.id === popularRoomId) ||
+      a.price - b.price,
+  );
 
   return (
     <section id="rooms" className="mx-auto max-w-7xl scroll-mt-20 px-4 pt-10 sm:px-6 lg:px-8 lg:pt-12">
@@ -112,10 +119,16 @@ export function LandingRooms({ rooms, bookHref, bookingDisabled = false, several
                     {room.is_active ? t("unitCount", { count: room.quantity }) : tav("roomClosed")}
                   </span>
                 </div>
-                <p className="inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap text-ink-2">
-                  <Users aria-hidden className="size-3.5" />
-                  {th("guestsCount", { count: room.max_guests })}
-                </p>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  <p className="inline-flex items-center gap-1.5 text-[13px] whitespace-nowrap text-ink-2">
+                    <Users aria-hidden className="size-3.5" />
+                    {th("guestsCount", { count: room.max_guests })}
+                  </p>
+                  {/* /book's tag, on this line: beside the name it wrapped and made the card taller than its row. */}
+                  {room.id === popularRoomId && (
+                    <span className="rounded-full bg-amber-100 px-2 py-px text-xs font-semibold whitespace-nowrap text-amber-800">{t("popular")}</span>
+                  )}
+                </div>
                 {/* A long price, or a narrow card, puts the button on its own line instead of over the price. */}
                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5">
                   <p className="text-[13px] whitespace-nowrap text-ink-2">
