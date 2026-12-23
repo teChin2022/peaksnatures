@@ -5,12 +5,12 @@ import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { BatteryFull, Pause, Play, Signal, Wifi } from "lucide-react";
 
-// One homestay page captured by e2e/showcase-capture.spec.ts (peaksnature.com/view-sudkhet, 2026-12-13): the
-// full-page height kept and the top of each section the screens stop at (hero, gallery, houses, reviews), in
-// CSS px. Re-capturing means updating these from the spec's JSON; the last stop is the height minus one screen.
+// One homestay page captured by e2e/showcase-capture.spec.ts (peaksnature.com/view-sudkhet, 2026-12-23): the
+// page height kept (cut above the map, which captures as a grey box) and where the screens stop after the top
+// (houses, then reviews), in CSS px. Re-capturing means updating these from the spec's JSON; the last stop is the height minus one screen.
 const SCREENS = {
-  desktop: { src: "/showcase-desktop.webp", width: 1024, height: 4062, page: 5077, stops: [800, 2507, 4277] },
-  phone: { src: "/showcase-phone.webp", width: 375, height: 5250, page: 5250, stops: [812, 2347, 4438] },
+  desktop: { src: "/showcase-desktop.webp", width: 1024, height: 1280, page: 1600, stops: [360, 800] },
+  phone: { src: "/showcase-phone.webp", width: 375, height: 2702, page: 2702, stops: [745, 1890] },
 };
 
 // translateY(%) is relative to the image's own height, so each screen reaches its own sections at the same moment.
@@ -88,7 +88,7 @@ export function DeviceShowcase() {
                     style={{ ...stopVars(SCREENS.phone), ...playState }}
                   />
                 </div>
-                {/* Home indicator: difference blend keeps it visible over the dark hero and the light sections. */}
+                {/* Home indicator: difference blend keeps it visible over the photos and the light sections. */}
                 <span aria-hidden="true" className="absolute bottom-[2cqw] left-1/2 h-[1.4cqw] w-[34cqw] -translate-x-1/2 rounded-full bg-white mix-blend-difference" />
               </div>
             </div>

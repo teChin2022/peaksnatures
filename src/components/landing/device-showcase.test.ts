@@ -53,9 +53,9 @@ describe("DeviceShowcase", () => {
   // screen shows empty space at the bottom. Guards a re-capture that updates the image but not its stops.
   it("ends each screen on the bottom of its own page", () => {
     const [laptop, phone] = images();
-    const lastStop = (img: HTMLImageElement) => -parseFloat(img.style.getPropertyValue("--s3"));
-    expect(100 - lastStop(laptop)).toBeCloseTo((800 / 5077) * 100, 2);
-    expect(100 - lastStop(phone)).toBeCloseTo((812 / 5250) * 100, 2);
+    const lastStop = (img: HTMLImageElement) => -parseFloat(img.style.getPropertyValue("--s2"));
+    expect(100 - lastStop(laptop)).toBeCloseTo((800 / 1600) * 100, 2);
+    expect(100 - lastStop(phone)).toBeCloseTo((812 / 2702) * 100, 2);
   });
 
   it("pauses and resumes from the button (WCAG 2.2.2)", () => {
