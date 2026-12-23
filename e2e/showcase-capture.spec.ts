@@ -7,7 +7,7 @@ import { expectNoUnexpectedWrites, requireSlug, startSession } from "./support";
  * Source images for the laptop + phone showcase on `/` (src/components/landing/device-showcase.tsx).
  * Not a regression test.
  *
- *   SHOWCASE_CAPTURE=1 E2E_SLUG=ing-khoa-camping npx playwright test showcase-capture
+ *   SHOWCASE_CAPTURE=1 E2E_BASE_URL=https://peaksnature.com E2E_SLUG=view-sudkhet npx playwright test showcase-capture
  *
  * Saves a full-page PNG of /<slug> per project (phone 375 px, desktop 1280 px) and the top of
  * every section, to .impeccable/review/showcase/ (gitignored). Guarded by startSession: nothing is written.
@@ -40,7 +40,7 @@ test("showcase source", async ({ page, context }, testInfo) => {
   });
 
   const sections = await page.evaluate(() =>
-    [...document.querySelectorAll("section")].map((s) => ({
+    [...document.querySelectorAll("section, #host, #reviews, #faq, #before-stay")].map((s) => ({
       id: s.id || null,
       heading: s.querySelector("h1, h2")?.textContent?.trim().slice(0, 40) ?? null,
       top: Math.round(s.getBoundingClientRect().top + window.scrollY),
