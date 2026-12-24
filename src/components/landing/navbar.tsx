@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ChevronDown, Menu } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -9,13 +9,20 @@ import { FullScreenMenu } from "@/components/full-screen-menu";
 import { LanguageSwitcherIcon } from "@/components/language-switcher-icon";
 import { MyBookingDialog } from "./my-booking-dialog";
 
+// Read from the page, not only on scroll events: a page can open part-way down (/legal#terms), as in the /[slug] header.
+const pastHeroTop = () => window.scrollY > window.innerHeight * 0.15;
+function onScroll(notify: () => void) {
+  window.addEventListener("scroll", notify, { passive: true });
+  return () => window.removeEventListener("scroll", notify);
+}
+
 /**
  * `hasDestinations`: the province tiles show (two provinces or more), so the header may link to them.
  * `sectionBase`: "/" on any page but the home page (InfoPage), whose sections the links open.
  */
 export function LandingNavbar({ hasDestinations = false, sectionBase = "" }: { hasDestinations?: boolean; sectionBase?: "" | "/" }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
+  const scrolled = useSyncExternalStore(onScroll, pastHeroTop, () => false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [myBookingOpen, setMyBookingOpen] = useState(false);
   const t = useTranslations("common");
@@ -23,12 +30,6 @@ export function LandingNavbar({ hasDestinations = false, sectionBase = "" }: { h
 
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const handleScroll = () => setScrolled(window.scrollY > window.innerHeight * 0.15);
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
 
   useEffect(() => {
     if (!isMenuOpen) return;

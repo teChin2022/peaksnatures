@@ -272,7 +272,8 @@ Owner's pick, 2026-11-13, from the `/[slug]` and `/book` prototypes
 slip upload page on 2026-12-24 (owner, from `guest-tools.html`; classes in
 `src/components/booking/tool-classes.ts`); `/about`, `/trust-safety` and
 `/host-guidelines` joined the same day (owner, from `about.html` and
-`info.html`; shell in `src/components/landing/info-page.tsx`). Applies to these pages only; `brand` and `earth-*` stay for
+`info.html`; shell in `src/components/landing/info-page.tsx`), then `/legal`,
+`/recommender`, not-found and the guest error pages (`rest.html`). Applies to these pages only; `brand` and `earth-*` stay for
 the host dashboard and admin.
 
 - **Mist** `#F3F4F1` page background; **Paper** white for cards; **Pine Mist**

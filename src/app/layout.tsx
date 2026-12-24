@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Anuphan, Geist_Mono, Playfair_Display, Noto_Serif_Thai } from "next/font/google";
+import { Geist_Mono, Playfair_Display, Noto_Serif_Thai } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import { Toaster } from "@/components/ui/sonner";
@@ -16,12 +16,8 @@ import {
   DEFAULT_LOCALE,
   buildAlternates,
 } from "@/lib/seo";
+import { anuphan } from "./fonts";
 import "./globals.css";
-
-const anuphan = Anuphan({
-  variable: "--font-anuphan",
-  subsets: ["thai", "latin"],
-});
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",

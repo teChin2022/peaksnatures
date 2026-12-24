@@ -11,6 +11,7 @@ describe("KeepWords", () => {
   it("keeps a phrase, a date and an amount on one line each", () => {
     expect(whole("รอเจ้าของที่พักอนุมัติเปลี่ยนวันเป็น 28 ธ.ค. 2569 → 29 ธ.ค. 2569")).toEqual(["28 ธ.ค. 2569", "29 ธ.ค. 2569"]);
     expect(whole(th.bookingSearch.noRefundWarning.replace("{amount}", "1,600"))).toEqual(["ไม่คืนเงินส่วนต่าง ฿1,600"]);
+    expect(whole(th.errorPage.description)).toEqual(["ลองอีกครั้ง หรือกลับไปหน้าหลัก"]);
     expect(whole(th.bookingSearch.noResults)).toEqual(["กรุณาตรวจสอบข้อมูล", "และลองใหม่อีกครั้ง"]);
   });
 

@@ -1,37 +1,33 @@
 import { getTranslations } from "next-intl/server";
-import { Share2, Calendar, Wallet } from "lucide-react";
+import { INFO_BODY, nw } from "@/components/landing/info-page";
+
+const STEPS = [
+  { title: "step1Title", body: "step1Body" },
+  { title: "step2Title", body: "step2Body" },
+  { title: "step3Title", body: "step3Body" },
+] as const;
 
 export async function HowItWorks() {
   const t = await getTranslations("recommenderStats.howItWorks");
 
-  const steps = [
-    { n: 1, icon: Share2, title: t("step1Title"), body: t("step1Body") },
-    { n: 2, icon: Calendar, title: t("step2Title"), body: t("step2Body") },
-    { n: 3, icon: Wallet, title: t("step3Title"), body: t("step3Body") },
-  ];
-
   return (
-    <section aria-labelledby="how-it-works-title" className="space-y-4">
-      <h2
-        id="how-it-works-title"
-        className="text-sm font-semibold uppercase tracking-[0.18em] text-earth-500"
-      >
+    <section aria-labelledby="how-it-works-title">
+      <h2 id="how-it-works-title" className="text-xl font-bold text-ink md:text-2xl">
         {t("title")}
       </h2>
-      <ol className="grid gap-3 md:grid-cols-3">
-        {steps.map(({ n, icon: Icon, title, body }) => (
-          <li
-            key={n}
-            className="relative rounded-2xl bg-earth-100/70 p-5"
-          >
-            <div className="mb-3 flex items-center gap-3">
-              <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-sm font-semibold text-brand">
-                {n}
-              </span>
-              <Icon className="h-5 w-5 text-earth-500" aria-hidden="true" />
+      <ol className="mt-4 divide-y divide-line border-y border-line">
+        {STEPS.map(({ title, body }, i) => (
+          <li key={title} className="flex gap-3 py-5">
+            <span
+              aria-hidden="true"
+              className="flex size-8 shrink-0 items-center justify-center rounded-full bg-pine-mist text-[15px] font-bold text-pine tabular-nums"
+            >
+              {i + 1}
+            </span>
+            <div className="pt-0.5">
+              <h3 className="text-lg leading-snug font-bold text-ink">{t.rich(title, { nw })}</h3>
+              <p className={`mt-1 ${INFO_BODY}`}>{t.rich(body, { nw })}</p>
             </div>
-            <h3 className="font-serif text-lg text-earth-900">{title}</h3>
-            <p className="mt-1.5 text-sm leading-relaxed text-earth-600">{body}</p>
           </li>
         ))}
       </ol>

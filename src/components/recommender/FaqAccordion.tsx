@@ -5,38 +5,37 @@ import {
   AccordionItem,
   AccordionTrigger,
 } from "@/components/ui/accordion";
+import { TOOL_RING } from "@/components/booking/tool-classes";
+import { INFO_BODY, nw } from "@/components/landing/info-page";
+
+const ITEMS = [
+  { q: "q1", a: "a1" },
+  { q: "q2", a: "a2" },
+  { q: "q3", a: "a3" },
+  { q: "q4", a: "a4" },
+  { q: "q5", a: "a5" },
+] as const;
 
 export async function FaqAccordion() {
   const t = await getTranslations("recommenderStats.faq");
 
-  const items = [
-    { id: "q1", q: t("q1"), a: t("a1") },
-    { id: "q2", q: t("q2"), a: t("a2") },
-    { id: "q3", q: t("q3"), a: t("a3") },
-    { id: "q4", q: t("q4"), a: t("a4") },
-    { id: "q5", q: t("q5"), a: t("a5") },
-  ];
-
   return (
-    <section aria-labelledby="faq-title" className="space-y-4">
-      <h2
-        id="faq-title"
-        className="text-sm font-semibold uppercase tracking-[0.18em] text-earth-500"
-      >
+    <section aria-labelledby="faq-title" className="mt-12">
+      <h2 id="faq-title" className="text-xl font-bold text-ink md:text-2xl">
         {t("title")}
       </h2>
-      <div className="rounded-2xl border border-earth-200 bg-white px-4 shadow-sm md:px-5">
-        <Accordion type="single" collapsible>
-          {items.map((item) => (
-            <AccordionItem key={item.id} value={item.id}>
-              <AccordionTrigger className="text-sm md:text-base">
-                {item.q}
-              </AccordionTrigger>
-              <AccordionContent>{item.a}</AccordionContent>
-            </AccordionItem>
-          ))}
-        </Accordion>
-      </div>
+      <Accordion type="single" collapsible defaultValue="q1" className="mt-4 border-t border-line">
+        {ITEMS.map(({ q, a }) => (
+          <AccordionItem key={q} value={q} className="border-line last:border-b">
+            <AccordionTrigger
+              className={`min-h-14 cursor-pointer rounded-sm py-3.5 text-base leading-snug font-semibold text-ink hover:text-pine [&>svg]:size-5 [&>svg]:stroke-[1.75] [&>svg]:text-ink-2 ${TOOL_RING}`}
+            >
+              <span>{t.rich(q, { nw })}</span>
+            </AccordionTrigger>
+            <AccordionContent className={`pb-5 whitespace-normal ${INFO_BODY}`}>{t.rich(a, { nw })}</AccordionContent>
+          </AccordionItem>
+        ))}
+      </Accordion>
     </section>
   );
 }

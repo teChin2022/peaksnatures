@@ -13,7 +13,7 @@ import {
 import { ContactForm } from "@/components/contact-form";
 import { MyBookingDialog } from "./my-booking-dialog";
 
-/** Owner's comp (2026-12-19), shared with /legal and InfoPage: the brand, then four link columns, over a faint ridge line. */
+/** Owner's comp (2026-12-19), shared with InfoPage: the brand, then four link columns, over a faint ridge line. */
 export function LandingFooter() {
   const t = useTranslations("home.footer");
   const tc = useTranslations("common");
@@ -48,7 +48,7 @@ export function LandingFooter() {
                 </Link>
               </li>
               <li>
-                {/* From the root, so it works on /legal too. */}
+                {/* From the root, so it works on every page. */}
                 <Link href="/#unique-homestays" className={link}>
                   {t("allHomestays")}
                 </Link>

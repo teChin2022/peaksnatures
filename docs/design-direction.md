@@ -570,8 +570,17 @@ From earlier sessions with the owner:
   (heading left, details right from lg); the ten guidelines are two columns
   from lg, numbered by the list. The subtitles that repeated the titles are
   gone. `LandingFooter` links `/host-guidelines`, since the grey
-  `PlatformFooter`, its only way in, is deleted. `/legal` keeps its old header
-  until the owner approves it.
+  `PlatformFooter`, its only way in, is deleted.
+- **`/legal`, `/recommender`, not-found and error pages (2026-12-24, owner
+  approved the mock `.impeccable/mocks/proto/rest.html`):** the first two use
+  `InfoPage`. `/legal` has a list of contents (beside the text from lg) and
+  says on the English page that the policies are in Thai; its section ids are
+  linked from the footer, sign-up and checkout, so they stay. `/recommender`
+  puts the phone search first and the results in the place of how it works;
+  paid and pending are named in words, never by colour alone. A wrong address
+  gets `NotFoundPage` (header, photo filling the page, footer). An error gets
+  `GuestErrorView`: one card, no header, photo or footer, since those may be
+  what failed. The dashboard and admin keep `ErrorView`.
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".

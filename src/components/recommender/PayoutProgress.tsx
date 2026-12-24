@@ -1,68 +1,42 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { fmtTHB } from "./shared";
 
-interface PayoutProgressProps {
+interface Props {
   paid: number;
   pending: number;
-  size?: "sm" | "md";
-  hideLabels?: boolean;
 }
 
-const fmtTHB = (n: number) => `฿${new Intl.NumberFormat("th-TH").format(n)}`;
-
-export function PayoutProgress({
-  paid,
-  pending,
-  size = "md",
-  hideLabels = false,
-}: PayoutProgressProps) {
-  const t = useTranslations("recommenderStats");
-  const total = paid + pending;
-  const paidPct = total > 0 ? Math.round((paid / total) * 100) : 0;
-  const pendingPct = total > 0 ? 100 - paidPct : 0;
-
-  const trackHeight = size === "sm" ? "h-1.5" : "h-2.5";
-
+/** Paid against pending at a glance; PaidPending under it says the same in words, so this is decoration to a screen reader. */
+export function PayoutBar({ paid, pending }: Props) {
+  if (paid + pending === 0) return null;
   return (
-    <div className="w-full">
-      <div
-        role="progressbar"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={paidPct}
-        aria-label={`${paidPct}% ${t("paid")}, ${pendingPct}% ${t("pending")}`}
-        className={`flex w-full overflow-hidden rounded-full bg-earth-100 ${trackHeight}`}
-      >
-        {paid > 0 && (
-          <span
-            className="block bg-emerald-500 motion-safe:transition-[width] motion-safe:duration-500"
-            style={{ width: `${paidPct}%` }}
-          />
-        )}
-        {pending > 0 && (
-          <span
-            className="block bg-amber-400 motion-safe:transition-[width] motion-safe:duration-500"
-            style={{ width: `${pendingPct}%` }}
-          />
-        )}
-      </div>
-      {!hideLabels && (paid > 0 || pending > 0) && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
-          {paid > 0 && (
-            <span className="flex items-center gap-1.5 text-emerald-700">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              {fmtTHB(paid)} {t("paid").toLowerCase()}
-            </span>
-          )}
-          {pending > 0 && (
-            <span className="flex items-center gap-1.5 text-amber-700">
-              <span className="h-2 w-2 rounded-full bg-amber-400" />
-              {fmtTHB(pending)} {t("pending").toLowerCase()}
-            </span>
-          )}
-        </div>
-      )}
+    <div aria-hidden="true" className="mt-4 flex h-2.5 gap-0.5 overflow-hidden rounded-full">
+      {paid > 0 && <span className="min-w-1 basis-0 bg-pine" style={{ flexGrow: paid }} />}
+      {pending > 0 && <span className="min-w-1 basis-0 bg-amber-500" style={{ flexGrow: pending }} />}
     </div>
+  );
+}
+
+export function PaidPending({ paid, pending, className }: Props & { className: string }) {
+  const t = useTranslations("recommenderStats");
+  if (paid + pending === 0) return null;
+  const amount = "font-semibold text-ink tabular-nums";
+  return (
+    <p className={`flex flex-wrap text-ink-2 ${className}`}>
+      {paid > 0 && (
+        <span className="inline-flex items-center gap-2">
+          <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-pine" />
+          {t("paid")} <b className={amount}>{fmtTHB(paid)}</b>
+        </span>
+      )}
+      {pending > 0 && (
+        <span className="inline-flex items-center gap-2">
+          <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-amber-500" />
+          {t("pending")} <b className={amount}>{fmtTHB(pending)}</b>
+        </span>
+      )}
+    </p>
   );
 }

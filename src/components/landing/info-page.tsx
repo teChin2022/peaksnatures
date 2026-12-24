@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { Check } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { RespectReducedMotion } from "@/components/respect-reduced-motion";
@@ -12,8 +13,11 @@ export const INFO_BODY = "text-base leading-relaxed text-pretty text-ink-2";
 /** `<nw>` keeps a Thai compound whole where Chrome's dictionary would split it, as on `/`. */
 export const nw = (chunks: ReactNode) => <span className="whitespace-nowrap">{chunks}</span>;
 
-/** The home page's header, photo and footer around the platform's own pages: /about, /trust-safety, /host-guidelines. */
-export function InfoPage({ title, tagline, children }: { title: ReactNode; tagline?: string; children: ReactNode }) {
+/** Shared with NotFoundPage, whose photo fills the page. */
+const H1 =
+  "text-[1.75rem] leading-[1.25] font-bold text-balance text-white text-shadow-lg text-shadow-black/30 sm:text-[2.5rem] lg:text-[2.75rem] lg:leading-[1.2]";
+
+function Shell({ mainClassName, children }: { mainClassName: string; children: ReactNode }) {
   const t = useTranslations("common");
   return (
     <RespectReducedMotion>
@@ -27,22 +31,58 @@ export function InfoPage({ title, tagline, children }: { title: ReactNode; tagli
         </a>
         <LandingNavbar sectionBase="/" />
 
-        <main id="main" className="flex-1">
-          <section className="relative overflow-hidden bg-pine-deep">
-            <HeroBackdrop alt="" />
-            <div className={`relative ${INFO_WRAP} pt-28 pb-9 md:pt-36 md:pb-14`}>
-              <h1 className="text-[1.75rem] leading-[1.25] font-bold text-balance text-white text-shadow-lg text-shadow-black/30 sm:text-[2.5rem] lg:text-[2.75rem] lg:leading-[1.2]">
-                {title}
-              </h1>
-              {tagline && <p className="mt-2 text-base font-medium text-white text-shadow-lg text-shadow-black/30 md:mt-3 md:text-xl">{tagline}</p>}
-            </div>
-          </section>
+        <main id="main" className={mainClassName}>
           {children}
         </main>
 
         <LandingFooter />
       </div>
     </RespectReducedMotion>
+  );
+}
+
+/** The home page's header, photo and footer around the platform's own pages: /about, /legal, /recommender and the like. */
+export function InfoPage({ title, tagline, children }: { title: ReactNode; tagline?: string; children: ReactNode }) {
+  return (
+    <Shell mainClassName="flex-1">
+      <section className="relative overflow-hidden bg-pine-deep">
+        <HeroBackdrop alt="" />
+        <div className={`relative ${INFO_WRAP} pt-28 pb-9 md:pt-36 md:pb-14`}>
+          <h1 className={H1}>{title}</h1>
+          {tagline && <p className="mt-2 text-base font-medium text-white text-shadow-lg text-shadow-black/30 md:mt-3 md:text-xl">{tagline}</p>}
+        </div>
+      </section>
+      {children}
+    </Shell>
+  );
+}
+
+const PHOTO_BTN =
+  "inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-7 text-[15px] font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-pine-deep";
+
+/** A wrong address: the same header, photo and footer, so there is always a way on. The first link is the main one. */
+export function NotFoundPage({ title, description, links }: { title: ReactNode; description: ReactNode; links: { href: string; label: string }[] }) {
+  return (
+    <Shell mainClassName="flex flex-1 flex-col">
+      <section className="relative flex min-h-[34rem] flex-1 items-center overflow-hidden bg-pine-deep md:min-h-[38rem]">
+        <HeroBackdrop alt="" />
+        <div className={`relative w-full ${INFO_WRAP} pt-28 pb-16`}>
+          <h1 className={H1}>{title}</h1>
+          <p className="mt-3 max-w-[34rem] text-lg leading-relaxed text-pretty text-white text-shadow-lg text-shadow-black/30">{description}</p>
+          <div className="mt-7 grid gap-3 sm:flex">
+            {links.map(({ href, label }, i) => (
+              <Link
+                key={href}
+                href={href}
+                className={`${PHOTO_BTN} ${i === 0 ? "bg-white text-pine-deep hover:bg-pine-mist" : "border border-white/70 bg-black/20 text-white hover:bg-black/35"}`}
+              >
+                {label}
+              </Link>
+            ))}
+          </div>
+        </div>
+      </section>
+    </Shell>
   );
 }
 

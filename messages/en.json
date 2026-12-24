@@ -1830,16 +1830,11 @@
   "recommenderStats": {
     "title": "Recommender Stats",
     "subtitle": "Enter your phone number to see codes attached to you and how much you've earned.",
-    "programPill": "Recommender program",
     "phoneLabel": "Phone Number",
     "phonePlaceholder": "0812345678",
     "search": "Search",
-    "privacyHint": "Enter your phone number to look up the codes attached to you.",
-    "backToSite": "Back",
     "noResults": "No referral codes are attached to this phone number.",
     "yourCodes": "Your Codes",
-    "activeCodes": "active codes",
-    "redemptions": "Uses",
     "totalEarned": "Total earned",
     "paid": "Paid",
     "pending": "Pending",
@@ -1874,7 +1869,9 @@
       "a4": "Pending means a guest has redeemed your code on a confirmed booking, but the host hasn't recorded a payout to you yet. Contact the host to arrange payment.",
       "q5": "I don't see any of my codes — what should I do?",
       "a5": "Double-check the phone number you entered. Codes are attached to the exact number the host saved. If it still doesn't show up, the host may not have added a code under that number yet."
-    }
+    },
+    "uses": "Used {count, plural, one {# time} other {# times}}",
+    "codeCount": "{count, plural, one {# code} other {# codes}}"
   },
   "bookingSearch": {
     "searchBooking": "Search Booking",
@@ -2100,6 +2097,10 @@
     "description": "The homestay you're looking for doesn't exist or has been removed.",
     "browseAll": "Browse All Homestays"
   },
+  "pageNotFound": {
+    "title": "Page not found",
+    "description": "This page doesn't exist or has been moved."
+  },
   "aboutPage": {
     "title": "About Peaksnature",
     "tagline": "Discover Nature. Stay Local.",
@@ -2240,7 +2241,6 @@
   },
   "legalPage": {
     "title": "Legal & Policies",
-    "subtitle": "Important policies and agreements governing the use of Peaksnature",
     "privacyPolicy": "Privacy Policy",
     "termsOfService": "Terms of Service",
     "cancellationPolicy": "Cancellation Policy",
@@ -2248,7 +2248,9 @@
     "fraudPrevention": "Fraud Prevention Policy",
     "disputeResolution": "Dispute Resolution Policy",
     "contentReview": "Content & Review Policy",
-    "hostAgreement": "Host Agreement"
+    "hostAgreement": "Host Agreement",
+    "contents": "Contents",
+    "thaiOnly": "The full text of these policies is in Thai."
   },
   "billing": {
     "staffBlockedTitle": "Online booking is paused",

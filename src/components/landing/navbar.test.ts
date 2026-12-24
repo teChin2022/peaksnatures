@@ -44,6 +44,16 @@ describe("LandingNavbar", () => {
     expect(container.innerHTML).not.toContain("backdrop-blur");
   });
 
+  // /legal#terms opens part-way down, before any scroll event: the menu stayed white on the pale page (2026-12-24).
+  it("is solid at once on a page opened part-way down", () => {
+    const y = vi.spyOn(window, "scrollY", "get").mockReturnValue(4000);
+    act(() => root.render(withIntl(createElement(LandingNavbar, { key: "again", sectionBase: "/" }))));
+    expect(container.querySelector("nav")!.className).toContain("bg-white");
+    y.mockReturnValue(0);
+    act(() => void window.dispatchEvent(new Event("scroll")));
+    expect(container.querySelector("nav")!.className).toContain("bg-transparent");
+  });
+
   it("offers a language switch, like every other public page", () => {
     // "TH / EN" since 2026-12-15 (critique F19): named by its words, so voice control can say what it sees.
     expect(container.querySelector('button[title="เปลี่ยนภาษา"]')?.textContent).toBe("เปลี่ยนภาษา TH / EN");

@@ -3,10 +3,10 @@
 import Link from "next/link";
 
 /**
- * The body of every error boundary (DESIGN.md: earth surface, serif heading,
- * a Forest pill). It shows a generic message only, never the error itself.
- * Strings come from the caller: `global-error` renders outside the intl
- * provider, and admin is English-only.
+ * The body of the dashboard and admin error boundaries (DESIGN.md: earth
+ * surface, serif heading, a Forest pill); guest pages use GuestErrorView. It
+ * shows a generic message only, never the error itself. Strings come from the
+ * caller: admin is English-only.
  */
 export function ErrorView({
   title,

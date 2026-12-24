@@ -4,22 +4,14 @@ import { useMemo, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { format, parseISO } from "date-fns";
 import { th as thLocale } from "date-fns/locale";
-import {
-  Phone,
-  Search,
-  Loader2,
-  Tag,
-  Link as LinkIcon,
-  Check,
-  Info,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Card, CardContent } from "@/components/ui/card";
+import { Check, Link as LinkIcon, Loader2, Search } from "lucide-react";
 import { toast } from "sonner";
-import { PayoutProgress } from "@/components/recommender/PayoutProgress";
+import { TOOL_INPUT, TOOL_OUTLINE, TOOL_PRIMARY } from "@/components/booking/tool-classes";
+import { INFO_BODY, nw } from "@/components/landing/info-page";
 import { ActivityRow, type PayoutStatus } from "@/components/recommender/ActivityRow";
+import { PaidPending, PayoutBar } from "@/components/recommender/PayoutProgress";
 import { StatsSkeleton } from "@/components/recommender/StatsSkeleton";
+import { STATS_CARD, fmtTHB } from "@/components/recommender/shared";
 
 interface CodeAggregate {
   id: string;
@@ -49,7 +41,8 @@ interface StatsResponse {
   recent_activity?: RecentActivity[];
 }
 
-const fmtTHB = (n: number) => `฿${new Intl.NumberFormat("th-TH").format(n)}`;
+const H2 = "text-xl font-bold text-ink md:text-2xl";
+const ROWS = "divide-y divide-line border-y border-line";
 
 export function RecommenderClient({ emptyState }: { emptyState: React.ReactNode }) {
   const t = useTranslations("recommenderStats");
@@ -152,239 +145,131 @@ export function RecommenderClient({ emptyState }: { emptyState: React.ReactNode 
   const showEmptyState = !loading && !result;
 
   return (
-    <div className="space-y-8">
-      <form
-        onSubmit={handleSearch}
-        className="rounded-2xl border border-earth-200 bg-white p-4 shadow-sm md:p-5"
-      >
-        <label
-          htmlFor="recommender-phone"
-          className="block text-[12px] font-semibold uppercase tracking-[0.18em] text-earth-500"
-        >
-          {t("phoneLabel")}
-        </label>
-        <div className="mt-2 flex flex-col gap-2 md:flex-row">
-          <div className="relative flex-1">
-            <Phone
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-earth-400"
-              size={16}
-              aria-hidden="true"
-            />
-            <Input
-              id="recommender-phone"
-              name="phone"
-              type="tel"
-              autoComplete="tel"
-              value={phoneInput}
-              onChange={(e) => setPhoneInput(e.target.value)}
-              placeholder={t("phonePlaceholder")}
-              inputMode="numeric"
-              aria-describedby="recommender-privacy-hint"
-              className="!h-12 rounded-xl !bg-white !pl-10 text-base transition-colors hover:!border-earth-700"
-            />
-          </div>
-          <Button
-            type="submit"
-            disabled={loading}
-            className="h-12 cursor-pointer rounded-xl bg-brand px-6 text-white hover:bg-brand-hover md:min-w-[120px]"
-          >
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            ) : (
-              <>
-                <Search className="mr-2 h-4 w-4" aria-hidden="true" />
-                {t("search")}
-              </>
-            )}
-          </Button>
-        </div>
-        <p
-          id="recommender-privacy-hint"
-          className="mt-3 text-xs leading-relaxed text-earth-500"
-        >
-          {t("privacyHint")}
-        </p>
-      </form>
-
-      {loading && <StatsSkeleton />}
-
-      {showEmptyHint && (
-        <Card>
-          <CardContent className="p-10 text-center">
-            <p className="text-sm text-earth-500">{t("noResults")}</p>
-          </CardContent>
-        </Card>
-      )}
-
-      {hasCodes && totals && (
-        <>
-          <Card>
-            <CardContent className="space-y-5 p-5 md:p-6">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-earth-500">
-                  {t("totalEarned")}
-                </p>
-                <p className="mt-1 font-serif text-3xl text-earth-900 tabular-nums md:text-4xl">
-                  {fmtTHB(totals.total)}
-                </p>
-              </div>
-              <PayoutProgress paid={totals.paid} pending={totals.pending} />
-              <div className="flex flex-wrap gap-x-6 gap-y-2 border-t border-earth-100 pt-4 text-xs text-earth-500">
-                <span>
-                  <span className="font-semibold text-earth-900 tabular-nums">{totals.uses}</span>{" "}
-                  {t("redemptions").toLowerCase()}
-                </span>
-                <span>
-                  <span className="font-semibold text-earth-900 tabular-nums">
-                    {result?.codes?.length ?? 0}
-                  </span>{" "}
-                  {t("activeCodes")}
-                </span>
-              </div>
-            </CardContent>
-          </Card>
-
-          <section aria-labelledby="your-codes-title" className="space-y-3">
-            <h2
-              id="your-codes-title"
-              className="text-sm font-semibold uppercase tracking-[0.18em] text-earth-500"
-            >
-              {t("yourCodes")}
-            </h2>
-            <div className="space-y-3">
-              {result!.codes!.map((c) => {
-                const copied = copiedCodeId === c.id;
-                return (
-                  <Card key={c.id}>
-                    <CardContent className="space-y-4 p-5">
-                      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <Tag
-                              className="h-4 w-4 shrink-0 text-earth-400"
-                              aria-hidden="true"
-                            />
-                            <span className="truncate font-mono text-base font-semibold text-earth-900">
-                              {c.code}
-                            </span>
-                          </div>
-                          <p
-                            className="mt-1 truncate text-xs text-earth-500"
-                            title={c.homestay_name}
-                          >
-                            {c.homestay_name}
-                          </p>
-                        </div>
-                        {c.homestay_slug && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => copyShareLink(c.homestay_slug, c.code, c.id)}
-                            aria-label={t("copyLink")}
-                            className="h-10 w-full cursor-pointer gap-1.5 rounded-xl border-earth-200 text-xs text-earth-700 transition-colors hover:border-brand hover:text-brand sm:w-auto"
-                          >
-                            {copied ? (
-                              <>
-                                <Check
-                                  className="h-3.5 w-3.5 text-emerald-600"
-                                  aria-hidden="true"
-                                />
-                                {t("copyDone")}
-                              </>
-                            ) : (
-                              <>
-                                <LinkIcon className="h-3.5 w-3.5" aria-hidden="true" />
-                                {t("copyLink")}
-                              </>
-                            )}
-                          </Button>
-                        )}
-                      </div>
-                      <PayoutProgress
-                        paid={c.paid_commission}
-                        pending={c.pending_commission}
-                        size="sm"
-                        hideLabels
-                      />
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-                        <span className="text-earth-500">
-                          <span className="font-semibold tabular-nums text-earth-900">
-                            {c.total_redemptions}
-                          </span>{" "}
-                          {t("redemptions").toLowerCase()}
-                        </span>
-                        <span className="text-earth-500">
-                          <span className="font-semibold tabular-nums text-earth-900">
-                            {fmtTHB(c.total_commission)}
-                          </span>{" "}
-                          {t("totalEarned").toLowerCase()}
-                        </span>
-                        {c.paid_commission > 0 && (
-                          <span className="flex items-center gap-1.5 text-emerald-700 tabular-nums">
-                            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                            {fmtTHB(c.paid_commission)}
-                          </span>
-                        )}
-                        {c.pending_commission > 0 && (
-                          <span className="flex items-center gap-1.5 text-amber-700 tabular-nums">
-                            <span className="h-2 w-2 rounded-full bg-amber-400" />
-                            {fmtTHB(c.pending_commission)}
-                          </span>
-                        )}
-                      </div>
-                    </CardContent>
-                  </Card>
-                );
-              })}
-            </div>
-          </section>
-
-          {activityGroups.length > 0 && (
-            <section aria-labelledby="activity-title" className="space-y-3">
-              <h2
-                id="activity-title"
-                className="text-sm font-semibold uppercase tracking-[0.18em] text-earth-500"
-              >
-                {t("recentActivity")}
-              </h2>
-              <Card>
-                <CardContent className="p-0">
-                  {activityGroups.map((group, gi) => (
-                    <div key={group.label}>
-                      <div className="bg-earth-50/60 px-4 py-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-earth-500">
-                        {group.label}
-                      </div>
-                      <div className="divide-y divide-earth-100">
-                        {group.rows.map((r) => (
-                          <ActivityRow
-                            key={r.id}
-                            code={r.code}
-                            homestayName={r.homestay_name}
-                            dateLabel={dayLabel(r.created_at)}
-                            amount={r.commission_amount}
-                            status={r.payout_status}
-                          />
-                        ))}
-                      </div>
-                      {gi < activityGroups.length - 1 && (
-                        <div className="border-b border-earth-100" />
-                      )}
-                    </div>
-                  ))}
-                </CardContent>
-              </Card>
-            </section>
-          )}
-
-          <p className="flex items-start gap-2 rounded-xl bg-earth-100/60 px-4 py-3 text-xs leading-relaxed text-earth-600">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-earth-500" aria-hidden="true" />
-            {t("payoutHint")}
+    <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.6fr)] lg:gap-16">
+      <div>
+        <form onSubmit={handleSearch} className={`${STATS_CARD} lg:sticky lg:top-24`}>
+          <label htmlFor="recommender-phone" className="block text-lg font-bold text-ink">
+            {t("phoneLabel")}
+          </label>
+          <p id="recommender-phone-help" className={`mt-1 ${INFO_BODY}`}>
+            {t.rich("subtitle", { nw })}
           </p>
-        </>
-      )}
+          <input
+            id="recommender-phone"
+            name="phone"
+            type="tel"
+            autoComplete="tel"
+            value={phoneInput}
+            onChange={(e) => setPhoneInput(e.target.value)}
+            placeholder={t("phonePlaceholder")}
+            inputMode="numeric"
+            aria-describedby="recommender-phone-help"
+            className={`${TOOL_INPUT} mt-4 px-3.5 tabular-nums`}
+          />
+          <button type="submit" disabled={loading} className={`${TOOL_PRIMARY} mt-3`}>
+            {loading ? (
+              <Loader2 strokeWidth={1.75} className="size-[18px] animate-spin" aria-hidden="true" />
+            ) : (
+              <Search strokeWidth={1.75} className="size-[18px]" aria-hidden="true" />
+            )}
+            {t("search")}
+          </button>
+        </form>
+      </div>
 
-      {showEmptyState && emptyState}
+      <div>
+        {loading && <StatsSkeleton />}
+
+        {showEmptyHint && (
+          <section className={STATS_CARD}>
+            <p className="text-lg leading-relaxed font-semibold text-pretty text-ink">{t.rich("noResults", { nw })}</p>
+            <p className={`mt-2 ${INFO_BODY}`}>{t.rich("faq.a5", { nw })}</p>
+          </section>
+        )}
+
+        {hasCodes && totals && (
+          <>
+            <section className={STATS_CARD}>
+              <h2 className="text-base font-semibold text-ink-2">{t("totalEarned")}</h2>
+              <p className="mt-1 text-[2.5rem] leading-tight font-bold text-ink lining-nums tabular-nums">{fmtTHB(totals.total)}</p>
+              <p className="mt-0.5 text-[15px] text-ink-2">
+                {t("uses", { count: totals.uses })} · {t("codeCount", { count: result?.codes?.length ?? 0 })}
+              </p>
+              <PayoutBar paid={totals.paid} pending={totals.pending} />
+              <PaidPending paid={totals.paid} pending={totals.pending} className="mt-3 gap-x-6 gap-y-1.5 text-base" />
+              <p className="mt-5 border-t border-line pt-4 text-[15px] leading-relaxed text-pretty text-ink-2">
+                {t.rich("payoutHint", { nw })}
+              </p>
+            </section>
+
+            <section aria-labelledby="your-codes-title" className="mt-10">
+              <h2 id="your-codes-title" className={H2}>
+                {t("yourCodes")}
+              </h2>
+              <ul className={`mt-4 ${ROWS}`}>
+                {result!.codes!.map((c) => {
+                  const copied = copiedCodeId === c.id;
+                  return (
+                    <li key={c.id} className="py-5 sm:flex sm:items-center sm:justify-between sm:gap-6">
+                      <div className="min-w-0">
+                        <p className="text-lg font-bold break-all text-ink">{c.code}</p>
+                        <p className="text-[15px] text-ink-2">{c.homestay_name}</p>
+                        <p className="mt-2 text-[15px] text-ink-2">
+                          {t("uses", { count: c.total_redemptions })} · {t("totalEarned")}{" "}
+                          <b className="font-semibold text-ink tabular-nums">{fmtTHB(c.total_commission)}</b>
+                        </p>
+                        <PaidPending paid={c.paid_commission} pending={c.pending_commission} className="mt-1 gap-x-5 gap-y-1 text-[15px]" />
+                      </div>
+                      {c.homestay_slug && (
+                        <button
+                          type="button"
+                          onClick={() => copyShareLink(c.homestay_slug, c.code, c.id)}
+                          aria-label={`${copied ? t("copyDone") : t("copyLink")} ${c.code}`}
+                          className={`${TOOL_OUTLINE} mt-4 shrink-0 sm:mt-0 sm:w-auto`}
+                        >
+                          {copied ? (
+                            <Check strokeWidth={1.75} className="size-[18px] text-pine" aria-hidden="true" />
+                          ) : (
+                            <LinkIcon strokeWidth={1.75} className="size-[18px]" aria-hidden="true" />
+                          )}
+                          {copied ? t("copyDone") : t("copyLink")}
+                        </button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+
+            {activityGroups.length > 0 && (
+              <section aria-labelledby="activity-title" className="mt-10">
+                <h2 id="activity-title" className={H2}>
+                  {t("recentActivity")}
+                </h2>
+                {activityGroups.map((group) => (
+                  <div key={group.label}>
+                    <h3 className="mt-5 text-[15px] font-semibold text-ink-2">{group.label}</h3>
+                    <ul className={`mt-2 ${ROWS}`}>
+                      {group.rows.map((r) => (
+                        <ActivityRow
+                          key={r.id}
+                          code={r.code}
+                          homestayName={r.homestay_name}
+                          dateLabel={dayLabel(r.created_at)}
+                          amount={r.commission_amount}
+                          status={r.payout_status}
+                        />
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </section>
+            )}
+          </>
+        )}
+
+        {showEmptyState && emptyState}
+      </div>
     </div>
   );
 }
