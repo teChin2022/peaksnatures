@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { revalidateTag } from "next/cache";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { logEvent, EventType } from "@/lib/history-log";
 import { getHostAccess } from "@/lib/host-access";
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
     // Verify ownership (single joined query)
     const { data: homestayRow } = await supabase
       .from("homestays")
-      .select("id, hosts!inner(id, name)")
+      .select("id, slug, hosts!inner(id, name)")
       .eq("id", homestay_id)
       .single();
 
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Homestay not found" }, { status: 404 });
     }
 
-    const hsJoined = homestayRow as unknown as { id: string; hosts: { id: string; name: string } };
+    const hsJoined = homestayRow as unknown as { id: string; slug: string; hosts: { id: string; name: string } };
     // Verify the requesting user owns this host or is its staff
     const sc = createServiceRoleClient();
     const access = await getHostAccess(sc, user.id);
@@ -149,6 +150,9 @@ export async function POST(req: NextRequest) {
       .insert(rows as never[])
       .select();
 
+    // Before the error check: the delete above has already changed the dates.
+    revalidateTag(`homestay-page:${hsJoined.slug}`, { expire: 0 });
+
     if (error) {
       console.error("Block dates error:", error);
       return NextResponse.json(
@@ -209,7 +213,7 @@ export async function DELETE(req: NextRequest) {
     // Verify ownership (single joined query)
     const { data: homestayRow } = await supabase
       .from("homestays")
-      .select("id, hosts!inner(id, name)")
+      .select("id, slug, hosts!inner(id, name)")
       .eq("id", homestay_id)
       .single();
 
@@ -217,7 +221,7 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: "Homestay not found" }, { status: 404 });
     }
 
-    const hsJoined = homestayRow as unknown as { id: string; hosts: { id: string; name: string } };
+    const hsJoined = homestayRow as unknown as { id: string; slug: string; hosts: { id: string; name: string } };
     const access = await getHostAccess(createServiceRoleClient(), user.id);
     if (access?.hostId !== hsJoined.hosts.id) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
@@ -244,6 +248,8 @@ export async function DELETE(req: NextRequest) {
         { status: 500 }
       );
     }
+
+    revalidateTag(`homestay-page:${hsJoined.slug}`, { expire: 0 });
 
     // Log in background
     after(async () => {

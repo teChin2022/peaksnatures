@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { logEvent, EventType } from "@/lib/history-log";
@@ -195,6 +196,9 @@ export async function POST(req: NextRequest) {
         { status: 500 }
       );
     }
+
+    // Before the steps below, which can still throw: the dates are taken from here on.
+    revalidateTag(`booking-availability:${data.homestay_id}`, { expire: 0 });
 
     // Commission base: the room's own configured rate for these dates, not the
     // host-entered total_price (an OTA/walk-in figure that defaults to 0). Stored

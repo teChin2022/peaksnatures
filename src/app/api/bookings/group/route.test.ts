@@ -400,7 +400,7 @@ describe("POST /api/bookings/group", () => {
     it("busts the availability cache but not the stats cache", async () => {
       mockClient("quick", { data: [] });
       await post(quickBody());
-      expect(h.revalidateTag).toHaveBeenCalledWith(`booking-availability:${HOMESTAY_ID}`, "max");
+      expect(h.revalidateTag).toHaveBeenCalledWith(`booking-availability:${HOMESTAY_ID}`, { expire: 0 });
       expect(h.revalidateTag).not.toHaveBeenCalledWith("admin-stats", "max");
     });
 

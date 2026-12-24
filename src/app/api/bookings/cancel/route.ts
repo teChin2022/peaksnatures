@@ -197,7 +197,7 @@ export async function POST(req: NextRequest) {
     });
 
     revalidateTag("admin-stats", "max");
-    revalidateTag(`booking-availability:${booking.homestay_id}`, "max");
+    revalidateTag(`booking-availability:${booking.homestay_id}`, { expire: 0 });
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("[GuestCancel] Error:", error);

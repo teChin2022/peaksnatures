@@ -7,8 +7,10 @@ const h = vi.hoisted(() => ({
   createServerSupabaseClient: vi.fn(),
   createServiceRoleClient: vi.fn(),
   logEvent: vi.fn(),
+  revalidateTag: vi.fn(),
 }));
 
+vi.mock("next/cache", () => ({ revalidateTag: h.revalidateTag }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerSupabaseClient: h.createServerSupabaseClient,
   createServiceRoleClient: h.createServiceRoleClient,
@@ -31,7 +33,7 @@ function sessionClient(tables: Record<string, QueryResponse | QueryResponse[]> =
   const client = createSupabaseMock({
     user: { id: userId },
     tables: {
-      homestays: { data: { id: HOMESTAY_ID, hosts: { id: "host-1", name: "Somchai" } } },
+      homestays: { data: { id: HOMESTAY_ID, slug: "retreat", hosts: { id: "host-1", name: "Somchai" } } },
       bookings: { data: [] },
       blocked_dates: [{ data: null }, { data: [{ id: "bd-1" }] }],
       ...tables,
@@ -65,6 +67,13 @@ const block = async (over: Record<string, unknown> = {}) =>
   readJson(
     await POST(
       makeRequest("/api/blocked-dates", { body: { homestay_id: HOMESTAY_ID, dates: ["2026-12-10"], ...over } }),
+    ),
+  );
+
+const unblock = async () =>
+  readJson(
+    await DELETE(
+      makeRequest("/api/blocked-dates", { method: "DELETE", body: { homestay_id: HOMESTAY_ID, dates: ["2026-12-10"] } }),
     ),
   );
 
@@ -136,16 +145,46 @@ describe("POST /api/blocked-dates: a guest's hold on the dates", () => {
   });
 });
 
+// Guests read blocked dates from the homestay page's data cache (src/app/[slug]/data.ts).
+describe("/api/blocked-dates: the cached guest page", () => {
+  it("clears it when dates are blocked", async () => {
+    sessionClient();
+    serviceClient();
+
+    expect((await block()).status).toBe(201);
+    expect(h.revalidateTag).toHaveBeenCalledWith("homestay-page:retreat", { expire: 0 });
+  });
+
+  it("clears it when dates are unblocked", async () => {
+    sessionClient({ blocked_dates: { data: null } });
+    serviceClient();
+
+    expect((await unblock()).status).toBe(200);
+    expect(h.revalidateTag).toHaveBeenCalledWith("homestay-page:retreat", { expire: 0 });
+  });
+
+  // Blocking deletes the old rows first, so the dates have changed even when the insert fails.
+  it("clears it when the insert fails after the old rows were removed", async () => {
+    sessionClient({ blocked_dates: [{ data: null }, { data: null, error: { message: "timeout" } }] });
+    serviceClient();
+
+    expect((await block()).status).toBe(500);
+    expect(h.revalidateTag).toHaveBeenCalledWith("homestay-page:retreat", { expire: 0 });
+  });
+
+  it("leaves it alone when the block is refused", async () => {
+    sessionClient();
+    serviceClient([hold(ROOM_A)]);
+
+    expect((await block()).status).toBe(409);
+    expect(h.revalidateTag).not.toHaveBeenCalled();
+  });
+});
+
 // Staff logins (migration 081) block and unblock dates for the host they work for.
 describe("/api/blocked-dates: staff", () => {
   const STAFF = "staff-1";
   const staffOf = (hostId: string) => ({ hosts: { data: null }, host_staff: { data: { host_id: hostId } } });
-  const unblock = async () =>
-    readJson(
-      await DELETE(
-        makeRequest("/api/blocked-dates", { method: "DELETE", body: { homestay_id: HOMESTAY_ID, dates: ["2026-12-10"] } }),
-      ),
-    );
 
   it("lets staff of the host block dates", async () => {
     sessionClient({}, STAFF);

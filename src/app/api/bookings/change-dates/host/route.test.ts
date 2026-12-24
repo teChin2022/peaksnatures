@@ -13,9 +13,11 @@ const h = vi.hoisted(() => ({
   isHostBlocked: vi.fn(),
   computeRoomRateTotal: vi.fn(),
   logEvent: vi.fn(),
+  revalidateTag: vi.fn(),
   afterCallbacks: [] as Array<() => unknown>,
 }));
 
+vi.mock("next/cache", () => ({ revalidateTag: h.revalidateTag }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerSupabaseClient: h.createServerSupabaseClient,
   createServiceRoleClient: h.createServiceRoleClient,
@@ -155,6 +157,12 @@ describe("POST /api/bookings/change-dates/host", () => {
     expect(h.deductCommission).not.toHaveBeenCalled();
   });
 
+  it("clears the cached availability, so the next guest sees the new dates taken", async () => {
+    mockClient();
+    await change();
+    expect(h.revalidateTag).toHaveBeenCalledWith("booking-availability:hs-1", { expire: 0 });
+  });
+
   it("removes the request it made when the house is taken, so nothing stays pending", async () => {
     const supabase = mockClient({ rpc: { error: { message: "DATES_UNAVAILABLE" } } });
     await expect(readJson(await change())).resolves.toEqual({ status: 409, body: { error: "DATES_UNAVAILABLE" } });
@@ -163,6 +171,7 @@ describe("POST /api/bookings/change-dates/host", () => {
     expect(cleanup.delete).toHaveBeenCalled();
     expect(cleanup.eq).toHaveBeenCalledWith("id", "dcr-new");
     expect(h.deductCommission).not.toHaveBeenCalled();
+    expect(h.revalidateTag).not.toHaveBeenCalled();
   });
 
   it("refuses a house another guest is holding at checkout, before writing anything", async () => {

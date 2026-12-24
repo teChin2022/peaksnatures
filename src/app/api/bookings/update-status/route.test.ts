@@ -131,7 +131,7 @@ describe("POST /api/bookings/update-status", () => {
   it("busts the availability and stats caches", async () => {
     await post({ booking_id: BOOKING_ID, status: "confirmed" });
     expect(h.revalidateTag).toHaveBeenCalledWith("admin-stats", "max");
-    expect(h.revalidateTag).toHaveBeenCalledWith(`booking-availability:${HOMESTAY_ID}`, "max");
+    expect(h.revalidateTag).toHaveBeenCalledWith(`booking-availability:${HOMESTAY_ID}`, { expire: 0 });
   });
 
   describe("validation", () => {

@@ -7,8 +7,10 @@ const h = vi.hoisted(() => ({
   createServiceRoleClient: vi.fn(),
   afterCallbacks: [] as Array<() => unknown>,
   logEvent: vi.fn(),
+  revalidateTag: vi.fn(),
 }));
 
+vi.mock("next/cache", () => ({ revalidateTag: h.revalidateTag }));
 vi.mock("@/lib/supabase/server", () => ({ createServiceRoleClient: h.createServiceRoleClient }));
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
@@ -116,6 +118,12 @@ describe("POST /api/bookings/checkin", () => {
         status: "completed",
         updated_by: "Nok Suwan",
       });
+    });
+
+    it("clears the cached availability, since leaving early frees the remaining nights", async () => {
+      mockClient({ data: checkedIn() });
+      await post({ booking_id: BOOKING_ID, guest_email: EMAIL, action: "checkout" });
+      expect(h.revalidateTag).toHaveBeenCalledWith("booking-availability:homestay-1", { expire: 0 });
     });
 
     it("refuses a guest who never checked in", async () => {

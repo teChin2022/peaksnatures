@@ -143,14 +143,18 @@ For large changes:
   `ioredis`. `tsc` misses this; only a real build catches it.
 - Caching: `unstable_cache` tags `booking-availability:<homestayId>` (60s) and
   `admin-stats` (300s) are invalidated from the booking routes with Next 16's
-  `revalidateTag(tag, "max")`. `demand:<homestayId>` and `admin-demand` are
+  `revalidateTag`: availability with `{ expire: 0 }`, because `"max"` serves
+  the next guest the old dates once; stats with `"max"`. Any route that changes
+  booked dates must do this. `demand:<homestayId>` and `admin-demand` are
   never invalidated; their 60s TTL is the only freshness control. Nothing uses
   `revalidatePath`.
 - Every page renders per request: the root layout reads the `locale` cookie
   (`src/i18n/request.ts`), so page `revalidate` exports never apply. The data
   caches are what spare the DB: `landing-rows` (`/`, 60s) and `homestay-page`
-  (`/[slug]` and subpages, 30s, keyed by slug + locale), both TTL only, so a
-  host's edit shows within 30s. Their loaders throw on a failed read so an
+  (`/[slug]` and subpages, 30s, keyed by slug + locale). Both are TTL only, and
+  the first visit past the TTL still gets the old copy; the exception is
+  `/api/blocked-dates`, which clears the tag `homestay-page:<slug>` so blocked
+  dates show at once. Their loaders throw on a failed read so an
   error is never cached as "not found". `/api/bookings/availability` has no
   CDN header on purpose: `revalidateTag` does not clear a CDN copy.
 - `vercel.json` runs the cron at `1 17 * * *` (00:01 Bangkok); its dates come

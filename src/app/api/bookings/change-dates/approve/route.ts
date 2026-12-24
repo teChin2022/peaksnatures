@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
+import { revalidateTag } from "next/cache";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { sendDateChangeEmailToGuest } from "@/lib/notifications";
 import type { Booking, Homestay, Host, Room } from "@/types/database";
@@ -136,6 +137,8 @@ export async function POST(req: NextRequest) {
 
       return NextResponse.json({ error: "Failed to approve date change" }, { status: 500 });
     }
+
+    revalidateTag(`booking-availability:${booking.homestay_id}`, { expire: 0 });
 
     // Log + notify guest in background
     after(async () => {

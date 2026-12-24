@@ -223,7 +223,7 @@ describe("POST /api/bookings", () => {
 
   it("busts the availability and stats caches", async () => {
     await post(body());
-    expect(h.revalidateTag).toHaveBeenCalledWith(`booking-availability:${HOMESTAY_ID}`, "max");
+    expect(h.revalidateTag).toHaveBeenCalledWith(`booking-availability:${HOMESTAY_ID}`, { expire: 0 });
     expect(h.revalidateTag).toHaveBeenCalledWith("admin-stats", "max");
   });
 
@@ -988,7 +988,7 @@ describe("POST /api/bookings", () => {
       it("busts the availability cache but not the stats cache", async () => {
         quickClient("quick");
         await post(quickBody());
-        expect(h.revalidateTag).toHaveBeenCalledWith(`booking-availability:${HOMESTAY_ID}`, "max");
+        expect(h.revalidateTag).toHaveBeenCalledWith(`booking-availability:${HOMESTAY_ID}`, { expire: 0 });
         expect(h.revalidateTag).not.toHaveBeenCalledWith("admin-stats", "max");
       });
 

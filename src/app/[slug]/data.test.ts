@@ -94,7 +94,10 @@ describe("getHomestayData: caching", () => {
   it("caches each slug and locale for 30s", async () => {
     mockClient("approved");
     await getHomestayData("retreat-cached", "en");
-    expect(h.unstable_cache).toHaveBeenCalledWith(expect.any(Function), ["homestay-page", "retreat-cached", "en"], { revalidate: 30 });
+    expect(h.unstable_cache).toHaveBeenCalledWith(expect.any(Function), ["homestay-page", "retreat-cached", "en"], {
+      revalidate: 30,
+      tags: ["homestay-page:retreat-cached"],
+    });
   });
 
   it("never reads the host's secrets, which would sit in the cache", async () => {

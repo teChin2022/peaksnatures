@@ -425,7 +425,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (slipVerified) revalidateTag("admin-stats", "max");
-    revalidateTag(`booking-availability:${data.homestay_id}`, "max");
+    revalidateTag(`booking-availability:${data.homestay_id}`, { expire: 0 });
 
     return NextResponse.json({ group, bookings: memberBookings }, { status: 201 });
   } catch (error) {
