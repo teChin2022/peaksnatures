@@ -4,7 +4,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BookingSection } from "@/components/booking/booking-section";
 import { BookingCartProvider, useBookingCart, type CartLine } from "@/components/booking/booking-cart-context";
-import { fmtDate } from "@/lib/format-date";
 import { savedStayKey } from "@/lib/booking-session-store";
 import { toBookingHost } from "@/lib/public-host";
 import { makeHomestay, makeHost, makeRoom } from "../../../test/fixtures/db";
@@ -107,6 +106,8 @@ const day = (offset: number) => {
   d.setDate(d.getDate() + offset);
   return d;
 };
+/** The seeded stay (40 days ahead) is then 2 – 4 Feb: one month, so the month is written once (stay-text.ts). */
+const pinToday = () => vi.useFakeTimers({ now: new Date(2026, 11, 24, 9), toFake: ["Date"] });
 
 const line = (roomId: string): CartLine => ({ lineId: `line-${roomId}`, roomId, numGuests: 2, tierIds: [], optionIds: [] });
 
@@ -160,6 +161,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
+  vi.useRealTimers();
   container.remove();
   document.body.innerHTML = "";
   vi.unstubAllGlobals();
@@ -1134,10 +1136,11 @@ describe("the leave warning", () => {
 // ── Dates read day first in Thai ────────────────────────────────────────────
 describe("dates in Thai", () => {
   it("writes the stay day first in the leave-booking warning", async () => {
+    pinToday();
     await renderForm("normal");
     await act(async () => void window.dispatchEvent(new PopStateEvent("popstate")));
     await vi.waitFor(() => expect(document.body.querySelector('[data-testid="leave"]')).not.toBeNull());
-    expect(document.body.querySelector('[data-testid="leave"]')!.textContent).toBe(`${fmtDate(day(40), "d MMM", "th")} – ${fmtDate(day(42), "d MMM", "th")}`);
+    expect(document.body.querySelector('[data-testid="leave"]')!.textContent).toBe("2 – 4 ก.พ.");
   });
 });
 
@@ -1146,14 +1149,14 @@ describe("the checkout names the stay", () => {
   const header = () => document.body.querySelector<HTMLElement>("[data-checkout] p.truncate")!;
 
   it("leads the header with the dates and nights, then the house; the homestay's name only from tablets up", async () => {
+    pinToday();
     await renderForm("normal");
     await openDetails();
     const wide = header().querySelector("span.hidden")!;
     expect(wide.className).toContain("md:inline");
     expect(wide.textContent).toBe(`${HOMESTAY.name} · `);
     const phone = header().textContent!.slice(wide.textContent!.length);
-    expect(phone.startsWith(fmtDate(day(40), "d MMM", "th"))).toBe(true);
-    expect(phone.endsWith("2 nights · Pine House")).toBe(true);
+    expect(phone).toBe("2 – 4 ก.พ. · 2 nights · Pine House");
   });
 
   it("counts the houses when there are several", async () => {

@@ -188,7 +188,6 @@ test("booking page, dates", async ({ page, context }, testInfo) => {
     if (width) await page.setViewportSize({ width, height: 800 });
     await page.goto(`/${slug}/book`);
     await openCalendar(page);
-    await page.waitForTimeout(400); // sheet entrance
     await capture(page, testInfo, "dates", slug);
   }
 });

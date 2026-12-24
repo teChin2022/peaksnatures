@@ -16,7 +16,7 @@ export default function HomestayBookingLoading() {
             <div className={card}>
               <Skeleton className="h-7 w-[45%] bg-mist-2" />
               <Skeleton className="mt-3.5 h-[46px] w-full bg-mist-2" />
-              <Skeleton className="mt-4 hidden h-[330px] w-full bg-mist-2 md:block" />
+              <Skeleton className="mt-4 h-[368px] w-full bg-mist-2 md:h-[330px]" />
             </div>
             <div className={card}>
               <Skeleton className="h-7 w-2/5 bg-mist-2" />

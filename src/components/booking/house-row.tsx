@@ -20,6 +20,7 @@ const LINK = "relative z-[2] -my-3 inline-flex min-h-11 cursor-pointer items-cen
 export function HouseRow({
   room,
   state,
+  nightFree,
   price,
   priceNote,
   lines,
@@ -35,8 +36,10 @@ export function HouseRow({
   onDetails,
 }: {
   room: Room;
-  /** "wait": no full stay yet, so nothing can be chosen. */
-  state: "wait" | "free" | "full" | "closed";
+  /** "wait": no full stay yet, so nothing can be chosen. "booked": the same, and taken on the check-in night. */
+  state: "wait" | "booked" | "free" | "full" | "closed";
+  /** Units free on the check-in night, while only the check-in is picked. */
+  nightFree?: number;
   price: number;
   priceNote: string;
   /** Its chosen units for this stay. */
@@ -63,6 +66,7 @@ export function HouseRow({
   const locale = useLocale();
   const { catalog } = useBookingCart();
   const off = state === "full" || state === "closed";
+  const dim = off || state === "booked";
   const chosen = lines.length > 0;
   const { tiers, any: hasChoices } = houseChoices(catalog, room);
 
@@ -80,7 +84,7 @@ export function HouseRow({
           className="relative z-[2] min-h-[88px] cursor-pointer overflow-hidden rounded-lg bg-mist-2 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-1 @min-[470px]:min-h-[92px]"
         >
           {room.images[0] ? (
-            <Image src={room.images[0]} alt="" fill sizes="128px" className={cn("object-cover", off && "opacity-65 grayscale")} />
+            <Image src={room.images[0]} alt="" fill sizes="128px" className={cn("object-cover", dim && "opacity-65 grayscale")} />
           ) : (
             <House aria-hidden className="mx-auto size-8 text-fog" strokeWidth={1.25} />
           )}
@@ -93,11 +97,15 @@ export function HouseRow({
         </button>
 
         <div className="flex min-w-0 flex-col justify-center py-1 pr-1 pl-3 @min-[470px]:grid @min-[470px]:grid-cols-[minmax(0,1fr)_auto] @min-[470px]:content-center @min-[470px]:items-center @min-[470px]:pl-4">
-          <h3 className={cn("flex flex-wrap items-center gap-x-2 gap-y-0.5 text-base leading-snug font-bold break-words @min-[470px]:col-span-full @min-[470px]:text-[17px]", off ? "text-ink-2" : "text-ink")}>
+          <h3 className={cn("flex flex-wrap items-center gap-x-2 gap-y-0.5 text-base leading-snug font-bold break-words @min-[470px]:col-span-full @min-[470px]:text-[17px]", dim ? "text-ink-2" : "text-ink")}>
             {room.name}
             {off && <span className={`${TAG} bg-mist-2 text-ink-2`}>{t(state === "full" ? "fullTag" : "closedTag")}</span>}
-            {!off && popular && <span className={`${TAG} bg-amber-100 text-amber-800`}>{tr("popular")}</span>}
-            {!off && arrived && <span className={`${TAG} bg-pine-mist text-pine`}>{t("seenTag")}</span>}
+            {state === "booked" && <span className={`${TAG} bg-mist-2 text-ink-2`}>{tr("legendBooked")}</span>}
+            {!dim && popular && <span className={`${TAG} bg-amber-100 text-amber-800`}>{tr("popular")}</span>}
+            {!dim && arrived && <span className={`${TAG} bg-pine-mist text-pine`}>{t("seenTag")}</span>}
+            {state === "wait" && nightFree !== undefined && (
+              <span className={`${TAG} bg-pine-mist text-pine`}>{room.quantity > 1 ? tr("available", { count: nightFree }) : tr("legendAvailable")}</span>
+            )}
             {state === "free" && room.quantity > 1 && (
               <span className={`${TAG} bg-pine-mist text-pine`}>{chosen ? ta("roomLeftCount", { count: remaining }) : tr("available", { count: remaining })}</span>
             )}
@@ -115,14 +123,14 @@ export function HouseRow({
               </button>
             )}
           </div>
-          {!off && (
+          {!dim && (
             <p className="text-[13px] whitespace-nowrap text-ink-2">
               <span className="text-lg font-bold text-pine tabular-nums lining-nums @min-[470px]:text-xl">฿{price.toLocaleString()}</span> {priceNote}
             </p>
           )}
         </div>
 
-        {!off && (
+        {!dim && (
           <>
             {/* The whole row is the choice; the photo and the link sit above it. */}
             <button

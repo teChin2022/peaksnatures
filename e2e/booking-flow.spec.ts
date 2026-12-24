@@ -623,7 +623,7 @@ test.describe("section headings before the page hydrates", () => {
     session = await startSession(page, context);
     await page.route("**/_next/static/chunks/**/*.js", (route) => route.abort());
     await page.goto(`/${slug}/book`);
-    for (const name of [T.bookPage.housesTitle, T.bookPage.datesTitle]) {
+    for (const name of [T.bookPage.housesTitle, T.availability.title]) {
       const heading = page.getByRole("heading", { level: 2, name });
       await heading.scrollIntoViewIfNeeded();
       await expect(heading).toBeVisible();
@@ -932,38 +932,58 @@ test.describe("on a phone", () => {
   });
 });
 
-/** The calendar's box on /book: the date card from tablets up, the sheet on phones. */
-const calendarBox = (page: Page, phone: boolean) => (phone ? page.getByRole("dialog") : page.locator("#date-panel"));
+/** A picked day on show: the next month's grid also holds hidden, buttonless cells for this month's last days. */
+const SELECTED_DAY = '[aria-selected="true"] button[data-day]';
 
 test.describe("the dates on /book", () => {
-  test("one field on a phone, so the houses come first; the calendar itself from tablets up", async ({ page, context }, testInfo) => {
+  // Owner, 2026-12-24: phones had one field that opened the calendar in a sheet, so nobody saw what was free.
+  test("the availability calendar is open from the start, on phones too", async ({ page, context }, testInfo) => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}/book`);
-    const days = page.locator("button[data-day]");
-    const field = page.locator('#date-panel button[aria-haspopup="dialog"]');
-    if (testInfo.project.name !== "phone") {
-      await expect(days.first()).toBeVisible();
-      await expect(field).toBeHidden();
-      return;
-    }
-    await expect(field).toContainText(T.bookPage.datesPlaceholder);
-    await expect(days).toHaveCount(0);
-    await expect(page.locator("#rooms-heading")).toBeInViewport();
-
-    await openCalendar(page);
+    const days = await openCalendar(page);
+    await expect(page.locator("#date-panel").getByRole("heading", { name: T.availability.title })).toBeInViewport();
+    if (testInfo.project.name !== "phone") return;
     // 44px days on a 375px phone (critique 2026-12-16, F30).
     const sizes = await days.evaluateAll((els) => els.slice(0, 14).map((el) => Math.round(Math.min(el.getBoundingClientRect().width, el.getBoundingClientRect().height))));
     expect(Math.min(...sizes)).toBeGreaterThanOrEqual(44);
   });
 
-  test("clears a picked stay, and is back to nothing chosen", async ({ page, context }, testInfo) => {
+  // Owner, 2026-12-24: tapping a day goes to its details, the houses free that night.
+  test("a check-in says which houses are free that night; on a phone each tap brings them into view", async ({ page, context }, testInfo) => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}/book`);
-    const phone = testInfo.project.name === "phone";
     const days = await openCalendar(page);
-    const box = calendarBox(page, phone);
+    const [first] = await freePairs(days);
+    test.skip(first === undefined, "no two free nights in a row on show");
+    const houses = page.locator("#rooms-section");
+    const scrolled = () => page.evaluate(() => window.scrollY);
+    const before = await scrolled();
+
+    await days.nth(first).click();
+    await expect(houses).toContainText(T.bookPage.nightFree.split("{")[0]);
+    await expect(houses.getByText(new RegExp(`^(${T.rooms.legendAvailable}|${T.rooms.legendBooked}|${T.rooms.available.replace("{count}", "\\d+")})$`)).first()).toBeAttached();
+    await expect(nextButton(page, T.bookPage.pickCheckOut)).toBeVisible();
+    if (testInfo.project.name !== "phone") {
+      expect(await scrolled()).toBe(before);
+      return;
+    }
+    await expect(page.locator("#rooms-heading")).toBeInViewport();
+    await expect(houses.locator("[data-room-id] h3").first()).toBeInViewport();
+    // The check-out is still there to be tapped, without scrolling back.
+    await expect(days.nth(first + 1)).toBeInViewport({ ratio: 1 });
+
+    await days.nth(first + 1).click();
+    await expect.poll(async () => Math.round((await houses.boundingBox())!.y)).toBeLessThanOrEqual(20);
+  });
+
+  test("clears a picked stay, and is back to nothing chosen", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}/book`);
+    const days = await openCalendar(page);
+    const box = page.locator("#date-panel");
     const clear = box.getByRole("button", { name: T.booking.clearDates });
     await expect(clear).toHaveCount(0);
 
@@ -971,17 +991,17 @@ test.describe("the dates on /book", () => {
     test.skip(first === undefined, "no two free nights in a row on show");
     await days.nth(first).click();
     await days.nth(first + 1).click();
-    await expect(box.locator('[aria-selected="true"]')).toHaveCount(2);
+    const selected = box.locator(SELECTED_DAY);
+    await expect(selected).toHaveCount(2);
 
     await clear.click();
     await expect(clear).toHaveCount(0);
-    await expect(box.locator('[aria-selected="true"]')).toHaveCount(0);
-    if (phone) await page.keyboard.press("Escape");
+    await expect(selected).toHaveCount(0);
     await expect(nextButton(page, T.bookPage.datesTitle)).toBeVisible();
     await expect(page.locator("[data-room-main]:not([disabled])")).toHaveCount(0);
   });
 
-  test("a tap after a full stay starts a new one from that day", async ({ page, context }, testInfo) => {
+  test("a tap after a full stay starts a new one from that day", async ({ page, context }) => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.goto(`/${slug}/book`);
@@ -991,12 +1011,12 @@ test.describe("the dates on /book", () => {
     const [start, , , next] = pairs;
     await days.nth(start).click();
     await days.nth(start + 1).click();
-    const selected = calendarBox(page, testInfo.project.name === "phone").locator('[aria-selected="true"]');
+    const selected = page.locator("#date-panel").locator(SELECTED_DAY);
     await expect(selected).toHaveCount(2);
     const day = await days.nth(next).getAttribute("data-day");
     await days.nth(next).click();
     await expect(selected).toHaveCount(1);
-    await expect(selected.locator("button")).toHaveAttribute("data-day", day!);
+    await expect(selected).toHaveAttribute("data-day", day!);
   });
 
   // Owner, 2026-12-22: the arrows were the only way to a month far ahead.
@@ -1006,7 +1026,7 @@ test.describe("the dates on /book", () => {
     await page.goto(`/${slug}/book`);
     const phone = testInfo.project.name === "phone";
     await openCalendar(page);
-    const box = calendarBox(page, phone);
+    const box = page.locator("#date-panel");
     const name = box.getByRole("button", { name: T.bookPage.chooseMonth }).first();
     const list = box.locator("[data-month-list]");
     // By tag: a role locator skips the hidden one and finds the next month's.
@@ -1019,10 +1039,9 @@ test.describe("the dates on /book", () => {
     await expect(table).toBeHidden();
     const overhang = await list.evaluate((el) => el.getBoundingClientRect().bottom - el.closest(":has(> table)")!.querySelector("table")!.getBoundingClientRect().bottom);
     expect(overhang).toBeLessThanOrEqual(1);
-    // offsetHeight: the sheet's opening scale does not change it.
     if (phone) expect(Math.min(...(await months.evaluateAll((els) => els.map((el) => (el as HTMLElement).offsetHeight))))).toBeGreaterThanOrEqual(44);
 
-    // Escape closes the list and leaves the phone's sheet open.
+    // Escape closes the list.
     await page.keyboard.press("Escape");
     await expect(list).toHaveCount(0);
     await expect(name).toBeFocused();
@@ -1037,25 +1056,20 @@ test.describe("the dates on /book", () => {
     await expect(table).toBeVisible();
   });
 
-  test("the sheet fits a 320px phone: seven days with even gaps either side", async ({ page, context }, testInfo) => {
+  test("the card fits a 320px phone: seven days with even gaps either side", async ({ page, context }, testInfo) => {
     test.skip(testInfo.project.name !== "phone", "phone layout only");
     const slug = requireSlug();
     await open(page, context, "normal");
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto(`/${slug}/book`);
     await openCalendar(page);
-    const dialog = page.getByRole("dialog");
-    // Measured once the open animation is over.
-    const gaps = await dialog.evaluate(async (el) => {
-      await Promise.all(el.getAnimations().map((a) => a.finished));
+    const gaps = await page.locator("#date-panel").evaluate((el) => {
       const r = el.getBoundingClientRect();
       const d = [...el.querySelectorAll("button[data-day]")].map((b) => b.getBoundingClientRect());
       return { left: Math.min(...d.map((x) => x.left)) - r.left, right: r.right - Math.max(...d.map((x) => x.right)) };
     });
     expect(gaps.right).toBeGreaterThanOrEqual(0);
     expect(Math.abs(gaps.left - gaps.right)).toBeLessThanOrEqual(4);
-    // The way on stays on screen under a calendar taller than the phone.
-    await expect(dialog.getByRole("button", { name: T.bookPage.pickBothDays })).toBeInViewport();
   });
 });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { addDays } from "date-fns";
 import { BedDouble, CalendarX2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
@@ -14,6 +15,7 @@ import { PromoLinkBanner, type PromoLink } from "@/components/booking/promo-link
 import { billingTodayStr } from "@/lib/billing-dates";
 import { freeUnitsForStay, getStayNightKeys } from "@/lib/booking-dates";
 import { calculateTotalPrice } from "@/lib/calculate-price";
+import { fmtDate } from "@/lib/format-date";
 import { cardPrice, upcomingSeasons } from "@/lib/room-rates";
 import type { Room, RoomSeasonalPrice, RoomSpecialPrice } from "@/types/database";
 
@@ -84,7 +86,8 @@ export function RoomsSection({ rooms, seasonalPrices = EMPTY_SEASONAL_PRICES, sp
   const to = cart?.dateRange?.to;
   const nights = cart?.nights ?? 0;
   const datesChosen = !!from && !!to && nights > 0;
-  const nightKeys = useMemo(() => (from && to ? getStayNightKeys(from, to) : []), [from, to]);
+  // With the check-in alone, its own night: the houses then say who is free that night (owner, 2026-12-24).
+  const nightKeys = useMemo(() => (from ? getStayNightKeys(from, to ?? addDays(from, 1)) : []), [from, to]);
 
   /** Chooses one more unit of a house, with its options open when it is priced by guest group. */
   const choose = (room: Room) => {
@@ -150,11 +153,14 @@ export function RoomsSection({ rooms, seasonalPrices = EMPTY_SEASONAL_PRICES, sp
   const priceNote = datesChosen ? tr("stayPriceNights", { count: nights }) : tc("perNight");
   const linesOf = (id: string) => (datesChosen ? cart.lines.filter((l) => l.roomId === id) : []);
   const freeOf = (room: Room) => freeUnitsForStay(room.id, room.quantity || 1, nightKeys, cart.liveBookedRanges, cart.catalog.blockedDates);
-  const stateOf = (room: Room) => (!room.is_active ? "closed" : !datesChosen ? "wait" : cart.isRoomAvailableForRange(room) ? "free" : "full");
+  const checkInOnly = !!from && !datesChosen;
+  const stateOf = (room: Room) =>
+    !room.is_active ? "closed" : checkInOnly && freeOf(room) === 0 ? "booked" : !datesChosen ? "wait" : cart.isRoomAvailableForRange(room) ? "free" : "full";
 
   const active = rooms.filter((r) => r.is_active);
   const free = datesChosen ? active.filter((r) => cart.isRoomAvailableForRange(r)) : active;
   const list = [...free, ...active.filter((r) => !free.includes(r)), ...rooms.filter((r) => !r.is_active)];
+  // Before a full stay `free` is every open house, and freeOf counts the check-in night alone.
   const freeUnits = free.reduce((s, r) => s + freeOf(r), 0);
   const allUnits = active.reduce((s, r) => s + (r.quantity || 1), 0);
   const details = detailsId ? rooms.find((r) => r.id === detailsId) : undefined;
@@ -173,8 +179,12 @@ export function RoomsSection({ rooms, seasonalPrices = EMPTY_SEASONAL_PRICES, sp
         </h2>
       </div>
       {(!datesChosen || free.length > 0) && (
-        <p className="mt-1 text-sm text-ink-2">
-          {datesChosen ? `${t("housesFree", { free: freeUnits, total: allUnits })}${freeUnits > 1 ? ` · ${t("severalHint")}` : ""}` : t("housesHint")}
+        <p aria-live="polite" className="mt-1 text-sm text-ink-2">
+          {datesChosen
+            ? `${t("housesFree", { free: freeUnits, total: allUnits })}${freeUnits > 1 ? ` · ${t("severalHint")}` : ""}`
+            : checkInOnly
+              ? t("nightFree", { day: fmtDate(from, locale === "th" ? "EEEE'ที่' d MMM" : "EEE, MMM d", locale), free: freeUnits, total: allUnits })
+              : t("housesHint")}
         </p>
       )}
       {promo && <PromoLinkBanner promo={promo} className="mt-3" />}
@@ -196,6 +206,7 @@ export function RoomsSection({ rooms, seasonalPrices = EMPTY_SEASONAL_PRICES, sp
               key={room.id}
               room={room}
               state={stateOf(room)}
+              nightFree={checkInOnly ? freeOf(room) : undefined}
               price={mine.length > 0 ? mine.reduce((s, l) => s + cart.computeLineGross(l), 0) : priceOf(room)}
               priceNote={priceNote}
               lines={mine}
@@ -219,7 +230,7 @@ export function RoomsSection({ rooms, seasonalPrices = EMPTY_SEASONAL_PRICES, sp
           room={details}
           price={priceOf(details)}
           priceNote={priceNote}
-          state={linesOf(details.id).length > 0 ? "chosen" : stateOf(details) === "wait" ? "no-dates" : (stateOf(details) as "free" | "full" | "closed")}
+          state={linesOf(details.id).length > 0 ? "chosen" : !datesChosen && details.is_active ? "no-dates" : (stateOf(details) as "free" | "full" | "closed")}
           seasonalPrices={seasonsOf(details.id)}
           specialPrices={specialsOf(details.id)}
           onChoose={() => choose(details)}

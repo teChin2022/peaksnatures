@@ -7,8 +7,8 @@ import { StayCalendar } from "@/components/booking/stay-calendar";
 import { PILL_PRIMARY, PILL_SECONDARY, SHEET_DIALOG } from "@/components/booking/pill-classes";
 
 /**
- * The booking calendar in a dialog: a bottom sheet on phones (the date card's field), a centred dialog from sm (the
- * checkout and the resume dialog). It writes the shared cart dates as the guest taps; `onDone` fires when they confirm
+ * The booking calendar in a dialog, for the checkout and the resume dialog: a bottom sheet on phones, centred from sm.
+ * It writes the shared cart dates as the guest taps; `onDone` fires when they confirm
  * a full stay.
  */
 export function BookingCalendarDialog({
