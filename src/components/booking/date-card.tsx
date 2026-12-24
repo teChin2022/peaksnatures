@@ -1,36 +1,33 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { CalendarDays, ChevronRight } from "lucide-react";
-import { useLocale, useTranslations } from "next-intl";
+import { format } from "date-fns";
+import { CalendarDays } from "lucide-react";
+import { useTranslations } from "next-intl";
 import { useBookingCartOptional } from "@/components/booking/booking-cart-context";
-import { BookingCalendarDialog } from "@/components/booking/booking-calendar-dialog";
-import { StayCalendar } from "@/components/booking/stay-calendar";
-import { fmtStay } from "@/components/booking/stay-text";
+import { StayCalendar, type PickResult } from "@/components/booking/stay-calendar";
 import { useIsMobile } from "@/lib/use-is-mobile";
 
 const OPEN_DATES = "open-dates";
-/** Takes the guest to the dates from anywhere on the page: the sheet on phones, the calendar card from md. */
+/** Takes the guest to the calendar from anywhere on the page. */
 export const openDates = () => document.dispatchEvent(new Event(OPEN_DATES));
 
 const noop = () => () => {};
 const scrollMode = () => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth") as ScrollBehavior;
-export const scrollToHouses = () => document.getElementById("rooms-section")?.scrollIntoView({ behavior: scrollMode(), block: "start" });
+const scrollToTop = (el: Element | null | undefined) => el?.scrollIntoView({ behavior: scrollMode(), block: "start" });
+export const scrollToHouses = () => scrollToTop(document.getElementById("rooms-section"));
 
 /**
- * "เลือกวันเข้าพัก" (redesign 2026-12-22): the calendar itself from md, one field that opens it in a sheet on phones.
- * `#date-panel` is the landing's link target.
+ * "ปฏิทินบ้านพักว่าง", the first card on /book (owner, 2026-12-24): the calendar itself at every width, which shows what is
+ * free and picks the stay. `#date-panel` is the landing's link target.
  */
 export function DateCard() {
-  const t = useTranslations("bookPage");
+  const ta = useTranslations("availability");
   const tb = useTranslations("booking");
-  const tc = useTranslations("common");
-  const locale = useLocale();
   const isMobile = useIsMobile();
   // The calendar draws in the browser only: "today" on a UTC server is yesterday in Thailand until 07:00.
   const hydrated = useSyncExternalStore(noop, () => true, () => false);
   const cart = useBookingCartOptional();
-  const [open, setOpen] = useState(false);
   // Rings the card once when something else pointed at it or set the dates (the guest AI's `dates-applied`).
   const [flash, setFlash] = useState(false);
 
@@ -42,8 +39,7 @@ export function DateCard() {
       timer = setTimeout(() => setFlash(false), 1200);
     };
     const onOpen = () => {
-      if (isMobile) return setOpen(true);
-      document.getElementById("date-panel")?.scrollIntoView({ behavior: scrollMode(), block: "start" });
+      scrollToTop(document.getElementById("date-panel"));
       ring();
     };
     document.addEventListener("dates-applied", ring);
@@ -53,11 +49,22 @@ export function DateCard() {
       document.removeEventListener(OPEN_DATES, onOpen);
       clearTimeout(timer);
     };
-  }, [isMobile]);
+  }, []);
 
   if (!cart) return null;
-  const { dateRange, nights } = cart;
-  const stay = fmtStay(dateRange, nights, locale);
+
+  /**
+   * On phones the houses sit under the calendar, so a tapped day brings them up (owner, 2026-12-24). A check-in stops at
+   * its own week: the days that can end the stay remain on screen above the houses.
+   */
+  const showHouses = (day: Date, result: PickResult) => {
+    if (!isMobile) return;
+    requestAnimationFrame(() => {
+      if (result === "stay") return scrollToHouses();
+      const panel = document.getElementById("date-panel");
+      scrollToTop(result === "crossed" ? panel : panel?.querySelector(`button[data-day="${format(day, "yyyy-MM-dd")}"]`));
+    });
+  };
 
   return (
     <section
@@ -69,45 +76,20 @@ export function DateCard() {
       <div className="flex items-center gap-3">
         <CalendarDays aria-hidden className="size-6 text-pine" />
         <h2 id="date-panel-title" className="text-lg font-bold text-ink md:text-xl">
-          {t("datesTitle")}
+          {ta("title")}
         </h2>
-        {dateRange?.from && (
+        {cart.dateRange?.from && (
           <button
             type="button"
             onClick={() => cart.setDates(undefined)}
-            className="-my-2 ml-auto hidden min-h-11 cursor-pointer items-center rounded-sm text-sm font-semibold text-pine underline underline-offset-4 hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine md:inline-flex"
+            className="-my-2 ml-auto inline-flex min-h-11 cursor-pointer items-center rounded-sm text-sm font-semibold whitespace-nowrap text-pine underline underline-offset-4 hover:text-pine-hover outline-none focus-visible:ring-2 focus-visible:ring-pine"
           >
             {tb("clearDates")}
           </button>
         )}
       </div>
-      <button
-        type="button"
-        aria-haspopup="dialog"
-        onClick={() => setOpen(true)}
-        className="mt-3 flex min-h-14 w-full cursor-pointer items-center gap-3 rounded-xl border border-line-strong bg-white px-3.5 py-2 text-left text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2 md:hidden"
-      >
-        <CalendarDays aria-hidden className="size-[18px] shrink-0 text-ink" />
-        {stay ? (
-          <span className="flex-1 font-semibold text-ink">
-            {stay}
-            <span className="block text-[13px] font-normal text-ink-2">
-              {nights} {nights > 1 ? tc("nights") : tc("night")}
-            </span>
-          </span>
-        ) : (
-          <span className="flex-1 font-medium text-ink-3">{t("datesPlaceholder")}</span>
-        )}
-        <ChevronRight aria-hidden className="size-[18px] shrink-0 text-ink" />
-      </button>
       {/* Its usual height is held until it draws, so the page does not jump. */}
-      <div className="mt-3 hidden min-h-[404px] md:block">{hydrated && !isMobile && <StayCalendar />}</div>
-      <BookingCalendarDialog
-        open={open}
-        onOpenChange={setOpen}
-        // After the sheet's exit releases the body's scroll lock.
-        onDone={() => setTimeout(scrollToHouses, 250)}
-      />
+      <div className="mt-3 min-h-[430px] md:min-h-[404px]">{hydrated && <StayCalendar onPick={showHouses} />}</div>
     </section>
   );
 }

@@ -35,7 +35,8 @@ export function useNextStep() {
   if (!cart || cart.catalog.rooms.length === 0) return null;
   const { nights, lines, catalog, dateRange, subtotal, isRoomAvailableForRange } = cart;
   const step = nextStep({ nights, chosen: lines.length, freeHouses: catalog.rooms.filter(isRoomAvailableForRange).length });
-  const label = { dates: t("datesTitle"), "other-dates": t("otherDates"), house: t("housesTitle"), book: tc("bookNow") }[step];
+  // Half picked, only the check-out is missing; on phones the calendar's own line may have scrolled away.
+  const label = { dates: t(dateRange?.from ? "pickCheckOut" : "datesTitle"), "other-dates": t("otherDates"), house: t("housesTitle"), book: tc("bookNow") }[step];
   const run = step === "book" ? () => document.dispatchEvent(new Event("proceed-booking")) : step === "house" ? scrollToHouses : openDates;
 
   return {

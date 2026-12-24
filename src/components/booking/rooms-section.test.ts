@@ -45,6 +45,32 @@ describe("the house list", () => {
     expect(main("a").disabled).toBe(true);
   });
 
+  // Owner, 2026-12-24: the old availability calendar listed the houses free on a tapped night.
+  it("says which houses are free on the check-in night, before the check-out is picked", () => {
+    show([house("taken"), house("free"), house("pair", { quantity: 2 }), house("shut", { is_active: false })], {
+      bookedRanges: [booked("taken", "2026-12-20", "2026-12-21"), booked("pair", "2026-12-20", "2026-12-21"), booked("free", "2026-12-21", "2026-12-22")],
+    });
+    expect(page.box.textContent).not.toMatch(/legendBooked|legendAvailable/);
+    page.stay("2026-12-20");
+    expect(page.box.textContent).toContain("nightFree:อาทิตย์ที่ 20 ธ.ค.,2,4");
+    expect(row("taken").textContent).toContain("legendBooked");
+    expect(row("taken").textContent).not.toContain("฿");
+    expect(main("taken")).toBeNull();
+    expect(row("free").textContent).toContain("legendAvailable");
+    expect(row("pair").textContent).toContain("available:1");
+    expect(row("shut").textContent).toContain("closedTag");
+    // Nothing moves under the guest's finger, and nothing can be chosen yet.
+    expect(order()).toEqual(["taken", "free", "pair", "shut"]);
+    expect(main("free").disabled).toBe(true);
+  });
+
+  it("counts a night the host blocked as taken", () => {
+    show([house("a"), house("b")], { blockedDates: [{ room_id: "a", date: "2026-12-20" } as BlockedDate] });
+    page.stay("2026-12-20");
+    expect(row("a").textContent).toContain("legendBooked");
+    expect(row("b").textContent).toContain("legendAvailable");
+  });
+
   it("puts free houses first once a stay is picked, and keeps full and closed ones readable", () => {
     show([house("full"), house("shut", { is_active: false }), house("free")], { bookedRanges: [booked("full", "2026-12-21", "2026-12-22")] });
     page.stay(...STAY);

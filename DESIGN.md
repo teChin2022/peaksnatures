@@ -419,9 +419,9 @@ Host text decides by its script (`hasThai`), not the page language.
 Tailwind v4 defaults; nothing in `globals.css` overrides them.
 
 - **Breakpoints:** `sm` 640px, `md` 768px, `lg` 1024px, `xl` 1280px, `2xl`
-  1536px. `md` is the phone/desktop switch for booking UI (the phone bar and
-  the date sheet give way to the summary strip and the inline calendar); the
-  dates and the houses sit side by side from `lg`.
+  1536px. `md` is the phone/desktop switch for booking UI (the phone bar
+  gives way to the summary strip); the dates and the houses sit side by side
+  from `lg`.
 - **Containers:** `max-w-7xl` (1280px) for headers and wide pages;
   1080px for the checkout (the form beside a 360px summary from `lg`);
   `max-w-3xl` (768px) for closing bands and reading columns; `max-w-md` / `max-w-sm` for forms and dialogs.
@@ -540,7 +540,8 @@ not bubbly.
   close button (the reference implementation).
 - **`/book`'s one next step** (`use-next-step.ts`, redesign 2026-12-22): the
   phone bar and the summary strip always offer the same single action: pick
-  dates → pick a house → "จองเลย" (or "เลือกวันอื่น" when no house is free).
+  dates (the check-out alone once the check-in is picked) → pick a house →
+  "จองเลย" (or "เลือกวันอื่น" when no house is free).
   Phones: a floating Pine Deep bar, 18px corners, 12px from the edges, a white
   button. From `md`: a Pine Mist strip under the two cards, a Pine pill; it
   holds to the bottom of the screen once a house is chosen. With the guest AI
@@ -558,15 +559,20 @@ not bubbly.
   name.
 - **`/book`'s dialogs** (`SHEET_DIALOG` in `pill-classes.ts`): a bottom sheet
   on phones, centred from `sm`; the title and the footer stay put, the body
-  scrolls. Used for dates on phones, a house's details, and short questions.
+  scrolls. Used for a house's details, changing dates in the checkout, and
+  short questions.
 - **Dropdowns and Select** (shadcn): 8px radius, `shadow-md`, 44px rows on
   phones.
 
 ### Calendars
 - **Stay calendar on `/book`** (`stay-calendar.tsx`, react-day-picker 9,
   redesign 2026-12-22): one calendar both shows what is free and picks the
-  stay. Inline from `md` (two months when the card is 540px or wider), in a
-  sheet on phones. Days are 44px (42px from `lg`); check-in and check-out are
+  stay. It is open in the first card, "ปฏิทินบ้านพักว่าง", at every width
+  (owner, 2026-12-24; two months when the card is 540px or wider). A check-in
+  tags every house ว่าง or จองแล้ว for that night. On phones a tapped day
+  brings the houses into view: a check-in stops at its own week, so the
+  check-out can still be tapped; a full stay goes to the houses. Days are 44px
+  (42px from `lg`), narrower when the card is under 308px inside; check-in and check-out are
   Pine circles joined by a Pine Mist band; today is an outlined circle. A tap
   after a full stay starts a new one. A night is full only when every house is
   taken; a small amber dot means some are. The month's name is a button

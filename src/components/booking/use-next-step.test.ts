@@ -86,12 +86,19 @@ describe.each([
     expect(heard("proceed-booking", () => page.click(cta()))).toBe(1);
   });
 
+  it("asks for the check-out alone once the check-in is picked", () => {
+    show();
+    page.stay("2026-12-24");
+    expect(cta().textContent).toBe("pickCheckOut");
+    expect(heard("open-dates", () => page.click(cta()))).toBe(1);
+  });
+
   it("goes back to asking for dates when a new stay is half picked, even with houses chosen", () => {
     show();
     page.stay("2026-12-24", "2026-12-26");
     choose("a");
     page.stay("2026-12-28");
-    expect(cta().textContent).toBe("datesTitle");
+    expect(cta().textContent).toBe("pickCheckOut");
     expect(heard("proceed-booking", () => page.click(cta()))).toBe(0);
   });
 

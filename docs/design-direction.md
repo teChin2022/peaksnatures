@@ -343,8 +343,8 @@ From earlier sessions with the owner:
     left on the cards' edge; it scrolls away with the photo. A Mist sheet rises
     over it with three steps: วันเข้าพัก, บ้านพัก, ยืนยัน.
   - Two cards: the dates and the houses, side by side from lg. One calendar
-    shows availability and picks the stay; phones get one field that opens it
-    in a sheet. A tap after a full stay starts a new one. The month's name
+    shows availability and picks the stay. Phones first got one field that
+    opened it in a sheet; replaced 2026-12-24, see below. A tap after a full stay starts a new one. The month's name
     opens the 13 months in the days' own space, by year (owner, 2026-12-22;
     mock approved), in a house's own calendar too; the arrows stay.
   - Every house shows at every step, free ones first after dates; a full or
@@ -361,6 +361,14 @@ From earlier sessions with the owner:
   - `calendar_view` demand events now fire when a quarter of the calendar is on
     screen, or when the phone's sheet opens, so desktop counts start a new
     baseline on the day this ships.
+- **"ปฏิทินบ้านพักว่าง" is the first card on `/book` (owner, 2026-12-24; mock
+  B approved):** the redesign had dropped the old calendar's "which houses are
+  free that night". The one calendar takes its name, is open on phones too, and
+  a check-in tags every house ว่าง or จองแล้ว for that night. A second,
+  look-only calendar above it (mock A) was turned down: it pushed the dates off
+  the first screen and its taps picked nothing. On phones a tapped day brings
+  the houses into view. `calendar_view` now counts phone guests who see the
+  card without opening anything, so phone counts start a new baseline.
 - **No cart on `/book` (2026-11-15, replaces the cart tile and cart
   dialog):** a chosen house shows on its own row, and "จองเลย"
   goes straight to the guest details with every chosen house.

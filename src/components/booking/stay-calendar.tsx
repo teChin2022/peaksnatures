@@ -26,7 +26,8 @@ const CLASS_NAMES = {
   month: "relative w-full min-w-0 has-data-month-list:[&>table]:invisible [&+&]:before:absolute [&+&]:before:inset-y-2 [&+&]:before:-left-4 [&+&]:before:w-px [&+&]:before:bg-line",
   month_caption: "flex h-11 items-center justify-center",
   caption_label: "text-base font-bold text-ink select-none",
-  month_grid: "w-full border-collapse",
+  // Fixed: the days shrink with the card on a small phone, where seven 40px circles are wider than it.
+  month_grid: "w-full table-fixed border-collapse",
   nav: "pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-between",
   button_previous: "pointer-events-auto flex size-11 items-center justify-center rounded-full text-ink transition-colors hover:bg-mist aria-disabled:pointer-events-none aria-disabled:text-line-strong outline-none focus-visible:ring-2 focus-visible:ring-pine",
   button_next: "pointer-events-auto flex size-11 items-center justify-center rounded-full text-ink transition-colors hover:bg-mist aria-disabled:pointer-events-none aria-disabled:text-line-strong outline-none focus-visible:ring-2 focus-visible:ring-pine",
@@ -68,7 +69,8 @@ function DayFace({ m, children }: { m: Modifiers; children: React.ReactNode }) {
   );
 }
 
-const DAY = "relative flex h-11 w-full items-center justify-center text-[15px] text-ink lg:h-[42px]";
+// scroll-mt: on phones the date card brings a tapped check-in's week to the top of the screen.
+const DAY = "relative flex scroll-mt-3 h-11 w-full items-center justify-center text-[15px] text-ink lg:h-[42px]";
 
 function StayDayButton({ day, modifiers, className, children, ...props }: ComponentProps<typeof DayButton>) {
   const ref = useRef<HTMLButtonElement>(null);
@@ -227,15 +229,18 @@ function Legend({ items }: { items: [keyof typeof SWATCHES, string][] }) {
   );
 }
 
+/** What a tap did: a check-in, a full stay, or a new check-in because the stay would have crossed a full night. */
+export type PickResult = "check-in" | "stay" | "crossed";
+
 /**
- * The page's one availability calendar and date picker (redesign 2026-12-22): inline in the date card from md, in a
- * sheet on phones. It reads and writes the shared cart dates; each night shows whether every house, some, or none is
+ * The page's one availability calendar and date picker (redesign 2026-12-22): inline in the date card, and in a dialog
+ * in the checkout. It reads and writes the shared cart dates; each night shows whether every house, some, or none is
  * free.
  *
  * Availability is measured in NIGHTS: a stay is half-open `[check-in, check-out)`, so a full night still works as a
  * CHECK-OUT (the guest leaves in the morning). Only starting or sleeping through such a night is refused.
  */
-export function StayCalendar() {
+export function StayCalendar({ onPick }: { onPick?: (day: Date, result: PickResult) => void } = {}) {
   const { dateRange, setDates, nights, catalog, liveBookedRanges } = useBookingCart();
   const t = useTranslations("bookPage");
   const tb = useTranslations("booking");
@@ -291,13 +296,15 @@ export function StayCalendar() {
   const pick = (day: Date) => {
     if (!from || complete || isSameDay(day, from)) {
       setCrossed(null);
-      return setDates({ from: day, to: undefined });
+      setDates({ from: day, to: undefined });
+      return onPick?.(day, "check-in");
     }
     const range = isBefore(day, from) ? { from: day, to: from } : { from, to: day };
     const night = firstUnavailableNight(fullNights, range.from, range.to);
     // The stay would sleep through a full night: start again on the day just tapped, and say why.
     setCrossed(night ? { night, from: day } : null);
     setDates(night ? { from: day, to: undefined } : range);
+    onPick?.(day, night ? "crossed" : "stay");
   };
 
   const homestayId = catalog.rooms[0]?.homestay_id;
@@ -353,7 +360,7 @@ export function StayCalendar() {
         ) : (
           <>
             <CalendarDays aria-hidden className="size-[18px] text-ink-3" />
-            <span>{t.rich("tapCheckIn", { b: (chunks) => <b className="font-semibold text-ink">{chunks}</b> })}</span>
+            <span className="min-w-0 flex-1">{t.rich("tapCheckIn", { b: (chunks) => <b className="font-semibold text-ink">{chunks}</b> })}</span>
           </>
         )}
       </p>

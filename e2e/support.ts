@@ -259,17 +259,10 @@ export async function reachReview(page: Page, slug: string, options: { houses?: 
   await expect(page.getByRole("button", { name: T.booking.confirmProceed })).toBeVisible();
 }
 
-/**
- * The calendar's days on /book: in the date card from tablets up, in the sheet its field opens on phones. The field
- * works only once the page hydrates, so the tap is retried until the days show.
- */
+/** The calendar's days on /book. They draw once the page hydrates, so a day on screen can be tapped. */
 export async function openCalendar(page: Page) {
-  const days = page.locator("button[data-day]");
-  const field = page.locator('#date-panel button[aria-haspopup="dialog"]');
-  await expect(async () => {
-    if ((await field.isVisible()) && !(await page.getByRole("dialog").isVisible())) await field.click();
-    await expect(days.first()).toBeVisible({ timeout: 1000 });
-  }).toPass();
+  const days = page.locator("#date-panel button[data-day]");
+  await expect(days.first()).toBeVisible();
   return days;
 }
 
@@ -290,11 +283,6 @@ export async function chooseDates(page: Page) {
     const pick = pairs[Math.min(4 + attempt * 3, pairs.length - 1)];
     await days.nth(pick).click();
     await days.nth(pick + 1).click();
-    const done = page.getByRole("dialog").getByRole("button", { name: T.bookPage.seeFreeHouses.split("{")[0] });
-    if (await done.isVisible()) {
-      await done.click();
-      await expect(page.getByRole("dialog")).toBeHidden();
-    }
     try {
       await expect(free.first()).toBeVisible({ timeout: 4000 });
       return;
