@@ -1,13 +1,10 @@
 "use client";
 
 import { useState, useCallback, useRef } from "react";
-import { Star, ImagePlus, X, Loader2, Sparkles, ThumbsUp, Minus, ThumbsDown } from "lucide-react";
+import { Check, Star, ImagePlus, X, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
+import { TOOL_CARD, TOOL_INPUT, TOOL_PRIMARY, TOOL_RING, TOOL_TEXTAREA } from "@/components/booking/tool-classes";
 import { createClient } from "@/lib/supabase/client";
 import { compressImage } from "@/lib/compress-image";
 import {
@@ -38,49 +35,50 @@ const CATEGORY_I18N_MAP: Record<string, { label: string; sub: string }> = {
   value: { label: "categoryValue", sub: "categoryValueSub" },
 };
 
-const WOULD_RETURN_I18N: Record<string, { label: string; icon: typeof ThumbsUp }> = {
-  yes: { label: "wouldReturnYes", icon: ThumbsUp },
-  maybe: { label: "wouldReturnMaybe", icon: Minus },
-  no: { label: "wouldReturnNo", icon: ThumbsDown },
+const WOULD_RETURN_I18N: Record<string, string> = {
+  yes: "wouldReturnYes",
+  maybe: "wouldReturnMaybe",
+  no: "wouldReturnNo",
 };
 
+const LABEL = "text-[15px] font-semibold text-ink";
+const HINT = "text-[13px] text-ink-2";
+
 function InteractiveStars({
+  label,
   value,
   hover,
   onSelect,
   onHover,
   onLeave,
-  size = 20,
+  large = false,
 }: {
+  /** What is being rated, for a screen reader. */
+  label: string;
   value: number;
   hover: number;
   onSelect: (v: number) => void;
   onHover: (v: number) => void;
   onLeave: () => void;
-  size?: number;
+  large?: boolean;
 }) {
   const t = useTranslations("reviews");
   return (
-    <div className="flex items-center gap-0.5">
-      {[1, 2, 3, 4, 5].map((star) => {
-        const filled = star <= (hover || value);
-        return (
-          <button
-            key={star}
-            type="button"
-            className="cursor-pointer p-0.5 transition-transform hover:scale-110"
-            onClick={() => onSelect(star)}
-            aria-label={t("starLabel", { count: star })}
-            onMouseEnter={() => onHover(star)}
-            onMouseLeave={onLeave}
-          >
-            <Star
-              className={filled ? "fill-pine text-pine" : "fill-transparent text-line"}
-              style={{ width: size, height: size }}
-            />
-          </button>
-        );
-      })}
+    <div role="group" aria-label={label} className="flex">
+      {[1, 2, 3, 4, 5].map((star) => (
+        <button
+          key={star}
+          type="button"
+          className={`inline-flex size-11 cursor-pointer items-center justify-center rounded-full ${TOOL_RING}`}
+          onClick={() => onSelect(star)}
+          aria-label={t("starLabel", { count: star })}
+          aria-pressed={star === value}
+          onMouseEnter={() => onHover(star)}
+          onMouseLeave={onLeave}
+        >
+          <Star aria-hidden className={`${large ? "size-8" : "size-6"} ${star <= (hover || value) ? "fill-star text-star" : "text-line-strong"}`} />
+        </button>
+      ))}
     </div>
   );
 }
@@ -210,155 +208,139 @@ export function ReviewFormInline({
   };
 
   return (
-    <div className="rounded-2xl border border-line bg-white p-4 shadow-sm md:p-6">
-      <div className="space-y-6">
-        {/* Overall rating */}
-        <div className="space-y-1.5">
-          <Label className="text-sm font-medium text-ink">{t("ratingLabel")}</Label>
-          <div className="flex items-center gap-2">
-            <InteractiveStars value={overallRating} hover={overallHover} onSelect={setOverallRating} onHover={setOverallHover} onLeave={() => setOverallHover(0)} size={28} />
-            {overallRating === 0 && <span className="text-xs text-ink-3">{t("tapToRate")}</span>}
-          </div>
+    <section className={`${TOOL_CARD} space-y-6`}>
+      <div>
+        <p className={LABEL}>{t("ratingLabel")}</p>
+        {/* Pulled left by the first star's empty tap area, so the stars line up with the label. */}
+        <div className="mt-1 -ml-1.5">
+          <InteractiveStars label={t("ratingLabel")} value={overallRating} hover={overallHover} onSelect={setOverallRating} onHover={setOverallHover} onLeave={() => setOverallHover(0)} large />
         </div>
+        {overallRating === 0 && <p className={HINT}>{t("tapToRate")}</p>}
+      </div>
 
-        {/* Category ratings */}
-        <div className="space-y-3">
-          {RATING_CATEGORIES.map((cat) => (
-            <div key={cat.key} className="flex items-center justify-between">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-ink">{t(CATEGORY_I18N_MAP[cat.key].label)}</p>
-              </div>
+      <div className="grid gap-x-8 border-t border-line pt-4 md:grid-cols-2">
+        {RATING_CATEGORIES.map((cat) => {
+          const label = t(CATEGORY_I18N_MAP[cat.key].label);
+          return (
+            <div key={cat.key} className="flex flex-wrap items-center justify-between">
+              <span className="text-[15px] text-ink">{label}</span>
               <InteractiveStars
+                label={label}
                 value={categoryRatings[cat.key]}
                 hover={categoryHovers[cat.key]}
                 onSelect={(v) => setCategoryRatings((prev) => ({ ...prev, [cat.key]: v }))}
                 onHover={(v) => setCategoryHovers((prev) => ({ ...prev, [cat.key]: v }))}
                 onLeave={() => setCategoryHovers((prev) => ({ ...prev, [cat.key]: 0 }))}
-                size={20}
               />
             </div>
-          ))}
-        </div>
-
-        {/* Comment */}
-        <div className="space-y-1.5">
-          <Label className="text-sm font-medium text-ink">{t("commentLabel")}</Label>
-          <Textarea
-            placeholder={t("commentPlaceholder")}
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            rows={3}
-            maxLength={1000}
-            className="!rounded-xl !border-line-strong placeholder:text-ink-3 hover:!border-ink-2"
-          />
-        </div>
-
-        {/* Photos */}
-        <div className="space-y-2">
-          <div>
-            <Label className="text-sm font-medium text-ink">{t("photosLabel")}</Label>
-            <p className="text-xs text-ink-3">{t("photosHint")}</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {photos.map((photo, i) => (
-              <div key={i} className="relative h-20 w-20 rounded-lg overflow-hidden border border-line">
-                <img src={photo.preview} alt="" aria-hidden="true" className="h-full w-full object-cover" />
-                <button type="button" aria-label={tc("removeImage")} onClick={() => removePhoto(i)} className="absolute right-0.5 top-0.5 flex h-5 w-5 cursor-pointer items-center justify-center rounded-full bg-ink/60 text-white transition-colors hover:bg-ink/80">
-                  <X className="h-3 w-3" />
-                </button>
-              </div>
-            ))}
-            {photos.length < MAX_REVIEW_PHOTOS && (
-              <button type="button" aria-label={t("addPhoto")} onClick={() => fileInputRef.current?.click()} className="flex h-20 w-20 cursor-pointer items-center justify-center rounded-lg border-2 border-dashed border-line text-ink-3 transition-colors hover:border-line-strong hover:text-ink-2">
-                <ImagePlus className="h-6 w-6" />
-              </button>
-            )}
-          </div>
-          <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handlePhotoSelect} />
-        </div>
-
-        {/* Impression tags */}
-        <div className="space-y-2">
-          <div>
-            <Label className="text-sm font-medium text-ink">{t("impressionTagsLabel")}</Label>
-            <p className="text-xs text-ink-3">{t("impressionTagsHint")}</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {IMPRESSION_TAGS.map((tag) => {
-              const selected = selectedTags.includes(tag);
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => toggleTag(tag)}
-                  className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium transition-colors ${
-                    selected
-                      ? "bg-pine text-white"
-                      : "bg-mist-2 text-ink-2 hover:bg-line"
-                  }`}
-                >
-                  {selected && <Sparkles className="h-3 w-3" />}
-                  {t(TAG_I18N_MAP[tag])}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Would return */}
-        <div className="space-y-2">
-          <Label className="text-sm font-medium text-ink">{t("wouldReturnLabel")}</Label>
-          <div className="flex gap-2">
-            {WOULD_RETURN_OPTIONS.map((option) => {
-              const selected = wouldReturn === option;
-              const Icon = WOULD_RETURN_I18N[option].icon;
-              return (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => setWouldReturn(selected ? null : option)}
-                  className={`flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border-2 px-3 py-2.5 text-sm font-medium transition-colors ${
-                    selected
-                      ? "border-pine bg-pine-mist text-pine"
-                      : "border-line text-ink-3 hover:border-line-strong"
-                  }`}
-                >
-                  <Icon className="h-4 w-4" />
-                  {t(WOULD_RETURN_I18N[option].label)}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Stay highlight */}
-        <div className="space-y-1.5">
-          <Label className="text-sm font-medium text-ink">{t("stayHighlightLabel")}</Label>
-          <Input
-            placeholder={t("stayHighlightPlaceholder")}
-            value={stayHighlight}
-            onChange={(e) => setStayHighlight(e.target.value)}
-            maxLength={200}
-            className="!h-12 rounded-xl !border-line-strong placeholder:text-ink-3 hover:!border-ink-2"
-          />
-        </div>
-
-        {/* Submit */}
-        <Button
-          className="h-12 w-full cursor-pointer rounded-xl bg-pine text-white hover:bg-pine-hover"
-          disabled={!isValid || submitting}
-          onClick={handleSubmit}
-        >
-          {submitting ? (
-            <>
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />
-              {uploadingPhotos ? t("photosLabel") : t("submitting")}
-            </>
-          ) : (
-            t("submitReview")
-          )}
-        </Button>
+          );
+        })}
       </div>
-    </div>
+
+      <label className="block">
+        <span className={`block ${LABEL}`}>{t("commentLabel")}</span>
+        <textarea
+          placeholder={t("commentPlaceholder")}
+          value={comment}
+          onChange={(e) => setComment(e.target.value)}
+          rows={3}
+          maxLength={1000}
+          className={`${TOOL_TEXTAREA} mt-2 block`}
+        />
+      </label>
+
+      <div>
+        <p className={LABEL}>{t("photosLabel")}</p>
+        <p className={HINT}>{t("photosHint")}</p>
+        <div className="mt-2 flex flex-wrap gap-2.5">
+          {photos.map((photo, i) => (
+            <div key={i} className="relative size-20 overflow-hidden rounded-xl">
+              <img src={photo.preview} alt="" aria-hidden="true" className="size-full object-cover" />
+              {/* A 44px tap area around the 24px badge. */}
+              <button type="button" aria-label={tc("removeImage")} onClick={() => removePhoto(i)} className="group absolute top-0 right-0 flex size-11 cursor-pointer items-start justify-end p-1 outline-none">
+                <span className="flex size-6 items-center justify-center rounded-full bg-ink/70 text-white transition-colors group-hover:bg-ink group-focus-visible:ring-2 group-focus-visible:ring-white">
+                  <X aria-hidden className="size-3.5" />
+                </span>
+              </button>
+            </div>
+          ))}
+          {photos.length < MAX_REVIEW_PHOTOS && (
+            <button
+              type="button"
+              aria-label={t("addPhoto")}
+              onClick={() => fileInputRef.current?.click()}
+              className={`flex size-20 cursor-pointer items-center justify-center rounded-xl border-[1.5px] border-dashed border-line-strong bg-mist text-pine transition-colors hover:bg-mist-2 ${TOOL_RING}`}
+            >
+              <ImagePlus aria-hidden className="size-6" />
+            </button>
+          )}
+        </div>
+        <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden" onChange={handlePhotoSelect} />
+      </div>
+
+      <div>
+        <p className={LABEL}>{t("impressionTagsLabel")}</p>
+        <p className={HINT}>{t("impressionTagsHint")}</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {IMPRESSION_TAGS.map((tag) => {
+            const selected = selectedTags.includes(tag);
+            return (
+              <button
+                key={tag}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => toggleTag(tag)}
+                className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full px-4 text-sm font-medium transition-colors ${selected ? "bg-pine text-white hover:bg-pine-hover" : "bg-mist-2 text-ink hover:bg-line"} ${TOOL_RING}`}
+              >
+                {selected && <Check aria-hidden className="size-4" />}
+                {t(TAG_I18N_MAP[tag])}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div>
+        <p className={LABEL}>{t("wouldReturnLabel")}</p>
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          {WOULD_RETURN_OPTIONS.map((option) => {
+            const selected = wouldReturn === option;
+            return (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setWouldReturn(selected ? null : option)}
+                className={`min-h-12 cursor-pointer rounded-xl border px-2 text-[15px] font-semibold transition-colors ${selected ? "border-pine bg-pine-mist text-pine" : "border-line-strong bg-white text-ink hover:bg-mist"} ${TOOL_RING}`}
+              >
+                {t(WOULD_RETURN_I18N[option])}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <label className="block">
+        <span className={`block ${LABEL}`}>{t("stayHighlightLabel")}</span>
+        <input
+          placeholder={t("stayHighlightPlaceholder")}
+          value={stayHighlight}
+          onChange={(e) => setStayHighlight(e.target.value)}
+          maxLength={200}
+          className={`${TOOL_INPUT} mt-2 px-3.5`}
+        />
+      </label>
+
+      <button type="button" className={TOOL_PRIMARY} disabled={!isValid || submitting} onClick={handleSubmit}>
+        {submitting ? (
+          <>
+            <Loader2 aria-hidden className="size-[18px] shrink-0 animate-spin" />
+            {uploadingPhotos ? t("photosLabel") : t("submitting")}
+          </>
+        ) : (
+          t("submitReview")
+        )}
+      </button>
+    </section>
   );
 }

@@ -17,6 +17,7 @@ import type { GuestBookingMode } from "@/types/database";
 // browser run of the same flow is e2e/booking-flow.spec.ts.
 
 const h = vi.hoisted(() => ({
+  mobile: true,
   toastError: vi.fn(),
   trackDemand: vi.fn(),
 }));
@@ -31,7 +32,9 @@ vi.mock("next-intl", () => {
 });
 vi.mock("sonner", () => ({ toast: { error: h.toastError, success: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
 vi.mock("@/lib/demand-track", () => ({ trackDemand: h.trackDemand }));
-vi.mock("@/lib/use-is-mobile", () => ({ useIsMobile: () => true }));
+vi.mock("@/lib/use-is-mobile", () => ({ useIsMobile: () => h.mobile }));
+// The code a phone would read, as text.
+vi.mock("qrcode.react", () => ({ QRCodeSVG: ({ value }: { value: string }) => createElement("svg", { "data-qr": value }) }));
 vi.mock("@/lib/prepare-slip", () => ({ prepareSlip: async (f: File) => f }));
 
 // Animation is not under test, and AnimatePresence's exit wait would hold steps open.
@@ -160,6 +163,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  h.mobile = true;
   act(() => root.unmount());
   vi.useRealTimers();
   container.remove();
@@ -476,6 +480,17 @@ describe("BookingSection payment step", () => {
     expect(buttonByText("quickSubmit")?.textContent).toBe("quickSubmitAlt");
     expect(text()).not.toContain("quickNoSlipTitle");
     expect(text()).toContain("bblSlipNote");
+  });
+
+  // The slip page shows the homestay's name and photo, so the code beside the upload carries its address.
+  it("lets a phone upload the slip on a page that knows the homestay", async () => {
+    h.mobile = false;
+    await renderForm("normal");
+    await reachPayment();
+    const codes = [...document.body.querySelectorAll("[data-qr]")].map((el) => el.getAttribute("data-qr")!);
+    const link = new URL(codes.find((c) => c.includes("/upload-slip/"))!);
+    expect(link.pathname).toMatch(/^\/upload-slip\/[0-9a-f-]{36}$/);
+    expect(link.searchParams.get("h")).toBe(HOMESTAY.slug);
   });
 });
 

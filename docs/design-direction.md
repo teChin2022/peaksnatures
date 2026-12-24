@@ -550,6 +550,13 @@ From earlier sessions with the owner:
   and red stay for status. Colours only: button sizes stay (owner). Fields
   get Ink 3 placeholders and dialog descriptions Ink 2. The shared
   `ui/calendar` is untouched (the dashboard uses it too).
+- **The guest pages after booking, redesigned (2026-12-24, owner approved the
+  mock `.impeccable/mocks/proto/guest-tools.html`; replaces "colours only"
+  above):** those three pages and `/upload-slip/[sessionId]` share one shell
+  (photo header with the homestay's name, mist sheet, white 14px cards, one
+  pine button per screen). Steps, payments and rules are unchanged. The
+  guest's slip QR carries the homestay's slug (`?h=`) so the phone page can
+  name it; hosts' own slip links have none and get the plain header.
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".

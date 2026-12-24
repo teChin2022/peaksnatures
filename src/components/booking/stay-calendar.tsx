@@ -15,7 +15,7 @@ import { fmtDate } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
 import type { Room } from "@/types/database";
 
-const dayKey = (d: Date) => format(d, "yyyy-MM-dd");
+export const dayKey = (d: Date) => format(d, "yyyy-MM-dd");
 /** The calendars run from this month to this many months on. */
 const MONTHS_AHEAD = 12;
 
@@ -72,7 +72,7 @@ function DayFace({ m, children }: { m: Modifiers; children: React.ReactNode }) {
 // scroll-mt: on phones the date card brings a tapped check-in's week to the top of the screen.
 const DAY = "relative flex scroll-mt-3 h-11 w-full items-center justify-center text-[15px] text-ink lg:h-[42px]";
 
-function StayDayButton({ day, modifiers, className, children, ...props }: ComponentProps<typeof DayButton>) {
+export function StayDayButton({ day, modifiers, className, children, ...props }: ComponentProps<typeof DayButton>) {
   const ref = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (modifiers.focused) ref.current?.focus();
@@ -109,7 +109,7 @@ function StaticDay({ day, modifiers, className, style, role, children }: DayProp
  * calendar using it passes the library's own `Root`: the shared Calendar makes a new one each render, which rebuilt the
  * whole calendar and lost the open list and the focus.
  */
-function MonthPicker({ calendarMonth, displayIndex, children, ...props }: ComponentProps<typeof MonthCaption>) {
+export function MonthPicker({ calendarMonth, displayIndex, children, ...props }: ComponentProps<typeof MonthCaption>) {
   const { goToMonth } = useDayPicker();
   const t = useTranslations("bookPage");
   const locale = useLocale();
@@ -194,7 +194,7 @@ function MonthPicker({ calendarMonth, displayIndex, children, ...props }: Compon
   );
 }
 
-function useCalendarBase() {
+export function useCalendarBase() {
   const locale = useLocale();
   const today = startOfToday();
   return {
@@ -216,7 +216,7 @@ const SWATCHES = {
   mine: "bg-pine ring-pine",
 };
 
-function Legend({ items }: { items: [keyof typeof SWATCHES, string][] }) {
+export function Legend({ items }: { items: [keyof typeof SWATCHES, string][] }) {
   return (
     <ul className="mt-3 flex flex-wrap gap-x-[18px] gap-y-1.5 border-t border-line pt-3 text-[13px] text-ink-2">
       {items.map(([swatch, label]) => (

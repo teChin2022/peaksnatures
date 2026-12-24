@@ -416,7 +416,8 @@ export async function findBooking(page: Page, slug: string) {
 
 /** Picks a two-night stay next month, where every day is in the future. */
 export async function chooseNewStay(page: Page) {
-  await page.locator("nav button").last().click();
+  // In main: the site header is a nav with buttons too, and is there before the calendar draws.
+  await page.locator("main nav button").last().click();
   const days = page.locator("button[data-day]:not([disabled])");
   await expect(days.nth(10)).toBeVisible();
   await days.nth(8).click();

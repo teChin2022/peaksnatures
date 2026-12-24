@@ -105,7 +105,7 @@ test("cancelling sends the guest's email along with the booking id", async ({ pa
 
 test("the back link has a name on every width", async ({ page, context }) => {
   await open(page, context, {});
-  await expect(page.getByRole("link", { name: T.reviewsPage.backToHomestay })).toBeVisible();
+  await expect(page.locator("[data-site-header]").getByRole("link", { name: T.bookPage.backToStay })).toBeVisible();
 });
 
 test("before the stay, check-in is disabled and says when it opens", async ({ page, context }) => {

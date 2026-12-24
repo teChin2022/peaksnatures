@@ -2,15 +2,15 @@
 
 import { useState, useCallback, useRef } from "react";
 import Link from "next/link";
-import { Phone, Mail, Loader2, CalendarDays, Users, CheckCircle } from "lucide-react";
+import { CheckCircle2, ChevronRight, PenLine } from "lucide-react";
+import { parseISO } from "date-fns";
 import { useTranslations, useLocale } from "next-intl";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { GuestLookupCard, LookupEmpty } from "@/components/booking/guest-lookup-card";
+import { fmtStayArrow } from "@/components/booking/stay-text";
+import { TOOL_CARD, TOOL_H2, TOOL_LINK, TOOL_OUTLINE, TOOL_PRIMARY, TOOL_RING } from "@/components/booking/tool-classes";
 import { ReviewFormInline } from "@/components/reviews/review-form-inline";
-import { fmtDateStr } from "@/lib/format-date";
-import { isValidEmail, isValidPhone, sanitizePhoneInput } from "@/lib/utils";
+import { isValidEmail, isValidPhone } from "@/lib/utils";
 
 interface EligibleBooking {
   id: string;
@@ -32,6 +32,7 @@ interface ReviewSubmissionProps {
 
 export function ReviewSubmission({ homestayId, homestayName, homestaySlug }: ReviewSubmissionProps) {
   const t = useTranslations("reviewsPage");
+  const tc = useTranslations("common");
   const locale = useLocale();
 
   const [phone, setPhone] = useState("");
@@ -95,134 +96,72 @@ export function ReviewSubmission({ homestayId, homestayName, homestaySlug }: Rev
     turnstileRef.current?.reset();
   }, []);
 
+  const stayOf = (booking: EligibleBooking) => fmtStayArrow(parseISO(booking.check_in), parseISO(booking.check_out), locale);
+
   // Success state
   if (submitted) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-center">
-        <div className="flex h-16 w-16 items-center justify-center rounded-full bg-pine-mist">
-          <CheckCircle className="h-8 w-8 text-pine" />
-        </div>
-        <h2 className="mt-4 text-xl font-semibold text-ink">{t("thankYou")}</h2>
-        <p className="mt-2 max-w-sm text-sm text-ink-3">{t("reviewSubmittedDesc")}</p>
-        <div className="mt-6 flex gap-3">
-          <Button
-            variant="outline"
-            onClick={handleWriteAnother}
-            className="cursor-pointer border-line text-ink-2 hover:border-pine hover:text-pine"
-          >
-            {t("writeAnother")}
-          </Button>
-          <Link href={`/${homestaySlug}`}>
-            <Button className="h-11 cursor-pointer rounded-xl bg-pine px-5 text-white hover:bg-pine-hover">
-              {t("backToHomestayBtn", { name: homestayName })}
-            </Button>
+      <section className={`${TOOL_CARD} py-9 text-center`}>
+        <span className="mx-auto flex size-14 items-center justify-center rounded-full bg-pine-mist">
+          <CheckCircle2 aria-hidden className="size-7 text-pine" />
+        </span>
+        <h2 className="mt-4 text-xl font-bold text-ink">{t("thankYou")}</h2>
+        <p className="mx-auto mt-2 max-w-[46ch] text-[15px] leading-relaxed text-balance text-ink-2">{t("reviewSubmittedDesc")}</p>
+        <div className="mx-auto mt-6 flex max-w-xl flex-col gap-2.5 sm:flex-row-reverse">
+          <Link href={`/${homestaySlug}`} className={`${TOOL_PRIMARY} py-3 leading-snug sm:flex-1`}>
+            {t("backToHomestayBtn", { name: homestayName })}
           </Link>
+          <button type="button" onClick={handleWriteAnother} className={`${TOOL_OUTLINE} sm:w-auto sm:whitespace-nowrap`}>
+            {t("writeAnother")}
+          </button>
         </div>
-      </div>
+      </section>
     );
   }
 
   // Review form (booking selected)
   if (selectedBooking) {
     return (
-      <div className="space-y-4">
-        {/* Selected booking summary */}
-        <div className="flex flex-col gap-3 rounded-2xl border border-pine/20 bg-pine-mist p-4 md:flex-row md:items-center md:justify-between md:p-5">
-          <div>
-            <p className="text-sm font-semibold text-ink">{selectedBooking.guest_name}</p>
-            <p className="text-xs text-ink-2">
-              {selectedBooking.room_name} · {fmtDateStr(selectedBooking.check_in, "d MMM yyyy", locale)} — {fmtDateStr(selectedBooking.check_out, "d MMM yyyy", locale)}
-            </p>
+      <>
+        <section className={TOOL_CARD}>
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-sm text-ink-2">{t("reviewFor")}</p>
+              <h2 className={TOOL_H2}>{selectedBooking.room_name}</h2>
+              <p className="text-sm text-ink-2">{stayOf(selectedBooking)}</p>
+            </div>
+            <button type="button" onClick={() => setSelectedBooking(null)} className={`${TOOL_LINK} -mt-2 whitespace-nowrap`}>
+              {t("changeBooking")}
+            </button>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="cursor-pointer self-start text-xs text-ink-2 hover:bg-white hover:text-pine md:self-auto"
-            onClick={() => setSelectedBooking(null)}
-          >
-            {t("changeBooking")}
-          </Button>
-        </div>
+        </section>
 
-        {/* Review form */}
         <ReviewFormInline
           bookingId={selectedBooking.id}
           guestEmail={selectedBooking.guest_email}
           homestayId={homestayId}
           onSuccess={handleSuccess}
         />
-      </div>
+      </>
     );
   }
 
   return (
-    <div className="space-y-6">
-      {/* Lookup form */}
-      <div>
-        {/* Same fields + button as the booking search (booking-search-view.tsx): keep the two in step.
-            Phone AND email, as /api/reviews/lookup requires (src/lib/guest-lookup.ts). */}
-        <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-          <div>
-            <Label htmlFor="reviews-phone" className="block text-sm font-semibold text-ink-2">
-              {t("phoneLabel")}
-            </Label>
-            <div className="relative mt-2">
-              <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
-              <Input
-                id="reviews-phone"
-                type="tel"
-                inputMode="numeric"
-                autoComplete="tel"
-                maxLength={10}
-                placeholder={t("phonePlaceholder")}
-                value={phone}
-                onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
-                onKeyDown={(e) => e.key === "Enter" && handleLookup()}
-                aria-describedby="reviews-lookup-hint"
-                className="!pl-10 p-3.5 !h-12 rounded-xl !border !border-line-strong !bg-white placeholder:text-ink-3 hover:!border-ink-2 transition-all text-base md:text-sm font-medium text-ink !shadow-none focus-visible:!ring-2 focus-visible:!ring-pine focus-visible:!ring-offset-2"
-              />
-            </div>
-          </div>
-          <div>
-            <Label htmlFor="reviews-email" className="block text-sm font-semibold text-ink-2">
-              {t("emailLabel")}
-            </Label>
-            <div className="relative mt-2">
-              <Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-3" aria-hidden="true" />
-              <Input
-                id="reviews-email"
-                type="email"
-                inputMode="email"
-                enterKeyHint="search"
-                autoComplete="email"
-                placeholder={t("emailPlaceholder")}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && handleLookup()}
-                aria-describedby="reviews-lookup-hint"
-                className="!pl-10 p-3.5 !h-12 rounded-xl !border !border-line-strong !bg-white placeholder:text-ink-3 hover:!border-ink-2 transition-all text-base md:text-sm font-medium text-ink !shadow-none focus-visible:!ring-2 focus-visible:!ring-pine focus-visible:!ring-offset-2"
-              />
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleLookup}
-            disabled={!canLookup || loading || (!turnstileVerified && !turnstileToken && !turnstileError)}
-            className="inline-flex h-12 w-full shrink-0 items-center justify-center rounded-full bg-pine px-6 text-sm font-semibold text-white transition-colors hover:bg-pine-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine sm:w-auto sm:min-w-28"
-          >
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-label={t("lookupLoading")} /> : t("lookupButton")}
-          </button>
-        </div>
-        <p
-          id="reviews-lookup-hint"
-          className="mt-2 text-xs leading-relaxed text-ink-2"
-        >
-          {t("noBookingsHint")}
-        </p>
-
-        {/* Turnstile CAPTCHA — hidden once solved or verified */}
-        {!turnstileToken && !turnstileVerified && (
-          <div className="mt-4 flex justify-center">
+    <>
+      <GuestLookupCard
+        phone={phone}
+        email={email}
+        onPhone={setPhone}
+        onEmail={setEmail}
+        onSearch={handleLookup}
+        label={t("lookupButton")}
+        loadingLabel={t("lookupLoading")}
+        loading={loading}
+        ready={canLookup && (turnstileVerified || !!turnstileToken || turnstileError)}
+        found={!!bookings?.length}
+        challenge={
+          // Hidden once solved or verified.
+          !turnstileToken && !turnstileVerified && (
             <Turnstile
               ref={turnstileRef}
               siteKey={process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY!}
@@ -231,47 +170,38 @@ export function ReviewSubmission({ homestayId, homestayName, homestaySlug }: Rev
               onError={() => { setTurnstileToken(null); setTurnstileError(true); }}
               options={{ theme: "light", size: "normal" }}
             />
-          </div>
-        )}
-      </div>
+          )
+        }
+      />
 
-      {/* Results */}
-      {bookings !== null && bookings.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-line bg-white/60 p-6 text-center">
-          <p className="text-sm text-ink-2">{t("noEligibleBookings")}</p>
-        </div>
-      )}
+      {bookings !== null && bookings.length === 0 && <LookupEmpty>{t("noEligibleBookings")}</LookupEmpty>}
 
       {bookings !== null && bookings.length > 0 && (
-        <div className="space-y-3">
-          <h2 className="text-sm font-semibold text-ink-2">
-            {t("selectBooking")}
-          </h2>
-          {bookings.map((booking) => (
-            <button
-              key={booking.id}
-              type="button"
-              onClick={() => setSelectedBooking(booking)}
-              className="w-full cursor-pointer rounded-2xl border border-line bg-white p-5 text-left transition-colors hover:border-pine focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
-            >
-              <p className="text-sm font-semibold text-ink">{booking.guest_name}</p>
-              <p className="mt-0.5 text-xs text-ink-2">
-                {t("stayedAt", { room: booking.room_name })}
-              </p>
-              <div className="mt-2 flex items-center gap-4 text-xs text-ink-2">
-                <span className="inline-flex items-center gap-1">
-                  <CalendarDays className="h-3 w-3 text-ink-3" aria-hidden="true" />
-                  {fmtDateStr(booking.check_in, "d MMM", locale)} — {fmtDateStr(booking.check_out, "d MMM", locale)}
+        <section className={TOOL_CARD}>
+          <div className="flex items-center gap-3">
+            <PenLine aria-hidden className="size-6 shrink-0 text-pine" />
+            <h2 className={TOOL_H2}>{t("selectBooking")}</h2>
+          </div>
+          <div className="mt-3 divide-y divide-line">
+            {bookings.map((booking) => (
+              <button
+                key={booking.id}
+                type="button"
+                onClick={() => setSelectedBooking(booking)}
+                className={`flex min-h-16 w-full cursor-pointer items-center justify-between gap-3 py-3 text-left ${TOOL_RING}`}
+              >
+                <span>
+                  <span className="block text-[15px] font-bold text-ink">{booking.room_name}</span>
+                  <span className="text-sm text-ink-2">
+                    {stayOf(booking)} · {booking.num_guests} {tc(booking.num_guests > 1 ? "guests" : "guest")}
+                  </span>
                 </span>
-                <span className="inline-flex items-center gap-1">
-                  <Users className="h-3 w-3 text-ink-3" aria-hidden="true" />
-                  {booking.num_guests}
-                </span>
-              </div>
-            </button>
-          ))}
-        </div>
+                <ChevronRight aria-hidden className="size-5 shrink-0 text-pine" />
+              </button>
+            ))}
+          </div>
+        </section>
       )}
-    </div>
+    </>
   );
 }

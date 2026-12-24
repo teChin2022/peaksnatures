@@ -1900,6 +1900,7 @@
     "balanceBeforeCheckout": "Pay the balance first, then you can check out",
     "slipPreview": "Slip preview",
     "payRemaining": "Pay Remaining ฿{amount}",
+    "payRemainingLabel": "Remaining payment",
     "balanceDueCheckout": "Please pay the remaining balance of ฿{amount} before checking out.",
     "balancePaid": "Remaining balance paid!",
     "payViaTransfer": "Transfer (PromptPay)",
@@ -1932,7 +1933,6 @@
     "cancelReview": "Cancel",
     "changeDates": "Change House / Dates",
     "changeDatesTitle": "Change Booking Dates",
-    "changeDatesDesc": "Select new check-in and check-out dates for your booking.",
     "newCheckIn": "New Check-in",
     "newCheckOut": "New Check-out",
     "currentDates": "Current Dates",
@@ -2077,18 +2077,11 @@
   },
   "reviewsPage": {
     "title": "Write a Review",
-    "subtitle": "Share your experience at {name}",
-    "backToHomestay": "Back",
-    "phoneLabel": "Phone number you booked with",
-    "phonePlaceholder": "e.g. 0812345678",
-    "emailLabel": "Email you booked with",
-    "emailPlaceholder": "e.g. name@example.com",
     "lookupButton": "Find My Booking",
     "lookupLoading": "Looking up...",
     "noEligibleBookings": "No eligible bookings found. You can only review completed stays.",
     "noBookingsHint": "Use the same phone number and email you entered when you booked.",
     "selectBooking": "Select a booking to review",
-    "stayedAt": "Stayed at {room}",
     "selectThisBooking": "Review This Stay",
     "changeBooking": "Choose a different booking",
     "reviewFor": "Review for your stay",
@@ -2554,12 +2547,21 @@
     "intro": "Picks dates on the calendar, suggests houses and answers questions about the homestay. It doesn't book for you."
   },
   "checkInOutPage": {
-    "title": "Check In or Out",
-    "subtitle": "Find your booking to check in or check out."
+    "title": "Check In or Out"
   },
   "changeBookingPage": {
-    "title": "Change House or Dates",
-    "subtitle": "Find your booking to change your house or stay dates."
+    "title": "Change House or Dates"
+  },
+  "slipUpload": {
+    "title": "Upload your payment slip",
+    "send": "Send slip",
+    "sending": "Sending slip…",
+    "sendAgain": "Send again",
+    "error": "The slip didn't send. Please try again.",
+    "doneTitle": "Slip sent",
+    "nextTitle": "One more step",
+    "nextDesc": "Go back to your computer and press the confirm button.",
+    "close": "You can close this page."
   },
   "resumeBooking": {
     "title": "Pay for your booking",
