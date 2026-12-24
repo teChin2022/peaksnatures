@@ -30,7 +30,7 @@ export function ReviewForm({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" className="h-[92vh] overflow-y-auto rounded-t-2xl px-4 pb-8 sm:px-6">
+      <SheetContent side="bottom" className="h-[92vh] overflow-y-auto rounded-t-2xl bg-mist px-4 pb-8 sm:px-6">
         <SheetHeader className="pb-4">
           <SheetTitle className="text-lg">{t("writeReview")}</SheetTitle>
         </SheetHeader>

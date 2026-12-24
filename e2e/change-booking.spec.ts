@@ -89,7 +89,7 @@ test("after a house change, the dialog names the new house", async ({ page, cont
 
 test("the page's controls have names a screen reader can read", async ({ page, context }) => {
   await openChangeForm(page, context);
-  await expect(page.getByRole("link", { name: T.reviewsPage.backToHomestay })).toBeVisible();
+  await expect(page.locator("[data-site-header]").getByRole("link", { name: T.bookPage.backToStay })).toBeVisible();
   await expect(page.getByLabel(t.selectRoom)).toBeVisible();
   const back = page.getByRole("button", { name: t.cancelDateChange }).first();
   const box = (await back.boundingBox())!;
@@ -114,8 +114,8 @@ test("if the price rose after the preview, the summary comes into view and the b
   await expect.poll(async () => (await summary.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(0);
   await expect.poll(async () => (await summary.boundingBox())?.y ?? 9999).toBeLessThan(third);
   await expect(summary.getByText(t.additionalPaymentShort)).toBeVisible();
-  // The amount due is stated once in the summary, not again in notes under it.
-  await expect(page.getByText("฿1,500", { exact: true })).toHaveCount(1);
+  // The amount due is in the summary and over the payment code (mock 2026-12-24), not again in notes under them.
+  await expect(page.getByText("฿1,500", { exact: true })).toHaveCount(2);
   const pay = page.getByRole("button", { name: t.dcConfirmPaySubmit.replace("{amount}", "1,500") });
   await expect(pay).toBeVisible();
   // No slip yet: the request cannot be sent.

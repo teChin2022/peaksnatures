@@ -1,35 +1,25 @@
-import { RecommenderClient } from "./RecommenderClient";
-import { HowItWorks } from "@/components/recommender/HowItWorks";
-import { FaqAccordion } from "@/components/recommender/FaqAccordion";
 import { getTranslations } from "next-intl/server";
+import { INFO_WRAP, InfoPage, nw } from "@/components/landing/info-page";
+import { FaqAccordion } from "@/components/recommender/FaqAccordion";
+import { HowItWorks } from "@/components/recommender/HowItWorks";
+import { RecommenderClient } from "./RecommenderClient";
 
+/** Owner-approved mock, 2026-12-24 (rest.html): the phone search, then how it works or the results in the same place. */
 export default async function RecommenderStatsPage() {
   const t = await getTranslations("recommenderStats");
 
   return (
-    <div className="px-4 py-10 md:py-14">
-      <div className="mx-auto max-w-3xl space-y-10">
-        <header className="text-center">
-          <span className="inline-block rounded-full bg-brand-50 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-brand">
-            {t("programPill")}
-          </span>
-          <h1 className="mt-4 font-serif text-4xl font-normal leading-tight text-earth-900 md:text-5xl">
-            {t("title")}
-          </h1>
-          <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-earth-500">
-            {t("subtitle")}
-          </p>
-        </header>
-
+    <InfoPage title={t.rich("title", { nw })}>
+      <div className={`${INFO_WRAP} pt-8 pb-16 md:pt-14 md:pb-24`}>
         <RecommenderClient
           emptyState={
-            <div className="space-y-10">
+            <>
               <HowItWorks />
               <FaqAccordion />
-            </div>
+            </>
           }
         />
       </div>
-    </div>
+    </InfoPage>
   );
 }

@@ -11,3 +11,8 @@ export function fmtStay(range: DateRange | undefined, nights: number, locale: st
     ? `${fmtDate(from, one ? "d" : "d MMM", locale)} – ${fmtDate(to, year ? "d MMM yyyy" : "d MMM", locale)}`
     : `${fmtDate(from, "MMM d", locale)} – ${fmtDate(to, `${one ? "d" : "MMM d"}${year ? ", yyyy" : ""}`, locale)}`;
 }
+
+/** The guest pages after booking write a stay as "26 → 27 ธ.ค. 2569", or "30 พ.ย. → 1 ธ.ค. 2569" across months. */
+export function fmtStayArrow(checkIn: Date, checkOut: Date, locale: string, { year = true } = {}): string {
+  return `${fmtDate(checkIn, isSameMonth(checkIn, checkOut) ? "d" : "d MMM", locale)} → ${fmtDate(checkOut, year ? "d MMM yyyy" : "d MMM", locale)}`;
+}

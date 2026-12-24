@@ -1,9 +1,7 @@
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { getTranslations } from "next-intl/server";
-import { Button } from "@/components/ui/button";
-import { LanguageSwitcher } from "@/components/language-switcher";
-import { PlatformFooter } from "@/components/platform-footer";
+import { CheckList, INFO_BODY, INFO_WRAP, InfoIntro, InfoPage, nw } from "@/components/landing/info-page";
 import type { Metadata } from "next";
 import { SITE_NAME, buildAlternates } from "@/lib/seo";
 
@@ -27,6 +25,7 @@ export const metadata: Metadata = {
   },
 };
 
+/** Owner-approved mock, 2026-12-24 (info.html): ten numbered guidelines, two columns from lg, in the look of /about. */
 export default async function HostGuidelinesPage() {
   const t = await getTranslations("hostGuidelinesPage");
   const tc = await getTranslations("common");
@@ -45,71 +44,45 @@ export default async function HostGuidelinesPage() {
   ];
 
   return (
-    <div className="flex min-h-screen flex-col bg-white">
-      {/* Header */}
-      <header className="sticky top-0 z-50 border-b bg-white/80 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
-          <Link
-            href="/"
-            className="flex items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
-          >
-            <span className="text-xl font-bold text-brand">{tc("brand")}</span>
-          </Link>
-          <nav className="flex items-center gap-1">
-            <LanguageSwitcher />
-            <Button variant="outline" size="icon" className="size-11" asChild>
-              <Link href="/" aria-label={tc("back")} title={tc("back")}>
-                <ArrowLeft className="h-4 w-4" />
-              </Link>
-            </Button>
-          </nav>
-        </div>
-      </header>
-
-      {/* Hero */}
-      <section className="bg-gradient-to-b from-brand-50 to-white py-16">
-        <div className="mx-auto max-w-3xl px-4 text-center sm:px-6">
-          <h1 className="text-3xl font-bold text-gray-900 sm:text-4xl">{t("title")}</h1>
-          <p className="mt-2 text-gray-600">{t("subtitle")}</p>
-        </div>
-      </section>
-
-      {/* Content */}
-      <section className="flex-1 py-12">
-        <div className="mx-auto max-w-3xl space-y-4 px-4 sm:px-6">
-          <p className="text-gray-600">{t("intro")}</p>
-          <p className="text-gray-600">{t("introP2")}</p>
-
-          <div className="mt-8 space-y-8">
-            {guidelines.map((g, i) => (
-              <div key={i} className="rounded-lg border p-6">
-                <h2 className="text-lg font-semibold text-gray-900">{t(g.titleKey)}</h2>
-                <p className="mt-2 text-sm text-gray-600">{t(g.introKey)}</p>
-                <ul className="ml-6 mt-2 list-disc space-y-1 text-sm text-gray-600">
-                  {g.items.map((itemKey) => (
-                    <li key={itemKey}>{t(itemKey)}</li>
-                  ))}
-                </ul>
-                {"extra" in g && g.extra && (
-                  <p className="mt-2 text-sm text-gray-600">{t(g.extra)}</p>
-                )}
-                <p className="mt-2 text-sm text-gray-500 italic">{t(g.noteKey)}</p>
+    <InfoPage title={t.rich("title", { nw })}>
+      <InfoIntro lead={t.rich("intro", { nw })} more={t.rich("introP2", { nw })} />
+      <div className={`${INFO_WRAP} pt-10 pb-16 md:pt-14 md:pb-24`}>
+        <ol className="grid lg:grid-cols-2 lg:gap-x-16">
+          {guidelines.map((g, i) => (
+            <li key={g.titleKey} className="border-t border-line py-7 lg:py-9">
+              <h2 className="flex items-start gap-3 text-xl leading-snug font-bold text-ink">
+                {/* The list is ordered for screen readers already; the number is for the eye. */}
+                <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-pine-mist text-[15px] font-bold text-pine tabular-nums">
+                  {i + 1}
+                </span>
+                <span className="pt-0.5">{t.rich(g.titleKey, { nw })}</span>
+              </h2>
+              <div className={`mt-3 lg:pl-11 ${INFO_BODY}`}>
+                <p>{t.rich(g.introKey, { nw })}</p>
+                <CheckList items={g.items.map((itemKey) => t.rich(itemKey, { nw }))} className="mt-3" />
+                {"extra" in g && g.extra && <p className="mt-3">{t.rich(g.extra, { nw })}</p>}
+                <p className="mt-3">{t.rich(g.noteKey, { nw })}</p>
               </div>
-            ))}
-          </div>
+            </li>
+          ))}
+        </ol>
 
-          {/* CTA */}
-          <div className="mt-10 rounded-lg bg-brand-50 p-6 text-center">
-            <h2 className="text-xl font-bold text-gray-900">{t("ctaTitle")}</h2>
-            <p className="mt-2 text-sm text-gray-600">{t("ctaDesc")}</p>
-            <Button className="mt-4 bg-brand hover:bg-brand-hover" asChild>
-              <Link href="/register">{t("ctaTitle")}</Link>
-            </Button>
+        <section className="mt-5 rounded-[20px] bg-pine-deep px-6 py-8 md:mt-7 md:p-10 lg:flex lg:items-center lg:gap-16">
+          <div className="lg:flex-1">
+            <h2 className="text-2xl leading-snug font-bold text-white md:text-3xl">{t.rich("ctaTitle", { nw })}</h2>
+            <p className="mt-3 max-w-[68ch] text-base leading-relaxed text-pretty text-fog">{t.rich("ctaDesc", { nw })}</p>
           </div>
-        </div>
-      </section>
-
-      <PlatformFooter />
-    </div>
+          <div className="mt-6 grid sm:block lg:mt-0 lg:shrink-0">
+            <Link
+              href="/register"
+              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-white px-6 text-[15px] font-semibold text-pine-deep transition-colors outline-none hover:bg-pine-mist focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-pine-deep"
+            >
+              {tc("hostRegister")}
+              <ArrowRight strokeWidth={1.75} aria-hidden="true" className="size-[18px]" />
+            </Link>
+          </div>
+        </section>
+      </div>
+    </InfoPage>
   );
 }

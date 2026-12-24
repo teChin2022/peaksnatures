@@ -466,7 +466,7 @@ test("reviews page", async ({ page, context }, testInfo) => {
   for (const width of widthsFor(testInfo)) {
     if (width) await page.setViewportSize({ width, height: 800 });
     await page.goto(`/${slug}/reviews`);
-    await fillGuestLookup(page, t);
+    await fillGuestLookup(page, T.bookingSearch);
     await capture(page, testInfo, "reviews-lookup", slug);
     await page.getByRole("button", { name: t.lookupButton }).click();
     await expect(page.getByText(t.selectBooking)).toBeVisible();

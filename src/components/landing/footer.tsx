@@ -13,7 +13,7 @@ import {
 import { ContactForm } from "@/components/contact-form";
 import { MyBookingDialog } from "./my-booking-dialog";
 
-/** Owner's comp (2026-12-19), shared with /legal: the brand, then four link columns, over a faint ridge line. */
+/** Owner's comp (2026-12-19), shared with InfoPage: the brand, then four link columns, over a faint ridge line. */
 export function LandingFooter() {
   const t = useTranslations("home.footer");
   const tc = useTranslations("common");
@@ -48,7 +48,7 @@ export function LandingFooter() {
                 </Link>
               </li>
               <li>
-                {/* From the root, so it works on /legal too. */}
+                {/* From the root, so it works on every page. */}
                 <Link href="/#unique-homestays" className={link}>
                   {t("allHomestays")}
                 </Link>
@@ -72,7 +72,7 @@ export function LandingFooter() {
             </ul>
           </div>
 
-          {/* Target of the /#contact link in PlatformFooter (/about, /trust-safety, /host-guidelines). */}
+          {/* Target of old /#contact links. */}
           <div id="contact">
             <h2 className={heading}>{t("connect")}</h2>
             {/* Balanced: at 375 the narrow column split "ความน่า|เชื่อถือ". */}
@@ -107,6 +107,11 @@ export function LandingFooter() {
               <li>
                 <Link href="/login" className={link}>
                   {tc("hostLogin")}
+                </Link>
+              </li>
+              <li>
+                <Link href="/host-guidelines" className={link}>
+                  {t("hostGuidelines")}
                 </Link>
               </li>
               {/* Referrer payouts are for hosts, so they sit with the host links, not under Help. */}

@@ -2,6 +2,7 @@
 
 import { MessageCircle, Phone } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { TOOL_OUTLINE, TOOL_PRIMARY } from "@/components/booking/tool-classes";
 import { hostContactLink } from "@/lib/quick-booking";
 
 /**
@@ -57,7 +58,7 @@ export function HostContactLinks({
   }
 
   if (!contact && !phone) {
-    return <p className="text-sm text-earth-600">{t("hostContactNone")}</p>;
+    return <p className="text-sm text-ink-2">{t("hostContactNone")}</p>;
   }
 
   if (variant === "pair") {
@@ -81,28 +82,17 @@ export function HostContactLinks({
     );
   }
 
-  const focus =
-    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand";
-
   return (
-    <div className="flex w-full flex-col gap-2">
+    <div className="flex w-full flex-col gap-2.5">
       {contact && (
-        <a
-          href={contact.href}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-brand px-6 text-sm font-bold text-white transition-colors hover:bg-brand-hover ${focus}`}
-        >
-          <MessageCircle size={18} aria-hidden="true" />
+        <a href={contact.href} target="_blank" rel="noopener noreferrer" className={`${TOOL_PRIMARY} px-3! whitespace-nowrap`}>
+          <MessageCircle size={18} className="shrink-0" aria-hidden="true" />
           {contact.kind === "messenger" ? (messengerLabel ?? t("hostContactMessenger")) : t("hostContactPage")}
         </a>
       )}
       {phone && (
-        <a
-          href={`tel:${phone.replace(/[^\d+]/g, "")}`}
-          className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-earth-200 bg-white px-6 text-sm font-medium text-earth-800 transition-colors hover:bg-earth-50 ${focus}`}
-        >
-          <Phone size={18} aria-hidden="true" />
+        <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className={TOOL_OUTLINE}>
+          <Phone size={18} className="shrink-0" aria-hidden="true" />
           {t("hostContactCall", { phone })}
         </a>
       )}

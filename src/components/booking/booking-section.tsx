@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import dynamic from "next/dynamic";
 import { format, differenceInDays, eachDayOfInterval, subDays, parseISO } from "date-fns";
 import { fmtDate } from "@/lib/format-date";
+import { slipUploadPath } from "@/lib/slip-upload";
 import NextImage from "next/image";
 import Link from "next/link";
 import { motion, AnimatePresence, useInView, useReducedMotion } from "motion/react";
@@ -2030,7 +2031,8 @@ export function BookingSection({
                                   </div>
                                   <div className="mt-4 flex items-center gap-5 rounded-xl bg-mist p-4">
                                     <div className="shrink-0 rounded-xl border border-line bg-white p-2">
-                                      <QRCodeSVG value={`${typeof window !== "undefined" ? window.location.origin : ""}/upload-slip/${uploadSessionId}`} size={100} level="M" />
+                                      {/* Level L: the homestay's address made the link longer, and a denser code is harder to scan. */}
+                                      <QRCodeSVG value={`${typeof window !== "undefined" ? window.location.origin : ""}${slipUploadPath(uploadSessionId, homestay.slug)}`} size={100} level="L" />
                                     </div>
                                     <div>
                                       <p className="text-[15px] font-semibold text-ink">{t("scanToUpload")}</p>

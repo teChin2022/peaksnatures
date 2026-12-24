@@ -1,15 +1,20 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next-intl", () => ({ useTranslations: (ns: string) => (key: string) => `${ns}.${key}` }));
 vi.mock("next/navigation", () => ({ useParams: () => ({ slug: "baan" }) }));
+// next/font only works inside a Next build.
+vi.mock("@/app/fonts", () => ({ anuphan: { variable: "font-anuphan" } }));
 
 import { ErrorView } from "@/components/error-view";
 import DashboardError from "@/app/dashboard/error";
 import RootError from "@/app/error";
+import GlobalError from "@/app/global-error";
 import HomestayError from "@/app/[slug]/error";
+import { GuestErrorView } from "@/components/guest-error-view";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -29,11 +34,14 @@ afterEach(() => {
 
 const error = Object.assign(new Error("secret db detail"), { digest: "d1" });
 
-describe("ErrorView", () => {
+describe.each([
+  ["ErrorView", ErrorView],
+  ["GuestErrorView", GuestErrorView],
+])("%s", (_name, View) => {
   it("shows a generic message, retries, and links back", () => {
     const reset = vi.fn();
     act(() =>
-      root.render(createElement(ErrorView, { title: "T", description: "D", retryLabel: "Retry", onRetry: reset, backHref: "/x", backLabel: "Back" })),
+      root.render(createElement(View, { title: "T", description: "D", retryLabel: "Retry", onRetry: reset, backHref: "/x", backLabel: "Back" })),
     );
     expect(container.querySelector("h1")?.textContent).toBe("T");
     act(() => (container.querySelector("button") as HTMLButtonElement).click());
@@ -55,6 +63,16 @@ describe("error boundaries", () => {
     act(() => root.render(createElement(HomestayError, { error, reset: () => {} })));
     expect(container.querySelector("a")?.getAttribute("href")).toBe("/baan");
     expect(container.textContent).not.toContain("secret db detail");
+  });
+
+  // Renders outside the intl provider, so it carries both languages itself.
+  it("say it in Thai and English when the whole site fails", () => {
+    const html = renderToStaticMarkup(createElement(GlobalError, { error, reset: () => {} }));
+    for (const line of ["หน้านี้โหลดไม่สำเร็จ", "This page couldn&#x27;t load", "ลองอีกครั้ง · ", "Try again"]) expect(html).toContain(line);
+    expect(html).toContain('href="/"');
+    // The root layout sets the font, and it is gone here.
+    expect(html).toMatch(/<body class="font-anuphan /);
+    expect(html).not.toContain("secret db detail");
   });
 
   it("send a host back to the dashboard", () => {

@@ -1,8 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { CheckCircle2, Clock, XCircle } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
+import { fmtTHB } from "./shared";
 
 export type PayoutStatus = "pending" | "paid" | "cancelled";
 
@@ -14,60 +13,37 @@ interface ActivityRowProps {
   status: PayoutStatus;
 }
 
-const fmtTHB = (n: number) => `฿${new Intl.NumberFormat("th-TH").format(n)}`;
+const STATUS = {
+  paid: { label: "statusPaid", tone: "bg-pine-mist text-pine" },
+  pending: { label: "statusPending", tone: "bg-amber-50 text-amber-800" },
+  cancelled: { label: "statusCancelled", tone: "bg-mist-2 text-ink-2" },
+} as const;
 
-export function ActivityRow({
-  code,
-  homestayName,
-  dateLabel,
-  amount,
-  status,
-}: ActivityRowProps) {
+export function ActivityRow({ code, homestayName, dateLabel, amount, status }: ActivityRowProps) {
   const t = useTranslations("recommenderStats");
   const isCancelled = status === "cancelled";
+  // Nothing was earned, so there is nothing to be paid or pending.
   const isZero = amount === 0 && !isCancelled;
+  const { label, tone } = STATUS[status];
 
   return (
-    <div
-      className={`flex items-center justify-between gap-3 px-4 py-4 transition-colors duration-150 hover:bg-earth-50 ${
-        isCancelled ? "opacity-60" : ""
-      }`}
-    >
+    <li className="flex items-center justify-between gap-4 py-3.5">
       <div className="min-w-0">
-        <p className="truncate font-mono text-sm font-semibold text-earth-900">{code}</p>
-        <p
-          className="mt-0.5 truncate text-xs text-earth-500"
-          title={`${homestayName} · ${dateLabel}`}
-        >
+        <p className="truncate text-base font-semibold text-ink">{code}</p>
+        <p className="text-sm leading-relaxed text-ink-2">
           {homestayName} · {dateLabel}
         </p>
       </div>
-      <div className="flex shrink-0 items-center gap-3">
-        <span
-          className={`text-sm font-semibold tabular-nums ${
-            isZero ? "text-earth-500" : "text-earth-900"
-          }`}
-        >
+      <div className="shrink-0 text-right">
+        <p className={`text-base font-semibold tabular-nums ${isCancelled ? "text-ink-2 line-through" : isZero ? "text-ink-2" : "text-ink"}`}>
           {fmtTHB(amount)}
-        </span>
-        {!isZero &&
-          (status === "paid" ? (
-            <Badge className="bg-emerald-100 text-emerald-700">
-              <CheckCircle2 className="mr-1 h-3 w-3" />
-              {t("statusPaid")}
-            </Badge>
-          ) : status === "pending" ? (
-            <Badge className="bg-amber-100 text-amber-700">
-              <Clock className="mr-1 h-3 w-3" />
-              {t("statusPending")}
-            </Badge>
-          ) : (
-            <Badge className="bg-gray-100 text-gray-600">
-              <XCircle className="mr-1 h-3 w-3" />
-              {t("statusCancelled")}
-            </Badge>
-          ))}
+        </p>
+        {!isZero && (
+          <p className="mt-0.5">
+            <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${tone}`}>{t(label)}</span>
+          </p>
+        )}
       </div>
-    </div>
+    </li>
   );
 }

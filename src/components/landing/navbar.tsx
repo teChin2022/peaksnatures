@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { ChevronDown, Menu } from "lucide-react";
 import { useTranslations } from "next-intl";
@@ -9,10 +9,20 @@ import { FullScreenMenu } from "@/components/full-screen-menu";
 import { LanguageSwitcherIcon } from "@/components/language-switcher-icon";
 import { MyBookingDialog } from "./my-booking-dialog";
 
-/** `hasDestinations`: the province tiles show (two provinces or more), so the header may link to them. */
-export function LandingNavbar({ hasDestinations = false }: { hasDestinations?: boolean }) {
+// Read from the page, not only on scroll events: a page can open part-way down (/legal#terms), as in the /[slug] header.
+const pastHeroTop = () => window.scrollY > window.innerHeight * 0.15;
+function onScroll(notify: () => void) {
+  window.addEventListener("scroll", notify, { passive: true });
+  return () => window.removeEventListener("scroll", notify);
+}
+
+/**
+ * `hasDestinations`: the province tiles show (two provinces or more), so the header may link to them.
+ * `sectionBase`: "/" on any page but the home page (InfoPage), whose sections the links open.
+ */
+export function LandingNavbar({ hasDestinations = false, sectionBase = "" }: { hasDestinations?: boolean; sectionBase?: "" | "/" }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
+  const scrolled = useSyncExternalStore(onScroll, pastHeroTop, () => false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [myBookingOpen, setMyBookingOpen] = useState(false);
   const t = useTranslations("common");
@@ -20,12 +30,6 @@ export function LandingNavbar({ hasDestinations = false }: { hasDestinations?: b
 
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    const handleScroll = () => setScrolled(window.scrollY > window.innerHeight * 0.15);
-    window.addEventListener("scroll", handleScroll, { passive: true });
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
 
   useEffect(() => {
     if (!isMenuOpen) return;
@@ -51,8 +55,8 @@ export function LandingNavbar({ hasDestinations = false }: { hasDestinations?: b
 
   // Owner's comp (2026-12-19): the page's sections as words beside the logo, from lg.
   const sectionLinks = [
-    { label: th("nav.homestays"), href: "#unique-homestays" },
-    ...(hasDestinations ? [{ label: th("nav.destinations"), href: "#destinations" }] : []),
+    { label: th("nav.homestays"), href: `${sectionBase}#unique-homestays` },
+    ...(hasDestinations ? [{ label: th("nav.destinations"), href: `${sectionBase}#destinations` }] : []),
   ];
   const textButton = `inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-[15px] font-medium transition-colors cursor-pointer outline-none focus-visible:ring-2 ${
     scrolled ? "text-ink hover:bg-mist focus-visible:ring-pine" : "text-white hover:bg-white/10 focus-visible:ring-white"

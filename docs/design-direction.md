@@ -550,6 +550,37 @@ From earlier sessions with the owner:
   and red stay for status. Colours only: button sizes stay (owner). Fields
   get Ink 3 placeholders and dialog descriptions Ink 2. The shared
   `ui/calendar` is untouched (the dashboard uses it too).
+- **The guest pages after booking, redesigned (2026-12-24, owner approved the
+  mock `.impeccable/mocks/proto/guest-tools.html`; replaces "colours only"
+  above):** those three pages and `/upload-slip/[sessionId]` share one shell
+  (photo header with the homestay's name, mist sheet, white 14px cards, one
+  pine button per screen). Steps, payments and rules are unchanged. The
+  guest's slip QR carries the homestay's slug (`?h=`) so the phone page can
+  name it; hosts' own slip links have none and get the plain header.
+- **`/about` in the home page's look (2026-12-24, owner approved the mock
+  `.impeccable/mocks/proto/about.html`):** the home header (its section links
+  go to `/#…`), the hero photo (`HeroBackdrop`, shared with `/`), Mist, a Pine
+  Deep mission panel, two white cards (travelers, hosts) with one pine button
+  between them, and `LandingFooter`. The text is unchanged except six headings
+  the Thai page showed in English; "Discover Nature. Stay Local." stays
+  English as the slogan.
+- **`/trust-safety` and `/host-guidelines` in the same look (2026-12-24, owner
+  approved the mock `.impeccable/mocks/proto/info.html`):** one shell for the
+  three pages (`src/components/landing/info-page.tsx`). Trust topics are rows
+  (heading left, details right from lg); the ten guidelines are two columns
+  from lg, numbered by the list. The subtitles that repeated the titles are
+  gone. `LandingFooter` links `/host-guidelines`, since the grey
+  `PlatformFooter`, its only way in, is deleted.
+- **`/legal`, `/recommender`, not-found and error pages (2026-12-24, owner
+  approved the mock `.impeccable/mocks/proto/rest.html`):** the first two use
+  `InfoPage`. `/legal` has a list of contents (beside the text from lg) and
+  says on the English page that the policies are in Thai; its section ids are
+  linked from the footer, sign-up and checkout, so they stay. `/recommender`
+  puts the phone search first and the results in the place of how it works;
+  paid and pending are named in words, never by colour alone. A wrong address
+  gets `NotFoundPage` (header, photo filling the page, footer). An error gets
+  `GuestErrorView`: one card, no header, photo or footer, since those may be
+  what failed. The dashboard and admin keep `ErrorView`.
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".

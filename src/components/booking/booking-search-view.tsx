@@ -1,39 +1,34 @@
 "use client";
 
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
-import { Search, CalendarDays, Clock, CheckCircle2, XCircle, Loader2, MessageSquare, LogIn, LogOut, Upload, CreditCard, Download, Banknote, AlertTriangle, ArrowRightLeft, ArrowLeft, Phone, Mail } from "lucide-react";
-import { isValidEmail, isValidPhone, sanitizePhoneInput } from "@/lib/utils";
+import { Clock, CheckCircle2, XCircle, Loader2, LogIn, LogOut, CreditCard, Banknote, AlertTriangle, ArrowRight, ArrowRightLeft, ChevronDown, ChevronLeft, PenLine } from "lucide-react";
+import { isValidEmail, isValidPhone } from "@/lib/utils";
 import { motion, AnimatePresence } from "motion/react";
 import { createClient } from "@/lib/supabase/client";
-import { Calendar } from "@/components/ui/calendar";
 import type { DateRange } from "react-day-picker";
-import { format, startOfToday, addMonths, subDays, eachDayOfInterval } from "date-fns";
+import { format, parseISO, subDays, eachDayOfInterval } from "date-fns";
 import {
   getFullyBookedForRoom,
   firstUnavailableNight,
   makeStayDisabledMatcher,
 } from "@/lib/booking-dates";
-import { th as thLocale } from "date-fns/locale";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/textarea";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useTranslations, useLocale } from "next-intl";
 import { toast } from "sonner";
 import { fmtDate, fmtDateStr } from "@/lib/format-date";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { ReviewForm } from "@/components/reviews/review-form";
+import { ChangeCalendar } from "@/components/booking/change-calendar";
 import { DateChangeSentDialog, type DateChangeSent } from "@/components/booking/date-change-sent-dialog";
+import { GuestLookupCard, LookupEmpty } from "@/components/booking/guest-lookup-card";
+import { KeepWords } from "@/components/booking/keep-words";
+import { SlipDrop, SlipPreview } from "@/components/booking/slip-picker";
+import { fmtStayArrow } from "@/components/booking/stay-text";
+import {
+  TOOL_CARD, TOOL_DANGER, TOOL_DIALOG, TOOL_H2, TOOL_INPUT, TOOL_LINK, TOOL_LINK_DANGER, TOOL_OUTLINE, TOOL_PRIMARY, TOOL_RING, TOOL_TEXTAREA,
+} from "@/components/booking/tool-classes";
+import { slipUploadPath } from "@/lib/slip-upload";
 import generatePayload from "promptpay-qr";
 import { QRCodeSVG } from "qrcode.react";
 import { Turnstile, type TurnstileInstance } from "@marsidev/react-turnstile";
@@ -71,11 +66,11 @@ interface SearchResult {
 }
 
 const statusConfig: Record<string, { color: string; icon: React.ElementType }> = {
-  pending: { color: "bg-amber-50 text-amber-700", icon: Clock },
+  pending: { color: "bg-amber-50 text-amber-800", icon: Clock },
   verified: { color: "bg-pine-mist text-pine", icon: CheckCircle2 },
   confirmed: { color: "bg-pine-mist text-pine", icon: CheckCircle2 },
-  rejected: { color: "bg-destructive/10 text-destructive", icon: XCircle },
-  cancelled: { color: "bg-destructive/10 text-destructive", icon: XCircle },
+  rejected: { color: "bg-red-50 text-red-700", icon: XCircle },
+  cancelled: { color: "bg-red-50 text-red-700", icon: XCircle },
   completed: { color: "bg-mist-2 text-ink-2", icon: CheckCircle2 },
 };
 
@@ -84,8 +79,9 @@ export type BookingSearchViewMode = "check-in-out" | "change-booking";
 interface BookingSearchViewProps {
   mode: BookingSearchViewMode;
   homestayId: string;
+  /** For the phone's slip page, which shows the homestay's name and photo. */
+  homestaySlug: string;
   promptpayId?: string;
-  hostName?: string;
   cancellationDays?: number;
   paymentDisplay?: string;
   bankName?: string | null;
@@ -95,9 +91,11 @@ interface BookingSearchViewProps {
   hostPhone?: string | null;
 }
 
-export function BookingSearchView({ mode, homestayId, promptpayId, cancellationDays: propCancellationDays, paymentDisplay, bankName, bankAccountNumber, bankAccountName, facebookUrl, hostPhone }: BookingSearchViewProps) {
+export function BookingSearchView({ mode, homestayId, homestaySlug, promptpayId, cancellationDays: propCancellationDays, paymentDisplay, bankName, bankAccountNumber, bankAccountName, facebookUrl, hostPhone }: BookingSearchViewProps) {
   const t = useTranslations("bookingSearch");
+  const tb = useTranslations("booking");
   const tr = useTranslations("reviews");
+  const trp = useTranslations("reviewsPage");
   const locale = useLocale();
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
@@ -139,7 +137,6 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
   const [dcLoadingAvailability, setDcLoadingAvailability] = useState(false);
   const [dcRooms, setDcRooms] = useState<{ id: string; name: string }[]>([]);
   const [dcSelectedRoomId, setDcSelectedRoomId] = useState<string | null>(null);
-  const dcQrRef = useRef<HTMLDivElement>(null);
   const dcSummaryRef = useRef<HTMLDivElement>(null);
   // The price is previewed as soon as both dates are picked; a newer pick
   // makes an older answer stale.
@@ -677,69 +674,596 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter") handleSearch();
+  const stay = dateRange?.from && dateRange.to && dateRange.to > dateRange.from ? { from: dateRange.from, to: dateRange.to } : null;
+  const bank = paymentDisplay === "bank" && bankName && bankAccountNumber && bankAccountName
+    ? { name: bankName, number: bankAccountNumber, holder: bankAccountName }
+    : null;
+
+  /** A new house, new dates, or another amount to pay: the slip chosen for the old one no longer counts. */
+  const clearDcSlip = () => {
+    setDateChangeSlipFile(null);
+    setDateChangeSlipPreview(null);
+    setDcPhoneSlipReceived(false);
+  };
+  const clearBalanceSlip = () => {
+    setBalanceSlipFile(null);
+    setBalanceSlipPreview(null);
+    if (balanceFileRef.current) balanceFileRef.current.value = "";
+  };
+  /** Emptied first, so picking the same file again still counts as a change. */
+  const pickFile = (input: HTMLInputElement | null) => {
+    if (!input) return;
+    input.value = "";
+    input.click();
+  };
+
+  const renderBalance = (booking: SearchResult, balanceDue: number) => (
+    <>
+      <p id={`balance-due-${booking.id}`} className="text-[15px] font-semibold text-ink">{t("balanceBeforeCheckout")}</p>
+
+      {payingBalanceId !== booking.id && (
+        <button type="button" className={TOOL_PRIMARY} onClick={() => { setPayingBalanceId(booking.id); setBalancePayMethod(null); }}>
+          <CreditCard aria-hidden className="size-[18px] shrink-0" />
+          {t("payRemaining", { amount: balanceDue.toLocaleString() })}
+        </button>
+      )}
+
+      {payingBalanceId === booking.id && !balancePayMethod && (
+        <div className="flex flex-col gap-2.5 sm:flex-row">
+          {promptpayId && (
+            <button type="button" className={TOOL_OUTLINE} onClick={() => setBalancePayMethod("transfer")}>
+              <CreditCard aria-hidden className="size-[18px] shrink-0" />
+              {t("payViaTransfer")}
+            </button>
+          )}
+          <button type="button" className={TOOL_OUTLINE} onClick={() => setBalancePayMethod("cash")}>
+            <Banknote aria-hidden className="size-[18px] shrink-0" />
+            {t("payViaCash")}
+          </button>
+        </div>
+      )}
+
+      {payingBalanceId === booking.id && balancePayMethod === "transfer" && promptpayId && (
+        <>
+          <input
+            ref={balanceFileRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0] || null;
+              setBalanceSlipFile(f);
+              setBalanceSlipPreview(f ? URL.createObjectURL(f) : null);
+            }}
+          />
+          {balanceSlipPreview ? (
+            <>
+              <SlipPreview src={balanceSlipPreview} size="md" onChange={() => pickFile(balanceFileRef.current)} onRemove={clearBalanceSlip} disabled={submittingBalance} />
+              <button type="button" className={TOOL_PRIMARY} onClick={() => handlePayBalance(booking)} disabled={submittingBalance}>
+                {submittingBalance ? <Loader2 aria-hidden className="size-[18px] shrink-0 animate-spin" /> : <CreditCard aria-hidden className="size-[18px] shrink-0" />}
+                {t("payRemaining", { amount: balanceDue.toLocaleString() })}
+              </button>
+            </>
+          ) : (
+            <div className="grid gap-3.5 md:grid-cols-2 md:items-center">
+              <PayTo label={t("payRemainingLabel")} amount={balanceDue} promptpayId={promptpayId} bank={bank} />
+              <SlipDrop label={t("uploadSlip")} onClick={() => balanceFileRef.current?.click()} />
+            </div>
+          )}
+        </>
+      )}
+
+      {/* Cash is recorded by the host (/dashboard/checkins), not by the guest. */}
+      {payingBalanceId === booking.id && balancePayMethod === "cash" && (
+        <p role="status" className="flex items-start gap-2.5 rounded-xl bg-mist p-3.5 text-[15px] leading-relaxed text-ink">
+          <Banknote aria-hidden className="mt-0.5 size-5 shrink-0 text-pine" />
+          {t("cashHandToHost", { amount: balanceDue.toLocaleString() })}
+        </p>
+      )}
+    </>
+  );
+
+  const renderCancel = (booking: SearchResult) =>
+    cancellingId === booking.id ? (
+      <div className="space-y-3 rounded-xl bg-red-50 p-4">
+        <p className="text-[15px] leading-relaxed font-semibold text-red-800">{t("cancelConfirmDesc")}</p>
+        <textarea
+          value={cancelReason}
+          onChange={(e) => setCancelReason(e.target.value)}
+          placeholder={t("cancelReasonPlaceholder")}
+          aria-label={t("cancelReasonPlaceholder")}
+          rows={2}
+          className={TOOL_TEXTAREA}
+        />
+        <div className="flex flex-col-reverse gap-2.5 sm:flex-row">
+          <button type="button" className={TOOL_OUTLINE} onClick={() => { setCancellingId(null); setCancelReason(""); }} disabled={submittingCancel}>
+            {t("cancelKeepBooking")}
+          </button>
+          <button type="button" className={TOOL_DANGER} onClick={() => handleCancelBooking(booking.id)} disabled={submittingCancel}>
+            {submittingCancel && <Loader2 aria-hidden className="size-[18px] shrink-0 animate-spin" />}
+            {t("cancelConfirmButton")}
+          </button>
+        </div>
+      </div>
+    ) : (
+      <div className="text-center">
+        <button type="button" className={TOOL_LINK_DANGER} onClick={() => setCancellingId(booking.id)}>{t("cancelBooking")}</button>
+      </div>
+    );
+
+  const renderCheckIn = (booking: SearchResult) => {
+    if (booking.check_in > billingTodayStr()) {
+      // Before the stay the button stays visible but disabled, with the day it opens.
+      return (
+        <>
+          <button type="button" className={TOOL_PRIMARY} disabled aria-describedby={`checkin-from-${booking.id}`}>
+            <LogIn aria-hidden className="size-[18px] shrink-0" />
+            {t("checkIn")}
+          </button>
+          <p id={`checkin-from-${booking.id}`} className="text-center text-sm text-ink-2">
+            {t("checkInFrom", { date: fmtDateStr(booking.check_in, "d MMM yyyy", locale) })}
+          </p>
+        </>
+      );
+    }
+    if (confirmingCheckInId !== booking.id) {
+      return (
+        <button type="button" className={TOOL_PRIMARY} onClick={() => setConfirmingCheckInId(booking.id)}>
+          <LogIn aria-hidden className="size-[18px] shrink-0" />
+          {t("checkIn")}
+        </button>
+      );
+    }
+    return (
+      <>
+        <p className="text-[15px] font-semibold text-ink">{t("checkInConfirmTitle", { house: booking.room_name })}</p>
+        <div className="flex flex-col-reverse gap-2.5 sm:flex-row">
+          <button type="button" className={TOOL_OUTLINE} onClick={() => setConfirmingCheckInId(null)} disabled={checkingIn === booking.id}>
+            {t("checkInNotYet")}
+          </button>
+          <button type="button" className={TOOL_PRIMARY} onClick={() => handleCheckin(booking.id, booking.guest_email, "checkin")} disabled={checkingIn === booking.id}>
+            {checkingIn === booking.id ? <Loader2 aria-hidden className="size-[18px] shrink-0 animate-spin" /> : <LogIn aria-hidden className="size-[18px] shrink-0" />}
+            {t("checkInConfirm")}
+          </button>
+        </div>
+      </>
+    );
+  };
+
+  /** The guest may still cancel: the host allows it, and the stay is far enough off. */
+  const canCancel = (booking: SearchResult) => {
+    if (cancellationDays <= 0) return false;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const checkInDate = new Date(booking.check_in);
+    checkInDate.setHours(0, 0, 0, 0);
+    return Math.floor((checkInDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)) >= cancellationDays;
+  };
+
+  const renderBooking = (booking: SearchResult) => {
+    const config = statusConfig[booking.status] || statusConfig.pending;
+    const StatusIcon = config.icon;
+    const isCheckedInStay = booking.status === "confirmed" && !!booking.checked_in_at && !booking.checked_out_at;
+    const notStarted = booking.status === "confirmed" && !booking.checked_in_at;
+    const balanceDue = booking.total_price - (booking.amount_paid || 0);
+    const change = booking.pending_date_change;
+    const hasActions = showChangeBookingActions || notStarted || isCheckedInStay || booking.status === "completed";
+
+    return (
+      <>
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h2 className={TOOL_H2}>{booking.room_name}</h2>
+            {booking.group_id && (
+              <span className="mt-1 inline-flex rounded-full bg-mist-2 px-2.5 py-0.5 text-[13px] font-medium text-ink-2">{t("groupBookingBadge")}</span>
+            )}
+          </div>
+          <span className={`${CHIP} ${config.color}`}>
+            <StatusIcon aria-hidden className="size-3.5" />
+            {isCheckedInStay ? t("checkedIn") : t(`status.${booking.status}`)}
+          </span>
+        </div>
+
+        <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+          <DateTile icon={LogIn} label={t("checkIn")}>{fmtDateStr(booking.check_in, "EEE d MMM yyyy", locale)}</DateTile>
+          <DateTile icon={LogOut} label={t("checkOut")}>{fmtDateStr(booking.check_out, "EEE d MMM yyyy", locale)}</DateTile>
+        </div>
+
+        <dl className="mt-4 space-y-2 text-sm">
+          <Row label={tb("fullName")}>{booking.guest_name}</Row>
+          <Row label={tb("quickCodeLabel")}>{booking.id.slice(0, 8)}</Row>
+          <Row label={tb("stayTotal")}>฿{booking.total_price.toLocaleString()}</Row>
+          {booking.selected_options && booking.selected_options.length > 0 && (
+            <Row label={t("options")}>{booking.selected_options.map((o) => o.name).join(", ")}</Row>
+          )}
+          {booking.payment_type === "deposit" && <Row label={t("amountPaid")}>฿{(booking.amount_paid || 0).toLocaleString()}</Row>}
+          {balanceDue > 0 && (
+            <div className="flex items-baseline justify-between gap-4 text-amber-800">
+              <dt className="font-semibold">{t("remainingBalance")}</dt>
+              <dd className="text-lg font-bold tabular-nums">฿{balanceDue.toLocaleString()}</dd>
+            </div>
+          )}
+        </dl>
+
+        {hasActions && (
+          <div className="mt-4 space-y-2.5 border-t border-line pt-4">
+            {notStarted && showCheckInOutActions && renderCheckIn(booking)}
+            {notStarted && showCheckInOutActions && canCancel(booking) && renderCancel(booking)}
+
+            {notStarted && change && (
+              <div className="flex items-start gap-3 rounded-xl bg-amber-50 p-3.5 text-amber-900">
+                <Clock aria-hidden className="mt-0.5 size-5 shrink-0" />
+                <div className="text-sm leading-relaxed">
+                  <p className="text-[15px] font-bold">{t("dateChangePending")}</p>
+                  <p>
+                    <KeepWords>
+                      {t("dateChangePendingDesc", {
+                        checkIn: fmtDateStr(change.new_check_in, "d MMM yyyy", locale),
+                        checkOut: fmtDateStr(change.new_check_out, "d MMM yyyy", locale),
+                      })}
+                    </KeepWords>
+                  </p>
+                  {change.new_room_id && change.new_room_id !== booking.room_id && (
+                    <p>{t("dateChangePendingRoom", { oldRoom: booking.room_name, newRoom: change.new_room_name || "—" })}</p>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {notStarted && showChangeBookingActions && !change && (
+              <button
+                type="button"
+                className={TOOL_PRIMARY}
+                onClick={() => {
+                  setChangingDatesId(booking.id);
+                  setDcSelectedRoomId(booking.room_id);
+                  fetchDisabledDates(booking);
+                  fetchRoomsForHomestay();
+                }}
+              >
+                <ArrowRightLeft aria-hidden className="size-[18px] shrink-0" />
+                {t("changeDates")}
+              </button>
+            )}
+
+            {showChangeBookingActions && !notStarted && (
+              <p className="text-sm leading-relaxed text-ink-2"><KeepWords>{t("dcNotChangeable")}</KeepWords></p>
+            )}
+
+            {showCheckInOutActions && isCheckedInStay && booking.checked_in_at && (
+              <>
+                <p className="flex items-center gap-2 text-sm text-ink-2">
+                  <CheckCircle2 aria-hidden className="size-[18px] shrink-0 text-pine" />
+                  {t("checkedInAt", { time: fmtDate(new Date(booking.checked_in_at), "d MMM yyyy HH:mm", locale) })}
+                </p>
+                {balanceDue > 0 && renderBalance(booking, balanceDue)}
+                {/* Shown while a balance is due too, disabled, so the guest sees the step after paying. */}
+                <button
+                  type="button"
+                  className={TOOL_PRIMARY}
+                  onClick={() => handleCheckin(booking.id, booking.guest_email, "checkout")}
+                  disabled={balanceDue > 0 || checkingIn === booking.id}
+                  aria-describedby={balanceDue > 0 ? `balance-due-${booking.id}` : undefined}
+                >
+                  {checkingIn === booking.id ? <Loader2 aria-hidden className="size-[18px] shrink-0 animate-spin" /> : <LogOut aria-hidden className="size-[18px] shrink-0" />}
+                  {t("checkOut")}
+                </button>
+              </>
+            )}
+
+            {showCheckInOutActions && booking.status === "completed" && (
+              booking.has_review ? (
+                <span className={`${CHIP} bg-pine-mist text-pine`}>
+                  <CheckCircle2 aria-hidden className="size-3.5" />
+                  {tr("reviewed")}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className={TOOL_OUTLINE}
+                  onClick={() => {
+                    setReviewingBookingId(booking.id);
+                    setReviewingGuestEmail(booking.guest_email);
+                  }}
+                >
+                  <PenLine aria-hidden className="size-[18px] shrink-0" />
+                  {tr("writeReview")}
+                </button>
+              )
+            )}
+          </div>
+        )}
+      </>
+    );
+  };
+
+  const renderChangeForm = (booking: SearchResult) => {
+    const price = dateChangePriceInfo;
+    const mustPay = price !== null && dcEffectiveAdditional > 0;
+    const cheaper = price !== null && dcEffectiveAdditional === 0 && price.price_difference < 0;
+    // The amount to pay moves the buttons under the payment row, across the whole card.
+    const payPanel = mustPay && !!promptpayId;
+    const depositNow = price ? Math.max(0, price.new_deposit - price.amount_paid) : 0;
+    const laterBalance = price ? Math.max(0, price.new_total_price - price.amount_paid - dcEffectiveAdditional) : 0;
+
+    const buttons = (
+      <div className={`flex flex-col-reverse gap-2.5 ${payPanel ? "sm:flex-row" : ""}`}>
+        <button type="button" className={`${TOOL_OUTLINE} ${payPanel ? "sm:w-auto sm:px-8" : ""}`} onClick={resetDateChangeState} disabled={submittingDateChange}>
+          {t("cancelDateChange")}
+        </button>
+        <button
+          type="button"
+          className={`${TOOL_PRIMARY} ${payPanel ? "py-3 leading-snug sm:flex-1" : "px-3!"}`}
+          onClick={() => handleDateChangeSubmit(booking)}
+          disabled={submittingDateChange || dcPreviewLoading || !isDcRangeValid || (mustPay && !dateChangeSlipFile && !dcPhoneSlipReceived) || (cheaper && !noRefundConfirmed)}
+        >
+          {submittingDateChange && <Loader2 aria-hidden className="size-[18px] shrink-0 animate-spin" />}
+          {mustPay ? t("dcConfirmPaySubmit", { amount: dcEffectiveAdditional.toLocaleString() }) : t("submitDateChange")}
+        </button>
+      </div>
+    );
+
+    return (
+      <>
+        <div className="flex items-start gap-1.5">
+          <button
+            type="button"
+            onClick={resetDateChangeState}
+            aria-label={t("cancelDateChange")}
+            className={`-mt-1.5 -ml-2.5 inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink transition-colors hover:bg-mist ${TOOL_RING}`}
+          >
+            <ChevronLeft aria-hidden className="size-6" />
+          </button>
+          <div>
+            <h2 className={TOOL_H2}>{t("changeDates")}</h2>
+            <p className="text-sm text-ink-2">
+              {booking.room_name} · {fmtStayArrow(parseISO(booking.check_in), parseISO(booking.check_out), locale, { year: false })} · ฿{booking.total_price.toLocaleString()}
+            </p>
+          </div>
+        </div>
+
+        <div className={`mt-4 grid gap-5 ${stay ? "md:grid-cols-2 md:gap-7" : ""}`}>
+          <div className={stay ? "" : "md:mx-auto md:w-[330px]"}>
+            {dcRooms.length > 1 && (
+              <label className="block">
+                <span className="block text-sm font-semibold text-ink">{t("selectRoom")}</span>
+                <span className="relative mt-2 block">
+                  <select
+                    className={`${TOOL_INPUT} cursor-pointer appearance-none pr-10 pl-3.5`}
+                    value={dcSelectedRoomId || ""}
+                    onChange={(e) => {
+                      const newRoomId = e.target.value;
+                      dcPreviewSeq.current += 1;
+                      setDcPreviewLoading(false);
+                      setDcSelectedRoomId(newRoomId);
+                      setDateRange(undefined);
+                      setDateChangePriceInfo(null);
+                      clearDcSlip();
+                      setNoRefundConfirmed(false);
+                      setDcCrossedNight(null);
+                      fetchDisabledDates(booking, newRoomId);
+                    }}
+                  >
+                    {dcRooms.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}{r.id === booking.room_id ? ` (${t("currentRoom")})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown aria-hidden className="pointer-events-none absolute top-1/2 right-3.5 size-[18px] -translate-y-1/2 text-ink-2" />
+                </span>
+              </label>
+            )}
+
+            <ChangeCalendar
+              range={dateRange}
+              booked={dcDisabledDates}
+              isDisabled={isDcDayDisabled}
+              loading={dcLoadingAvailability}
+              onSelect={(range, triggerDate) => {
+                const blocker =
+                  range?.from && range?.to
+                    ? firstUnavailableNight(dcDisabledDates, range.from, range.to)
+                    : null;
+                // Beyond a night nobody can sleep in. Ignoring the tap
+                // would strand the guest — react-day-picker turns a tap
+                // on any earlier day into a range ENDING on the pending
+                // check-in — so restart on the tapped day and say why.
+                setDcCrossedNight(blocker);
+                setDateRange(blocker ? { from: triggerDate, to: undefined } : range);
+                setDateChangePriceInfo(null);
+                clearDcSlip();
+                setNoRefundConfirmed(false);
+                if (!blocker && range?.from && range?.to && range.to > range.from) {
+                  fetchDcPreview(booking, range.from, range.to);
+                } else {
+                  dcPreviewSeq.current += 1;
+                  setDcPreviewLoading(false);
+                }
+              }}
+            />
+
+            {dcCrossedNight && (
+              <div role="alert" className="mt-3 flex items-start gap-2.5 rounded-xl bg-amber-50 px-3.5 py-3 text-sm leading-relaxed text-amber-900">
+                <AlertTriangle aria-hidden className="mt-0.5 size-[18px] shrink-0" />
+                <div>
+                  <p className="font-bold">{t("crossBookedTitle")}</p>
+                  <p>
+                    <KeepWords>
+                      {t("crossBookedDesc", {
+                        date: fmtDateStr(dcCrossedNight, "d MMM", locale),
+                        newDate: dateRange?.from ? fmtDate(dateRange.from, "d MMM", locale) : "",
+                      })}
+                    </KeepWords>
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {stay && (
+            <div className="space-y-3.5 border-t border-line pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-7">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 rounded-xl bg-mist px-3.5 py-3">
+                <div>
+                  <p className="text-[13px] text-ink-2">{t("currentDates")}</p>
+                  <p className="text-[15px] font-semibold text-ink-2">{fmtStayArrow(parseISO(booking.check_in), parseISO(booking.check_out), locale, { year: false })}</p>
+                </div>
+                <ArrowRight aria-hidden className="size-4 text-ink-3" />
+                <div className="text-right">
+                  <p className="text-[13px] text-ink-2">{t("newDates")}</p>
+                  <p className="text-[15px] font-bold text-ink">{fmtStayArrow(stay.from, stay.to, locale, { year: false })}</p>
+                </div>
+              </div>
+
+              {dcPreviewLoading && (
+                <p role="status" className="flex items-center gap-2 text-sm text-ink-2">
+                  <Loader2 aria-hidden className="size-4 animate-spin" />
+                  {t("dcPriceLoading")}
+                </p>
+              )}
+
+              {price && !dcPreviewLoading && (
+                <>
+                  <div ref={dcSummaryRef} role="group" tabIndex={-1} aria-label={t("dcPriceSummary")} className={`scroll-mt-4 rounded-sm ${TOOL_RING}`}>
+                    <dl className="space-y-2 text-sm">
+                      <Row label={t("originalPrice")}>฿{booking.total_price.toLocaleString()}</Row>
+                      <Row label={t("newPrice")}>฿{price.new_total_price.toLocaleString()}</Row>
+                      {price.price_difference !== 0 && (
+                        <Row label={t("priceDifference")}>{price.price_difference > 0 ? "+" : "−"}฿{Math.abs(price.price_difference).toLocaleString()}</Row>
+                      )}
+                      <Row label={t("amountPaid")}>฿{price.amount_paid.toLocaleString()}</Row>
+                      {dcEffectiveAdditional > 0 && (
+                        <div className="flex items-baseline justify-between gap-4 border-t border-line pt-2 text-ink">
+                          <dt className="font-semibold">{t("additionalPaymentShort")}</dt>
+                          <dd className="text-lg font-bold tabular-nums">฿{dcEffectiveAdditional.toLocaleString()}</dd>
+                        </div>
+                      )}
+                      {laterBalance > 0 && <Row label={t("dcBalanceAtCheckin")}>฿{laterBalance.toLocaleString()}</Row>}
+                    </dl>
+                  </div>
+
+                  {price.deposit_available && dcEffectiveAdditional > 0 && (
+                    <div>
+                      <p className="mb-2 text-sm font-semibold text-ink">{t("dcPaymentOptionTitle")}</p>
+                      <div className="grid gap-2.5">
+                        <PayOption
+                          on={dcPaymentOption === "deposit"}
+                          title={t("paymentDeposit")}
+                          amount={depositNow}
+                          desc={t("dcDepositDesc", { balance: Math.max(0, price.new_total_price - price.amount_paid - depositNow).toLocaleString() })}
+                          onClick={() => { setDcPaymentOption("deposit"); clearDcSlip(); }}
+                        />
+                        <PayOption
+                          on={dcPaymentOption === "full"}
+                          title={t("paymentFull")}
+                          amount={price.full_outstanding}
+                          desc={t("dcFullDesc")}
+                          onClick={() => { setDcPaymentOption("full"); clearDcSlip(); }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {dcEffectiveAdditional === 0 && price.price_difference >= 0 && (
+                    <p className="flex items-start gap-2.5 rounded-xl bg-pine-mist px-3.5 py-3 text-sm leading-relaxed text-pine">
+                      <CheckCircle2 aria-hidden className="mt-0.5 size-[18px] shrink-0" />
+                      <span><KeepWords>{t("dcNoPaymentNeeded")}</KeepWords></span>
+                    </p>
+                  )}
+                </>
+              )}
+
+              {cheaper && (
+                <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-amber-50 p-3.5 text-sm leading-relaxed text-amber-900">
+                  <input
+                    type="checkbox"
+                    checked={noRefundConfirmed}
+                    onChange={(e) => setNoRefundConfirmed(e.target.checked)}
+                    className="mt-0.5 size-5 shrink-0 accent-pine"
+                  />
+                  <span><KeepWords>{t("noRefundWarning", { amount: Math.abs(price.price_difference).toLocaleString() })}</KeepWords></span>
+                </label>
+              )}
+
+              {!payPanel && buttons}
+            </div>
+          )}
+        </div>
+
+        {stay && payPanel && (
+          <div className="mt-5 space-y-3.5 border-t border-line pt-5">
+            <input
+              ref={dateChangeFileRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0] || null;
+                setDateChangeSlipFile(f);
+                setDateChangeSlipPreview(f ? URL.createObjectURL(f) : null);
+              }}
+            />
+            {dateChangeSlipPreview || dcPhoneSlipReceived ? (
+              <SlipPreview
+                src={dateChangeSlipPreview}
+                size="md"
+                onChange={() => pickFile(dateChangeFileRef.current)}
+                onRemove={() => {
+                  clearDcSlip();
+                  if (dateChangeFileRef.current) dateChangeFileRef.current.value = "";
+                }}
+                disabled={submittingDateChange}
+              />
+            ) : (
+              <div className="grid gap-3.5 md:grid-cols-2">
+                <PayTo label={t("additionalPaymentShort")} amount={dcEffectiveAdditional} promptpayId={promptpayId} bank={bank} canSave={isMobile} />
+                <div className="flex flex-col justify-center gap-3.5">
+                  <SlipDrop label={t("uploadSlip")} onClick={() => dateChangeFileRef.current?.click()} />
+                  {!isMobile && (
+                    <div>
+                      <div className="flex items-center gap-3 text-[13px] text-ink-2">
+                        <span className="h-px flex-1 bg-line" />{t("orUploadFromPhone")}<span className="h-px flex-1 bg-line" />
+                      </div>
+                      <div className="mt-3 flex items-center gap-4 rounded-xl bg-mist p-3.5">
+                        <div className="shrink-0 rounded-xl border border-line bg-white p-2">
+                          {/* Level L: the homestay's address made the link longer, and a denser code is harder to scan. */}
+                          <QRCodeSVG value={`${typeof window !== "undefined" ? window.location.origin : ""}${slipUploadPath(dcUploadSessionId, homestaySlug)}`} size={76} level="L" />
+                        </div>
+                        <div>
+                          <p className="text-sm font-semibold text-ink"><KeepWords>{t("scanToUpload")}</KeepWords></p>
+                          <p className="mt-1.5 flex items-center gap-2 text-[13px] text-ink-2">
+                            <Loader2 aria-hidden className="size-3.5 animate-spin" />{t("waitingForPhoneUpload")}
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+            {buttons}
+          </div>
+        )}
+      </>
+    );
   };
 
   return (
     <>
-      <div className="space-y-4">
-        {/* Same fields + button as the reviews lookup (review-submission.tsx): keep the two in step.
-            Phone AND email, as /api/bookings/search requires (src/lib/guest-lookup.ts). */}
-        <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-          <div>
-            <Label htmlFor="booking-search-phone" className="block text-sm font-semibold text-ink-2">
-              {t("phoneLabel")}
-            </Label>
-            <div className="relative mt-2">
-              <Phone className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3" size={16} aria-hidden="true" />
-              <Input
-                id="booking-search-phone"
-                type="tel"
-                inputMode="numeric"
-                autoComplete="tel"
-                maxLength={10}
-                placeholder={t("phonePlaceholder")}
-                value={phone}
-                onChange={(e) => setPhone(sanitizePhoneInput(e.target.value))}
-                onKeyDown={handleKeyDown}
-                disabled={!turnstilePassed}
-                className="!pl-10 p-3.5 !h-12 rounded-xl !border !border-line-strong !bg-white placeholder:text-ink-3 hover:!border-ink-2 transition-all text-base md:text-sm font-medium text-ink !shadow-none focus-visible:!ring-2 focus-visible:!ring-pine focus-visible:!ring-offset-2"
-              />
-            </div>
-          </div>
-          <div>
-            <Label htmlFor="booking-search-email" className="block text-sm font-semibold text-ink-2">
-              {t("emailLabel")}
-            </Label>
-            <div className="relative mt-2">
-              <Mail className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-3" size={16} aria-hidden="true" />
-              <Input
-                id="booking-search-email"
-                type="email"
-                inputMode="email"
-                enterKeyHint="search"
-                autoComplete="email"
-                placeholder={t("emailPlaceholder")}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                onKeyDown={handleKeyDown}
-                disabled={!turnstilePassed}
-                className="!pl-10 p-3.5 !h-12 rounded-xl !border !border-line-strong !bg-white placeholder:text-ink-3 hover:!border-ink-2 transition-all text-base md:text-sm font-medium text-ink !shadow-none focus-visible:!ring-2 focus-visible:!ring-pine focus-visible:!ring-offset-2"
-              />
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleSearch}
-            disabled={loading || !canSearch || !turnstilePassed}
-            className="inline-flex h-12 w-full shrink-0 items-center justify-center rounded-full bg-pine px-6 text-sm font-semibold text-white transition-colors hover:bg-pine-hover disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine sm:w-auto sm:min-w-28"
-          >
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : t("search")}
-          </button>
-        </div>
-        {turnstileSiteKey && !turnstilePassed && (
-          <div className="flex justify-center">
+      <GuestLookupCard
+        phone={phone}
+        email={email}
+        onPhone={setPhone}
+        onEmail={setEmail}
+        onSearch={handleSearch}
+        label={t("search")}
+        loadingLabel={trp("lookupLoading")}
+        loading={loading}
+        ready={canSearch && turnstilePassed}
+        fieldsDisabled={!turnstilePassed}
+        found={!loading && results.length > 0}
+        challenge={
+          turnstileSiteKey && !turnstilePassed && (
             <Turnstile
               ref={turnstileRef}
               siteKey={turnstileSiteKey}
@@ -751,845 +1275,42 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
               }}
               options={{ theme: "light", size: "normal" }}
             />
-          </div>
-        )}
+          )
+        }
+      />
 
-        <div className="space-y-2">
-          {loading && (
-            <div className="flex items-center justify-center py-8">
-              <Loader2 className="h-6 w-6 animate-spin text-ink-3" />
-            </div>
-          )}
+      {!loading && searched && results.length === 0 && <LookupEmpty>{t("noResults")}</LookupEmpty>}
 
-          {!loading && searched && results.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-8 text-center">
-              <Search className="h-8 w-8 text-line-strong" />
-              <p className="mt-2 text-sm text-ink-3">{t("noResults")}</p>
-            </div>
-          )}
-
-          {!loading && results.map((booking) => {
-            const config = statusConfig[booking.status] || statusConfig.pending;
-            const StatusIcon = config.icon;
-            const isCheckedInStay = booking.status === "confirmed" && !!booking.checked_in_at && !booking.checked_out_at;
-            const balanceDue = booking.total_price - (booking.amount_paid || 0);
-            const isChangingThisBooking = changingDatesId === booking.id;
-            const showCalendarPane = showChangeBookingActions && isChangingThisBooking;
-
-            return (
-              <div
-                key={booking.id}
-                className="rounded-2xl border border-line bg-white overflow-hidden"
-              >
-                <AnimatePresence mode="wait" initial={false}>
-                  {!showCalendarPane ? (
-                    <motion.div key="details" exit={{ opacity: 0, x: -40 }} transition={{ duration: 0.2 }} className="p-4 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-medium text-ink text-sm">
-                          {booking.guest_name}
-                        </span>
-                        <Badge variant="secondary" className={config.color}>
-                          <StatusIcon className="mr-1 h-3 w-3" />
-                          {isCheckedInStay ? t("checkedIn") : t(`status.${booking.status}`)}
-                        </Badge>
-                      </div>
-                      {/* Phones: one line each for dates, house and amounts; from sm they share a wrapping row. */}
-                      <div className="flex flex-col gap-1 text-xs text-ink-2 sm:flex-row sm:flex-wrap sm:gap-x-3">
-                        <span className="flex items-center gap-1.5 text-ink">
-                          <CalendarDays className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          {fmtDateStr(booking.check_in, "d MMM yyyy", locale)} → {fmtDateStr(booking.check_out, "d MMM yyyy", locale)}
-                        </span>
-                        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <span>{booking.room_name}</span>
-                        {booking.group_id && (
-                          <span className="rounded-full bg-line px-2.5 py-0.5 text-xs font-medium text-ink-2">
-                            {t("groupBookingBadge")}
-                          </span>
-                        )}
-                        </span>
-                        <span className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
-                        <span className="font-medium text-ink">
-                          ฿{booking.total_price.toLocaleString()}
-                        </span>
-                        {booking.selected_options && booking.selected_options.length > 0 && (
-                          <span className="text-ink-2">
-                            {t("options")}: {booking.selected_options.map((o: { name: string }) => o.name).join(", ")}
-                          </span>
-                        )}
-                        {booking.payment_type === "deposit" && (
-                          <span className="text-ink-2">
-                            {t("amountPaid")}: ฿{(booking.amount_paid || 0).toLocaleString()}
-                          </span>
-                        )}
-                        {(booking.amount_paid || 0) < booking.total_price && (
-                          <span className="font-medium text-amber-700">
-                            {t("remainingBalance")}: ฿{(booking.total_price - (booking.amount_paid || 0)).toLocaleString()}
-                          </span>
-                        )}
-                        </span>
-                      </div>
-                      <p className="text-xs text-ink-2">
-                        ID: {booking.id.slice(0, 8)}
-                      </p>
-
-                      {/* Confirmed + not checked in */}
-                      {booking.status === "confirmed" && !booking.checked_in_at && (
-                        <div className="mt-2 pt-2 border-t border-line space-y-2">
-                          {showCheckInOutActions && (
-                            booking.check_in > billingTodayStr() ? (
-                              // Before the stay the button stays visible but disabled, with the day it opens.
-                              <div className="space-y-1.5">
-                                <Button
-                                  className="h-11 w-full rounded-full bg-pine text-white hover:bg-pine-hover"
-                                  disabled
-                                  aria-describedby={`checkin-from-${booking.id}`}
-                                >
-                                  <LogIn className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                                  {t("checkIn")}
-                                </Button>
-                                <p id={`checkin-from-${booking.id}`} className="text-center text-xs text-ink-2">
-                                  {t("checkInFrom", { date: fmtDateStr(booking.check_in, "d MMM yyyy", locale) })}
-                                </p>
-                              </div>
-                            ) : confirmingCheckInId === booking.id ? (
-                              <div className="space-y-3 rounded-xl bg-mist p-3">
-                                <p className="text-sm font-medium text-ink">
-                                  {t("checkInConfirmTitle", { house: booking.room_name })}
-                                </p>
-                                <div className="flex flex-col-reverse gap-2 sm:flex-row">
-                                  <Button
-                                    variant="outline"
-                                    className="h-11 flex-1 rounded-full border-line bg-white"
-                                    onClick={() => setConfirmingCheckInId(null)}
-                                    disabled={checkingIn === booking.id}
-                                  >
-                                    {t("checkInNotYet")}
-                                  </Button>
-                                  <Button
-                                    className="h-11 flex-1 rounded-full bg-pine text-white hover:bg-pine-hover"
-                                    onClick={() => handleCheckin(booking.id, booking.guest_email, "checkin")}
-                                    disabled={checkingIn === booking.id}
-                                  >
-                                    {checkingIn === booking.id ? (
-                                      <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />
-                                    ) : (
-                                      <LogIn className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                                    )}
-                                    {t("checkInConfirm")}
-                                  </Button>
-                                </div>
-                              </div>
-                            ) : (
-                              <Button
-                                className="h-11 w-full rounded-full bg-pine text-white hover:bg-pine-hover"
-                                onClick={() => setConfirmingCheckInId(booking.id)}
-                              >
-                                <LogIn className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                                {t("checkIn")}
-                              </Button>
-                            )
-                          )}
-
-                          {showCheckInOutActions && cancellationDays > 0 && (() => {
-                            const today = new Date();
-                            today.setHours(0, 0, 0, 0);
-                            const checkInDate = new Date(booking.check_in);
-                            checkInDate.setHours(0, 0, 0, 0);
-                            const daysUntil = Math.floor((checkInDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-                            return daysUntil >= cancellationDays;
-                          })() && (
-                            cancellingId === booking.id ? (
-                              <div className="space-y-2 rounded-xl bg-red-50 p-3">
-                                <p className="text-sm font-medium text-red-700">{t("cancelConfirmDesc")}</p>
-                                <Textarea
-                                  value={cancelReason}
-                                  onChange={(e) => setCancelReason(e.target.value)}
-                                  placeholder={t("cancelReasonPlaceholder")}
-                                  aria-label={t("cancelReasonPlaceholder")}
-                                  rows={2}
-                                  className="border-line-strong bg-white placeholder:text-ink-3 text-base sm:text-sm"
-                                />
-                                <div className="flex flex-col-reverse gap-2 sm:flex-row">
-                                  <Button
-                                    variant="outline"
-                                    className="h-11 flex-1 rounded-full border-line bg-white"
-                                    onClick={() => { setCancellingId(null); setCancelReason(""); }}
-                                    disabled={submittingCancel}
-                                  >
-                                    {t("cancelKeepBooking")}
-                                  </Button>
-                                  <Button
-                                    variant="destructive"
-                                    className="h-11 flex-1 rounded-full"
-                                    onClick={() => handleCancelBooking(booking.id)}
-                                    disabled={submittingCancel}
-                                  >
-                                    {submittingCancel ? (
-                                      <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />
-                                    ) : (
-                                      <XCircle className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                                    )}
-                                    {t("cancelConfirmButton")}
-                                  </Button>
-                                </div>
-                              </div>
-                            ) : (
-                              <Button
-                                variant="outline"
-                                className="h-11 w-full rounded-full border-line text-destructive hover:bg-red-50 hover:text-destructive"
-                                onClick={() => setCancellingId(booking.id)}
-                              >
-                                <XCircle className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                                {t("cancelBooking")}
-                              </Button>
-                            )
-                          )}
-
-                          {booking.pending_date_change && (
-                            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
-                              <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800 mb-1">
-                                <Clock className="h-3.5 w-3.5" />
-                                {t("dateChangePending")}
-                              </div>
-                              <p className="text-xs text-amber-800">
-                                {t("dateChangePendingDesc", {
-                                  checkIn: fmtDateStr(booking.pending_date_change.new_check_in, "d MMM yyyy", locale),
-                                  checkOut: fmtDateStr(booking.pending_date_change.new_check_out, "d MMM yyyy", locale),
-                                })}
-                              </p>
-                              {booking.pending_date_change.new_room_id && booking.pending_date_change.new_room_id !== booking.room_id && (
-                                <p className="text-xs text-amber-800">
-                                  {t("dateChangePendingRoom", {
-                                    oldRoom: booking.room_name,
-                                    newRoom: booking.pending_date_change.new_room_name || "—",
-                                  })}
-                                </p>
-                              )}
-                            </div>
-                          )}
-
-                          {showChangeBookingActions && !booking.pending_date_change && (
-                            <Button
-                              variant="outline"
-                              className="h-11 w-full rounded-full border-line text-ink hover:bg-mist"
-                              onClick={() => {
-                                setChangingDatesId(booking.id);
-                                setDcSelectedRoomId(booking.room_id);
-                                fetchDisabledDates(booking);
-                                fetchRoomsForHomestay();
-                              }}
-                            >
-                              <ArrowRightLeft className="mr-1.5 h-3.5 w-3.5" />
-                              {t("changeDates")}
-                            </Button>
-                          )}
-                        </div>
-                      )}
-
-                      {showChangeBookingActions && !(booking.status === "confirmed" && !booking.checked_in_at) && (
-                        <p className="mt-2 border-t border-line pt-3 text-xs text-ink-2">{t("dcNotChangeable")}</p>
-                      )}
-
-                      {/* Confirmed + checked in + not checked out */}
-                      {showCheckInOutActions && isCheckedInStay && booking.checked_in_at && (
-                        <div className="mt-2 space-y-3 border-t border-line pt-3">
-                          <p className="flex items-center gap-1.5 text-sm text-ink-2">
-                            <CheckCircle2 className="h-4 w-4 text-pine" aria-hidden="true" />
-                            {t("checkedInAt", { time: fmtDate(new Date(booking.checked_in_at), "d MMM yyyy HH:mm", locale) })}
-                          </p>
-
-                          {balanceDue > 0 && (
-                            <div className="space-y-3">
-                              <p id={`balance-due-${booking.id}`} className="text-sm font-medium text-ink">
-                                {t("balanceBeforeCheckout")}
-                              </p>
-
-                              {payingBalanceId === booking.id ? (
-                                <div className="space-y-3">
-                                  {!balancePayMethod && (
-                                    <div className="flex flex-col gap-2 sm:flex-row">
-                                      {promptpayId && (
-                                        <Button
-                                          variant="outline"
-                                          className="h-11 flex-1 rounded-full border-line"
-                                          onClick={() => setBalancePayMethod("transfer")}
-                                        >
-                                          <CreditCard className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                                          {t("payViaTransfer")}
-                                        </Button>
-                                      )}
-                                      <Button
-                                        variant="outline"
-                                        className="h-11 flex-1 rounded-full border-line"
-                                        onClick={() => setBalancePayMethod("cash")}
-                                      >
-                                        <Banknote className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                                        {t("payViaCash")}
-                                      </Button>
-                                    </div>
-                                  )}
-
-                                  {balancePayMethod === "transfer" && promptpayId && (
-                                    <div className="space-y-3">
-                                      {paymentDisplay === "bank" && bankName && bankAccountNumber && bankAccountName ? (
-                                        <div className="space-y-1.5 rounded-xl bg-mist p-3">
-                                          <div className="flex justify-between text-sm">
-                                            <span className="text-ink-2">{t("bankTransferTitle")}</span>
-                                            <span className="font-medium text-ink">{bankName}</span>
-                                          </div>
-                                          <div className="flex justify-between text-sm">
-                                            <span className="text-ink-2">{t("bankAccountNo")}</span>
-                                            <span className="font-mono font-medium text-ink">{bankAccountNumber}</span>
-                                          </div>
-                                          <div className="flex justify-between text-sm">
-                                            <span className="text-ink-2">{t("bankAccountHolderName")}</span>
-                                            <span className="font-medium text-ink">{bankAccountName}</span>
-                                          </div>
-                                        </div>
-                                      ) : (
-                                        <div className="flex justify-center">
-                                          <div className="rounded-xl border border-line bg-white p-3">
-                                            <QRCodeSVG
-                                              value={generatePayload(promptpayId, { amount: balanceDue })}
-                                              size={160}
-                                              level="M"
-                                            />
-                                          </div>
-                                        </div>
-                                      )}
-                                      <p className="text-center text-lg font-semibold tabular-nums text-ink">
-                                        ฿{balanceDue.toLocaleString()}
-                                      </p>
-                                      <input
-                                        ref={balanceFileRef}
-                                        type="file"
-                                        accept="image/*"
-                                        className="hidden"
-                                        onChange={(e) => {
-                                          const f = e.target.files?.[0] || null;
-                                          setBalanceSlipFile(f);
-                                          setBalanceSlipPreview(f ? URL.createObjectURL(f) : null);
-                                        }}
-                                      />
-                                      {balanceSlipPreview ? (
-                                        <div className="space-y-3 text-center">
-                                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                                          <img src={balanceSlipPreview} alt={t("slipPreview")} className="mx-auto max-h-40 rounded-lg" />
-                                          <div className="flex justify-center gap-2">
-                                            <Button
-                                              variant="outline"
-                                              className="h-11 rounded-full border-line"
-                                              onClick={() => {
-                                                if (balanceFileRef.current) balanceFileRef.current.value = "";
-                                                balanceFileRef.current?.click();
-                                              }}
-                                            >
-                                              <ArrowRightLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                                              {t("changeSlip")}
-                                            </Button>
-                                            <Button
-                                              variant="outline"
-                                              className="h-11 rounded-full border-line text-destructive hover:bg-red-50 hover:text-destructive"
-                                              onClick={() => {
-                                                setBalanceSlipFile(null);
-                                                setBalanceSlipPreview(null);
-                                                if (balanceFileRef.current) balanceFileRef.current.value = "";
-                                              }}
-                                            >
-                                              <XCircle className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                                              {t("removeSlip")}
-                                            </Button>
-                                          </div>
-                                          <Button
-                                            className="h-11 w-full rounded-full bg-pine text-white hover:bg-pine-hover"
-                                            onClick={() => handlePayBalance(booking)}
-                                            disabled={submittingBalance}
-                                          >
-                                            {submittingBalance ? (
-                                              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />
-                                            ) : (
-                                              <CreditCard className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                                            )}
-                                            {t("payRemaining", { amount: balanceDue.toLocaleString() })}
-                                          </Button>
-                                        </div>
-                                      ) : (
-                                        <Button
-                                          variant="outline"
-                                          className="h-11 w-full rounded-full border-line"
-                                          onClick={() => balanceFileRef.current?.click()}
-                                        >
-                                          <Upload className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                                          {t("uploadSlip")}
-                                        </Button>
-                                      )}
-                                    </div>
-                                  )}
-
-                                  {/* Cash is recorded by the host (/dashboard/checkins), not by the guest. */}
-                                  {balancePayMethod === "cash" && (
-                                    <p role="status" className="rounded-xl bg-mist p-3 text-sm leading-relaxed text-ink-2">
-                                      {t("cashHandToHost", { amount: balanceDue.toLocaleString() })}
-                                    </p>
-                                  )}
-                                </div>
-                              ) : (
-                                <Button
-                                  className="h-11 w-full rounded-full bg-pine text-white hover:bg-pine-hover"
-                                  onClick={() => { setPayingBalanceId(booking.id); setBalancePayMethod(null); }}
-                                >
-                                  <CreditCard className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                                  {t("payRemaining", { amount: balanceDue.toLocaleString() })}
-                                </Button>
-                              )}
-                            </div>
-                          )}
-
-                          {/* Shown while a balance is due too, disabled, so the guest sees the step after paying. */}
-                          <Button
-                            variant={balanceDue > 0 ? "outline" : "default"}
-                            className={balanceDue > 0 ? "h-11 w-full rounded-full border-line" : "h-11 w-full rounded-full bg-pine text-white hover:bg-pine-hover"}
-                            onClick={() => handleCheckin(booking.id, booking.guest_email, "checkout")}
-                            disabled={balanceDue > 0 || checkingIn === booking.id}
-                            aria-describedby={balanceDue > 0 ? `balance-due-${booking.id}` : undefined}
-                          >
-                            {checkingIn === booking.id ? (
-                              <Loader2 className="mr-1.5 h-4 w-4 animate-spin" aria-hidden="true" />
-                            ) : (
-                              <LogOut className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                            )}
-                            {t("checkOut")}
-                          </Button>
-                        </div>
-                      )}
-
-                      {/* Completed → review */}
-                      {showCheckInOutActions && booking.status === "completed" && (
-                        <div className="mt-2 pt-2 border-t border-line">
-                          {booking.has_review ? (
-                            <Badge variant="secondary" className="bg-pine-mist text-pine">
-                              <CheckCircle2 className="mr-1 h-3 w-3" />
-                              {tr("reviewed")}
-                            </Badge>
-                          ) : (
-                            <Button
-                              variant="outline"
-                              className="h-11 w-full rounded-full border-line"
-                              onClick={() => {
-                                setReviewingBookingId(booking.id);
-                                setReviewingGuestEmail(booking.guest_email);
-                              }}
-                            >
-                              <MessageSquare className="mr-1.5 h-4 w-4" aria-hidden="true" />
-                              {tr("writeReview")}
-                            </Button>
-                          )}
-                        </div>
-                      )}
-                    </motion.div>
-                  ) : (
-                    <motion.div key="calendar" initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 40 }} transition={{ duration: 0.25 }} className="p-4 space-y-3">
-                      <div className="flex items-center gap-2">
-                        <button type="button" onClick={resetDateChangeState} aria-label={t("cancelDateChange")} className="-ml-2 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-mist-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"><ArrowLeft size={18} aria-hidden="true" /></button>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-sm font-medium text-ink">{t("changeDatesDesc")}</p>
-                          <p className="text-xs text-ink-2 truncate">
-                            {booking.room_name} · {fmtDateStr(booking.check_in, "d MMM", locale)} → {fmtDateStr(booking.check_out, "d MMM", locale)} · ฿{booking.total_price.toLocaleString()}
-                          </p>
-                        </div>
-                      </div>
-
-                      {dcRooms.length > 1 && (
-                        <div>
-                          <label htmlFor={`dc-house-${booking.id}`} className="mb-1.5 block text-xs font-medium text-ink-2">{t("selectRoom")}</label>
-                          <select
-                            id={`dc-house-${booking.id}`}
-                            className="h-11 w-full rounded-xl border border-line-strong bg-white px-3 text-base text-ink sm:text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
-                            value={dcSelectedRoomId || ""}
-                            onChange={(e) => {
-                              const newRoomId = e.target.value;
-                              dcPreviewSeq.current += 1;
-                              setDcPreviewLoading(false);
-                              setDcSelectedRoomId(newRoomId);
-                              setDateRange(undefined);
-                              setDateChangePriceInfo(null);
-                              setDateChangeSlipFile(null);
-                              setDateChangeSlipPreview(null);
-                              setNoRefundConfirmed(false);
-                              setDcPhoneSlipReceived(false);
-                              setDcCrossedNight(null);
-                              fetchDisabledDates(booking, newRoomId);
-                            }}
-                          >
-                            {dcRooms.map((r) => (
-                              <option key={r.id} value={r.id}>
-                                {r.name}{r.id === booking.room_id ? ` (${t("currentRoom")})` : ""}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-
-                      {dcLoadingAvailability && (
-                        <div className="flex items-center justify-center gap-2 py-4 text-xs text-ink-2">
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        </div>
-                      )}
-                      <div className="flex justify-center">
-                        <Calendar
-                          mode="range"
-                          selected={dateRange}
-                          onSelect={(range, triggerDate) => {
-                            const blocker =
-                              range?.from && range?.to
-                                ? firstUnavailableNight(dcDisabledDates, range.from, range.to)
-                                : null;
-                            // Beyond a night nobody can sleep in. Ignoring the tap
-                            // would strand the guest — react-day-picker turns a tap
-                            // on any earlier day into a range ENDING on the pending
-                            // check-in — so restart on the tapped day and say why.
-                            setDcCrossedNight(blocker);
-                            setDateRange(blocker ? { from: triggerDate, to: undefined } : range);
-                            setDateChangePriceInfo(null);
-                            setDateChangeSlipFile(null);
-                            setDateChangeSlipPreview(null);
-                            setNoRefundConfirmed(false);
-                            setDcPhoneSlipReceived(false);
-                            if (!blocker && range?.from && range?.to && range.to > range.from) {
-                              fetchDcPreview(booking, range.from, range.to);
-                            } else {
-                              dcPreviewSeq.current += 1;
-                              setDcPreviewLoading(false);
-                            }
-                          }}
-                          locale={locale === "th" ? thLocale : undefined}
-                          captionLayout="dropdown"
-                          startMonth={startOfToday()}
-                          endMonth={addMonths(startOfToday(), 12)}
-                          formatters={locale === "th" ? {
-                            formatMonthDropdown: (date) =>
-                              date.toLocaleDateString("th-TH", { month: "long" }),
-                            formatYearDropdown: (date) =>
-                              String(date.getFullYear() + 543),
-                          } : undefined}
-                          disabled={[{ before: new Date() }, isDcDayDisabled]}
-                          numberOfMonths={1}
-                          className="bg-white"
-                        />
-                      </div>
-
-                      {dcCrossedNight && (
-                        <div
-                          role="alert"
-                          className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-left"
-                        >
-                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                          <div>
-                            <p className="text-xs font-bold text-amber-900">{t("crossBookedTitle")}</p>
-                            <p className="mt-0.5 text-xs text-amber-800">
-                              {t("crossBookedDesc", {
-                                date: fmtDateStr(dcCrossedNight, "d MMM", locale),
-                                newDate: dateRange?.from ? fmtDate(dateRange.from, "d MMM", locale) : "",
-                              })}
-                            </p>
-                          </div>
-                        </div>
-                      )}
-
-                      {dateRange?.from && dateRange?.to && (
-                        <div className="space-y-2">
-                          <div className="grid grid-cols-2 gap-2 text-sm">
-                            <div className="rounded-xl bg-mist p-3">
-                              <span className="text-xs text-ink-2">{t("currentDates")}</span>
-                              <p className="font-medium text-ink">
-                                {fmtDateStr(booking.check_in, "d MMM", locale)} → {fmtDateStr(booking.check_out, "d MMM", locale)}
-                              </p>
-                            </div>
-                            <div className="rounded-xl bg-mist p-3">
-                              <span className="text-xs text-ink-2">{t("newDates")}</span>
-                              <p className="font-medium text-ink">
-                                {fmtDate(dateRange.from, "d MMM", locale)} → {fmtDate(dateRange.to, "d MMM", locale)}
-                              </p>
-                            </div>
-                          </div>
-
-                          {dcPreviewLoading && (
-                            <div role="status" className="flex items-center gap-2 rounded-xl bg-mist p-3 text-xs text-ink-2">
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                              {t("dcPriceLoading")}
-                            </div>
-                          )}
-
-                          {dateChangePriceInfo && !dcPreviewLoading && (
-                            <div className="space-y-2">
-                              <div ref={dcSummaryRef} tabIndex={-1} aria-label={t("dcPriceSummary")} className="scroll-mt-20 rounded-xl bg-mist p-3 text-sm tabular-nums space-y-1.5 focus-visible:outline-2 focus-visible:outline-pine">
-                                <div className="flex justify-between">
-                                  <span className="text-ink-2">{t("originalPrice")}</span>
-                                  <span>฿{booking.total_price.toLocaleString()}</span>
-                                </div>
-                                <div className="flex justify-between">
-                                  <span className="text-ink-2">{t("newPrice")}</span>
-                                  <span className="font-medium">฿{dateChangePriceInfo.new_total_price.toLocaleString()}</span>
-                                </div>
-                                {dateChangePriceInfo.price_difference !== 0 && (
-                                  <div className="flex justify-between font-medium">
-                                    <span className="text-ink-2">{t("priceDifference")}</span>
-                                    <span className="text-ink">
-                                      {dateChangePriceInfo.price_difference > 0 ? "+" : ""}฿{dateChangePriceInfo.price_difference.toLocaleString()}
-                                    </span>
-                                  </div>
-                                )}
-                                <div className="mt-1.5 space-y-1.5 border-t border-line pt-1.5">
-                                  <div className="flex justify-between">
-                                    <span className="text-ink-2">{t("amountPaid")}</span>
-                                    <span>฿{dateChangePriceInfo.amount_paid.toLocaleString()}</span>
-                                  </div>
-                                  {dcEffectiveAdditional > 0 && (
-                                    <div className="flex justify-between text-base font-semibold text-ink">
-                                      <span>{t("additionalPaymentShort")}</span>
-                                      <span>฿{dcEffectiveAdditional.toLocaleString()}</span>
-                                    </div>
-                                  )}
-                                  {Math.max(0, dateChangePriceInfo.new_total_price - dateChangePriceInfo.amount_paid - dcEffectiveAdditional) > 0 && (
-                                    <div className="flex justify-between font-medium">
-                                      <span className="text-ink-2">{t("dcBalanceAtCheckin")}</span>
-                                      <span>฿{Math.max(0, dateChangePriceInfo.new_total_price - dateChangePriceInfo.amount_paid - dcEffectiveAdditional).toLocaleString()}</span>
-                                    </div>
-                                  )}
-                                </div>
-                              </div>
-                              {dateChangePriceInfo.deposit_available && dcEffectiveAdditional > 0 && (
-                                <div className="space-y-1.5">
-                                  <p className="text-xs font-medium text-ink-2">{t("dcPaymentOptionTitle")}</p>
-                                  <div className="grid grid-cols-2 gap-2">
-                                    <button type="button" onClick={() => { setDcPaymentOption("deposit"); setDateChangeSlipFile(null); setDateChangeSlipPreview(null); setDcPhoneSlipReceived(false); }}
-                                      className={`rounded-xl border p-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine ${dcPaymentOption === "deposit" ? "border-pine bg-pine-mist" : "border-line hover:border-line-strong"}`}>
-                                      <p className="font-bold text-ink">{t("paymentDeposit")}</p>
-                                      <p className="font-semibold tabular-nums text-ink">฿{Math.max(0, dateChangePriceInfo.new_deposit - dateChangePriceInfo.amount_paid).toLocaleString()}</p>
-                                      <p className="mt-0.5 text-xs text-ink-2">{t("dcDepositDesc", { balance: Math.max(0, dateChangePriceInfo.new_total_price - dateChangePriceInfo.amount_paid - Math.max(0, dateChangePriceInfo.new_deposit - dateChangePriceInfo.amount_paid)).toLocaleString() })}</p>
-                                    </button>
-                                    <button type="button" onClick={() => { setDcPaymentOption("full"); setDateChangeSlipFile(null); setDateChangeSlipPreview(null); setDcPhoneSlipReceived(false); }}
-                                      className={`rounded-xl border p-3 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine ${dcPaymentOption === "full" ? "border-pine bg-pine-mist" : "border-line hover:border-line-strong"}`}>
-                                      <p className="font-bold text-ink">{t("paymentFull")}</p>
-                                      <p className="font-semibold tabular-nums text-ink">฿{dateChangePriceInfo.full_outstanding.toLocaleString()}</p>
-                                      <p className="mt-0.5 text-xs text-ink-2">{t("dcFullDesc")}</p>
-                                    </button>
-                                  </div>
-                                </div>
-                              )}
-                              {dcEffectiveAdditional === 0 && dateChangePriceInfo.price_difference >= 0 && (
-                                <div className="rounded-xl bg-pine-mist p-3">
-                                  <p className="text-xs text-pine">{t("dcNoPaymentNeeded")}</p>
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          {dateChangePriceInfo && dcEffectiveAdditional === 0 && dateChangePriceInfo.price_difference < 0 && (
-                            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
-                              <input
-                                type="checkbox"
-                                checked={noRefundConfirmed}
-                                onChange={(e) => setNoRefundConfirmed(e.target.checked)}
-                                className="mt-0.5 h-5 w-5 shrink-0 accent-pine"
-                              />
-                              <span>{t("noRefundWarning", { amount: Math.abs(dateChangePriceInfo.price_difference).toLocaleString() })}</span>
-                            </label>
-                          )}
-
-                          {dateChangePriceInfo && dcEffectiveAdditional > 0 && promptpayId && (
-                            <div className="space-y-2">
-                              <input
-                                ref={dateChangeFileRef}
-                                type="file"
-                                accept="image/*"
-                                className="hidden"
-                                onChange={(e) => {
-                                  const f = e.target.files?.[0] || null;
-                                  setDateChangeSlipFile(f);
-                                  setDateChangeSlipPreview(f ? URL.createObjectURL(f) : null);
-                                }}
-                              />
-                              {dateChangeSlipPreview || dcPhoneSlipReceived ? (
-                                <div className="text-center space-y-2">
-                                  {dateChangeSlipPreview && (
-                                    /* eslint-disable-next-line @next/next/no-img-element */
-                                    <img src={dateChangeSlipPreview} alt="Slip" className="mx-auto max-h-32 rounded-lg" />
-                                  )}
-                                  <div className="flex justify-center gap-2">
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      className="text-xs"
-                                      onClick={() => {
-                                        if (dateChangeFileRef.current) dateChangeFileRef.current.value = "";
-                                        dateChangeFileRef.current?.click();
-                                      }}
-                                    >
-                                      <ArrowRightLeft className="mr-1 h-3 w-3" />
-                                      {t("changeSlip")}
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      className="text-xs text-red-600 border-red-200 hover:bg-red-50"
-                                      onClick={() => {
-                                        setDateChangeSlipFile(null);
-                                        setDateChangeSlipPreview(null);
-                                        setDcPhoneSlipReceived(false);
-                                        if (dateChangeFileRef.current) dateChangeFileRef.current.value = "";
-                                      }}
-                                    >
-                                      <XCircle className="mr-1 h-3 w-3" />
-                                      {t("removeSlip")}
-                                    </Button>
-                                  </div>
-                                </div>
-                              ) : (
-                                <>
-                                  <div className="flex flex-col items-center gap-2">
-                                    {paymentDisplay === "bank" && bankName && bankAccountNumber && bankAccountName ? (
-                                      <div className="w-full rounded-xl bg-mist p-3 space-y-1.5">
-                                        <div className="flex justify-between text-sm">
-                                          <span className="text-ink-2">{t("bankTransferTitle")}</span>
-                                          <span className="font-medium text-ink">{bankName}</span>
-                                        </div>
-                                        <div className="flex justify-between text-sm">
-                                          <span className="text-ink-2">{t("bankAccountNo")}</span>
-                                          <span className="font-mono font-medium text-ink">{bankAccountNumber}</span>
-                                        </div>
-                                        <div className="flex justify-between text-sm">
-                                          <span className="text-ink-2">{t("bankAccountHolderName")}</span>
-                                          <span className="font-medium text-ink">{bankAccountName}</span>
-                                        </div>
-                                      </div>
-                                    ) : (
-                                      <>
-                                        <div ref={dcQrRef} className="rounded-xl border border-line bg-white p-3">
-                                          <QRCodeSVG
-                                            value={generatePayload(promptpayId, { amount: dcEffectiveAdditional })}
-                                            size={160}
-                                            level="M"
-                                          />
-                                        </div>
-                                        {isMobile && (
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              const container = dcQrRef.current;
-                                              if (!container) return;
-                                              const svgEl = container.querySelector("svg");
-                                              if (!svgEl) return;
-                                              const svgData = new XMLSerializer().serializeToString(svgEl);
-                                              const canvas = document.createElement("canvas");
-                                              const ctx = canvas.getContext("2d");
-                                              if (!ctx) return;
-                                              const img = new Image();
-                                              img.onload = () => {
-                                                canvas.width = img.width * 2;
-                                                canvas.height = img.height * 2;
-                                                ctx.fillStyle = "#ffffff";
-                                                ctx.fillRect(0, 0, canvas.width, canvas.height);
-                                                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                                                const link = document.createElement("a");
-                                                link.download = `promptpay-${dcEffectiveAdditional}.png`;
-                                                link.href = canvas.toDataURL("image/png");
-                                                link.click();
-                                              };
-                                              img.src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(svgData)));
-                                            }}
-                                            className="inline-flex h-11 items-center gap-1.5 rounded-full border border-line bg-white px-4 text-sm font-medium text-ink hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine"
-                                          >
-                                            <Download className="h-4 w-4" aria-hidden="true" />{t("saveQrImage")}
-                                          </button>
-                                        )}
-                                      </>
-                                    )}
-                                  </div>
-                                  <Button
-                                    variant="outline"
-                                    className="h-11 w-full rounded-full border-line"
-                                    onClick={() => dateChangeFileRef.current?.click()}
-                                  >
-                                    <Upload className="mr-1.5 h-3.5 w-3.5" />
-                                    {t("uploadSlip")}
-                                  </Button>
-                                  {!isMobile && (
-                                    <>
-                                      <div className="relative flex items-center gap-3 py-1">
-                                        <div className="flex-1 border-t border-line" />
-                                        <span className="text-xs font-medium text-ink-2">{t("orUploadFromPhone")}</span>
-                                        <div className="flex-1 border-t border-line" />
-                                      </div>
-                                      <div className="rounded-xl bg-mist p-3 text-center">
-                                        <p className="mb-2 text-xs text-ink-2">{t("scanToUpload")}</p>
-                                        <div className="mx-auto flex h-24 w-24 items-center justify-center rounded-lg border bg-white p-1">
-                                          <QRCodeSVG value={`${typeof window !== "undefined" ? window.location.origin : ""}/upload-slip/${dcUploadSessionId}`} size={80} level="M" />
-                                        </div>
-                                        <div className="mt-2 flex items-center justify-center gap-1.5 text-xs text-ink-2">
-                                          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />{t("waitingForPhoneUpload")}
-                                        </div>
-                                      </div>
-                                    </>
-                                  )}
-                                </>
-                              )}
-                            </div>
-                          )}
-
-                          <div className="flex flex-col-reverse gap-2 sm:flex-row">
-                            <Button
-                              variant="outline"
-                              className="h-11 flex-1 rounded-full border-line"
-                              onClick={resetDateChangeState}
-                              disabled={submittingDateChange}
-                            >
-                              {t("cancelDateChange")}
-                            </Button>
-                            <Button
-                              className="h-11 flex-1 rounded-full bg-pine text-white hover:bg-pine-hover"
-                              onClick={() => handleDateChangeSubmit(booking)}
-                              disabled={submittingDateChange || dcPreviewLoading || !isDcRangeValid || (dateChangePriceInfo !== null && dcEffectiveAdditional > 0 && !dateChangeSlipFile && !dcPhoneSlipReceived) || (dateChangePriceInfo !== null && dcEffectiveAdditional === 0 && dateChangePriceInfo.price_difference < 0 && !noRefundConfirmed)}
-                            >
-                              {submittingDateChange ? (
-                                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                              ) : (
-                                <ArrowRightLeft className="mr-1.5 h-3.5 w-3.5" />
-                              )}
-                              {dateChangePriceInfo && dcEffectiveAdditional > 0
-                                ? t("dcConfirmPaySubmit", { amount: dcEffectiveAdditional.toLocaleString() })
-                                : t("submitDateChange")}
-                            </Button>
-                          </div>
-                        </div>
-                      )}
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      {!loading && results.map((booking) => (
+        <section key={booking.id} className={`${TOOL_CARD} overflow-hidden`}>
+          <AnimatePresence mode="wait" initial={false}>
+            {showChangeBookingActions && changingDatesId === booking.id ? (
+              <motion.div key="calendar" initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 40 }} transition={{ duration: 0.25 }}>
+                {renderChangeForm(booking)}
+              </motion.div>
+            ) : (
+              <motion.div key="details" exit={{ opacity: 0, x: -40 }} transition={{ duration: 0.2 }}>
+                {renderBooking(booking)}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </section>
+      ))}
 
       <Dialog open={dcUnavailableModal !== null} onOpenChange={(o) => { if (!o) handleDcUnavailableClose(); }}>
-        <DialogContent showCloseButton={false} className="z-[70]" overlayClassName="z-[70]">
-          <DialogHeader>
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100">
-              <AlertTriangle className="h-6 w-6 text-amber-600" />
-            </div>
-            <DialogTitle className="text-center">
-              {dcUnavailableModal === "blocked" ? t("dcBlockedTitle") : t("dcUnavailableTitle")}
-            </DialogTitle>
-            <DialogDescription className="text-center text-ink-2">
-              {dcUnavailableModal === "blocked" ? t("dcBlockedDesc") : t("dcUnavailableDesc")}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button className="w-full bg-pine text-white hover:bg-pine-hover" onClick={handleDcUnavailableClose}>
-              {t("dcChooseDifferentDates")}
-            </Button>
-          </DialogFooter>
+        <DialogContent showCloseButton={false} className={TOOL_DIALOG} overlayClassName="z-[70]">
+          <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-amber-50">
+            <AlertTriangle aria-hidden className="size-6 text-amber-800" />
+          </span>
+          <DialogTitle className="mt-3 text-xl leading-normal font-bold text-balance text-ink">
+            {dcUnavailableModal === "blocked" ? t("dcBlockedTitle") : t("dcUnavailableTitle")}
+          </DialogTitle>
+          <DialogDescription className="mt-2 text-[15px] leading-relaxed text-balance text-ink-2">
+            <KeepWords>{dcUnavailableModal === "blocked" ? t("dcBlockedDesc") : t("dcUnavailableDesc")}</KeepWords>
+          </DialogDescription>
+          <button type="button" className={`${TOOL_PRIMARY} mt-5`} onClick={handleDcUnavailableClose}>
+            {t("dcChooseDifferentDates")}
+          </button>
         </DialogContent>
       </Dialog>
 
@@ -1611,5 +1332,107 @@ export function BookingSearchView({ mode, homestayId, promptpayId, cancellationD
         />
       )}
     </>
+  );
+}
+
+const CHIP = "inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold";
+
+function DateTile({ icon: Icon, label, children }: { icon: React.ElementType; label: string; children: string }) {
+  return (
+    <div className="rounded-xl bg-mist px-3.5 py-3">
+      <p className="flex items-center gap-1.5 text-[13px] text-ink-2">
+        <Icon aria-hidden className="size-4 shrink-0" />
+        {label}
+      </p>
+      <p className="mt-0.5 text-[15px] font-bold text-ink">{children}</p>
+    </div>
+  );
+}
+
+/** One line of a <dl>: the label on the left, the value on the right. */
+function Row({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-baseline justify-between gap-4">
+      <dt className="text-ink-2">{label}</dt>
+      <dd className="text-right font-medium text-ink tabular-nums">{children}</dd>
+    </div>
+  );
+}
+
+function PayOption({ on, title, amount, desc, onClick }: { on: boolean; title: string; amount: number; desc: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onClick}
+      className={`min-h-12 cursor-pointer rounded-xl border p-3.5 text-left transition-colors ${on ? "border-pine bg-pine-mist" : "border-line-strong bg-white hover:bg-mist"} ${TOOL_RING}`}
+    >
+      <span className="flex items-center justify-between text-[15px] font-bold text-ink">
+        {title}
+        {on && <CheckCircle2 aria-hidden className="size-5 text-pine" />}
+      </span>
+      <span className="block text-[15px] font-semibold text-ink tabular-nums">฿{amount.toLocaleString()}</span>
+      <span className="mt-0.5 block text-[13px] leading-normal text-ink-2"><KeepWords>{desc}</KeepWords></span>
+    </button>
+  );
+}
+
+/** Saves the QR on screen as a picture, for a banking app on the same phone. */
+function saveQrImage(container: HTMLElement | null, amount: number) {
+  const svgEl = container?.querySelector("svg");
+  if (!svgEl) return;
+  const svgData = new XMLSerializer().serializeToString(svgEl);
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const img = new Image();
+  img.onload = () => {
+    canvas.width = img.width * 2;
+    canvas.height = img.height * 2;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const link = document.createElement("a");
+    link.download = `promptpay-${amount}.png`;
+    link.href = canvas.toDataURL("image/png");
+    link.click();
+  };
+  img.src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(svgData)));
+}
+
+/** Where to send the money: the host's bank account when they show one, or a PromptPay QR that carries the amount. */
+function PayTo({ label, amount, promptpayId, bank, canSave = false }: {
+  /** What the payment is, over a bank account; a QR says it is a transfer. */
+  label: string;
+  amount: number;
+  promptpayId: string;
+  bank: { name: string; number: string; holder: string } | null;
+  canSave?: boolean;
+}) {
+  const t = useTranslations("bookingSearch");
+  const qrRef = useRef<HTMLDivElement>(null);
+  return (
+    <div className="rounded-xl border border-line p-4">
+      <p className="text-center text-sm text-ink-2">{bank ? label : t("payViaTransfer")}</p>
+      <p className="mt-0.5 text-center text-[26px] font-bold text-ink tabular-nums">฿{amount.toLocaleString()}</p>
+      {bank ? (
+        <dl className="mt-3 space-y-2 border-t border-line pt-3 text-sm">
+          <Row label={t("bankTransferTitle")}>{bank.name}</Row>
+          <Row label={t("bankAccountNo")}>{bank.number}</Row>
+          <Row label={t("bankAccountHolderName")}>{bank.holder}</Row>
+        </dl>
+      ) : (
+        <>
+          <div ref={qrRef} className="mx-auto mt-3 w-fit rounded-xl border border-line bg-white p-3">
+            <QRCodeSVG value={generatePayload(promptpayId, { amount })} size={152} level="M" />
+          </div>
+          {canSave && (
+            <div className="mt-1 text-center">
+              <button type="button" className={TOOL_LINK} onClick={() => saveQrImage(qrRef.current, amount)}>{t("saveQrImage")}</button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
   );
 }

@@ -22,7 +22,7 @@ colors:
   destructive: "oklch(0.577 0.245 27.325)"
   amber-50: "oklch(0.987 0.022 95.277)"
   amber-700: "oklch(0.555 0.163 48.998)"
-  # Mist Ridge (guest pages only: /, /[slug], /[slug]/book, /[slug]/change-booking, /[slug]/check-in-out, /[slug]/reviews). Dashboard and admin keep brand/earth.
+  # Mist Ridge (guest pages only: /, /[slug], /[slug]/book, /[slug]/change-booking, /[slug]/check-in-out, /[slug]/reviews, /upload-slip). Dashboard and admin keep brand/earth.
   mist: "#F3F4F1"
   mist-2: "#E9ECE7"
   pine-mist: "#E3EAE5"
@@ -268,9 +268,13 @@ surface.
 Owner's pick, 2026-11-13, from the `/[slug]` and `/book` prototypes
 (`.impeccable/mocks/proto/`); the platform home `/` joined on 2026-12-13
 (owner), and the guest's change-booking, check-in-out and reviews pages on
-2026-12-16 (owner, /book critique F32; colours only, the shared calendar
-keeps its own). Applies to the guest pages only; `brand` and
-`earth-*` stay for the host dashboard and admin.
+2026-12-16 (owner, /book critique F32; colours only), then in full with the
+slip upload page on 2026-12-24 (owner, from `guest-tools.html`; classes in
+`src/components/booking/tool-classes.ts`); `/about`, `/trust-safety` and
+`/host-guidelines` joined the same day (owner, from `about.html` and
+`info.html`; shell in `src/components/landing/info-page.tsx`), then `/legal`,
+`/recommender`, not-found and the guest error pages (`rest.html`). Applies to these pages only; `brand` and `earth-*` stay for
+the host dashboard and admin.
 
 - **Mist** `#F3F4F1` page background; **Paper** white for cards; **Pine Mist**
   `#E3EAE5` for the reviews band.

@@ -1550,3 +1550,59 @@ test.describe("a host who can't take bookings", () => {
     await expect(page.getByRole("link", { name: T.booking.bookHouse })).toHaveCount(0);
   });
 });
+
+test.describe("sending the slip from a phone", () => {
+  // Opened from the QR beside the slip upload; the checkout on the computer waits for it.
+  const SESSION = "3f2a9c1e-0000-4000-8000-0000000e2e00";
+  const S = T.slipUpload;
+  const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+  async function open(page: Page, context: Parameters<typeof startSession>[1], query: string, statuses: number[]) {
+    session = await startSession(page, context);
+    const sent: string[] = [];
+    await page.route("**/api/slip-upload/*", (route) => {
+      sent.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+      return route.fulfill({ status: statuses.shift() ?? 200, contentType: "application/json", body: "{}" });
+    });
+    await page.goto(`/upload-slip/${SESSION}${query}`);
+    return sent;
+  }
+  const choose = (page: Page) => page.locator('input[type="file"]').setInputFiles({ name: "slip.png", mimeType: "image/png", buffer: PNG });
+
+  test("names the homestay, sends the slip once, and says the computer still has to confirm", async ({ page, context }) => {
+    const slug = requireSlug();
+    const sent = await open(page, context, `?h=${slug}`, [200]);
+    await expect(page.getByRole("heading", { level: 1, name: S.title })).toBeVisible();
+    // The name comes from the homestay's row: the page says more than its title.
+    await expect(page.locator("h1 + p")).not.toBeEmpty();
+
+    await choose(page);
+    await page.getByRole("button", { name: S.send, exact: true }).click();
+    await expect(page.getByRole("heading", { name: S.doneTitle })).toBeVisible();
+    await expect(page.getByText(S.nextTitle)).toBeVisible();
+    expect(sent).toEqual([`POST /api/slip-upload/${SESSION}`]);
+  });
+
+  test("keeps the slip when sending fails, and sends it again", async ({ page, context }) => {
+    const sent = await open(page, context, "", [500, 200]);
+    // A host paying the platform has no homestay in the link: the same page, without a name.
+    await expect(page.locator("h1 + p")).toHaveCount(0);
+    await choose(page);
+    await page.getByRole("button", { name: S.send, exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: S.error })).toBeVisible();
+    await expect(page.getByRole("img", { name: T.bookingSearch.slipPreview })).toBeVisible();
+    await page.getByRole("button", { name: S.sendAgain }).click();
+    await expect(page.getByRole("heading", { name: S.doneTitle })).toBeVisible();
+    expect(sent).toHaveLength(2);
+  });
+
+  test("an unknown or made-up address is never shown", async ({ page, context }) => {
+    for (const h of ["no-such-homestay-e2e", encodeURIComponent("Call 0999999999 for a refund")]) {
+      await open(page, context, `?h=${h}`, []);
+      await expect(page.getByRole("heading", { level: 1, name: S.title })).toBeVisible();
+      await expect(page.locator("h1 + p")).toHaveCount(0);
+      await expect(page.getByText("0999999999")).toHaveCount(0);
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    }
+  });
+});
