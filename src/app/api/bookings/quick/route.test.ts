@@ -11,8 +11,10 @@ const h = vi.hoisted(() => ({
   getHostBlockState: vi.fn(),
   isHostBlocked: vi.fn(),
   computeRoomRateTotal: vi.fn(),
+  revalidateTag: vi.fn(),
 }));
 
+vi.mock("next/cache", () => ({ revalidateTag: h.revalidateTag }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerSupabaseClient: h.createServerSupabaseClient,
   createServiceRoleClient: h.createServiceRoleClient,
@@ -100,6 +102,11 @@ describe("POST /api/bookings/quick", () => {
         p_payment_slip_hash: expect.stringMatching(/^quick_\d+$/),
       }),
     );
+  });
+
+  it("clears the cached availability, so the next guest sees the dates taken", async () => {
+    await post(body());
+    expect(h.revalidateTag).toHaveBeenCalledWith(`booking-availability:${HOMESTAY_ID}`, { expire: 0 });
   });
 
   it("records the booking source the host chose", async () => {
@@ -357,6 +364,7 @@ describe("POST /api/bookings/quick", () => {
       const { status, body: result } = await readJson(await post(body()));
       expect(status).toBe(expected);
       expect(result).toEqual({ error: message });
+      expect(h.revalidateTag).not.toHaveBeenCalled();
     });
 
     it("reports 500 for any other database failure", async () => {

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "./route";
 import { signIn, signOut } from "../../../../../../test/helpers/auth";
 import { makeRequest, readJson } from "../../../../../../test/helpers/request";
+import type { QueryResponse } from "../../../../../../test/helpers/supabase";
 
 const h = vi.hoisted(() => ({
   createServerSupabaseClient: vi.fn(),
@@ -10,9 +11,11 @@ const h = vi.hoisted(() => ({
   deductCommission: vi.fn(),
   getHostBlockState: vi.fn(),
   isHostBlocked: vi.fn(),
+  revalidateTag: vi.fn(),
   afterCallbacks: [] as Array<() => unknown>,
 }));
 
+vi.mock("next/cache", () => ({ revalidateTag: h.revalidateTag }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerSupabaseClient: h.createServerSupabaseClient,
   createServiceRoleClient: h.createServiceRoleClient,
@@ -53,8 +56,9 @@ const REQUEST = {
 };
 const BOOKING = { id: "bk-1", homestay_id: "hs-1", room_id: null, commission_base: null, amount_paid: 3000 };
 
-function mockClient(plan_type: string) {
+function mockClient(plan_type: string, rpc: QueryResponse = {}) {
   return signIn(h, {
+    rpc: { approve_date_change_atomic: rpc },
     tables: {
       date_change_requests: { data: REQUEST },
       bookings: { data: BOOKING },
@@ -98,6 +102,18 @@ describe("POST /api/bookings/change-dates/approve — commission", () => {
     expect(res.status).toBe(200);
     expect(h.refundCommission).not.toHaveBeenCalled();
     expect(h.deductCommission).not.toHaveBeenCalled();
+  });
+
+  it("clears the cached availability, so the next guest sees the new dates taken", async () => {
+    mockClient("commission");
+    await approve();
+    expect(h.revalidateTag).toHaveBeenCalledWith("booking-availability:hs-1", { expire: 0 });
+  });
+
+  it("leaves the cache alone when the dates are taken", async () => {
+    mockClient("commission", { error: { message: "DATES_UNAVAILABLE" } });
+    expect((await approve()).status).toBe(409);
+    expect(h.revalidateTag).not.toHaveBeenCalled();
   });
 
   it("turns away a signed-out caller", async () => {

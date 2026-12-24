@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { isValidPhone } from "@/lib/utils";
+import { guestPageTags } from "@/lib/guest-page-tags";
 
 const schema = z.object({
   phone: z.string().refine(isValidPhone).optional(),
@@ -52,6 +54,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, updated });
     }
 
+    const pageTags = await guestPageTags(sc, host.id);
     const { error } = await sc
       .from("hosts")
       .update({ ...update, updated_by: host.name } as never)
@@ -60,6 +63,7 @@ export async function POST(req: NextRequest) {
       console.error("[SetupProfile] Update error:", error);
       return NextResponse.json({ error: "Failed to save" }, { status: 500 });
     }
+    for (const tag of pageTags) revalidateTag(tag, { expire: 0 });
 
     return NextResponse.json({ success: true, updated });
   } catch (error) {

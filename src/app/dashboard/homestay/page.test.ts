@@ -2,14 +2,15 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createSupabaseMock } from "../../../../test/helpers/supabase";
+import { createSupabaseMock, type QueryResponse } from "../../../../test/helpers/supabase";
 
-const h = vi.hoisted(() => ({ createClient: vi.fn() }));
+const h = vi.hoisted(() => ({ createClient: vi.fn(), refreshGuestPages: vi.fn() }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key, useLocale: () => "th" }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/homestay", useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("next/image", () => ({ default: () => null }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: h.createClient }));
 vi.mock("@/lib/history-log-client", () => ({ logClientEvent: vi.fn() }));
+vi.mock("@/lib/refresh-guest-pages", () => ({ refreshGuestPages: h.refreshGuestPages }));
 
 import Page from "./page";
 
@@ -18,7 +19,7 @@ import Page from "./page";
 let container: HTMLDivElement;
 let root: Root;
 
-async function render(tables: Record<string, { data?: unknown; error?: unknown }>) {
+async function render(tables: Record<string, QueryResponse | QueryResponse[]>) {
   h.createClient.mockReturnValue(createSupabaseMock({ user: { id: "owner-1" }, tables: { hosts: { data: { id: "host-1", name: "Doi" } }, ...tables } }));
   await act(async () => root.render(createElement(Page)));
   await act(async () => {});
@@ -66,6 +67,36 @@ describe("HomestayPage: when loading fails", () => {
     await render({ homestays: { data: null } });
     expect(container.querySelector("[role=alert]")).toBeNull();
     expect(container.textContent).toContain("createTitle");
+  });
+});
+
+// The deposit is what a guest pays now. It is written from the browser, so the page asks the server to clear the guests' cached copy.
+describe("HomestayPage: guests see a change at once", () => {
+  const homestays = { data: { id: "hs-1", slug: "baan", name: "Baan", description: "Hills", location: "Chiang Mai" } };
+  const save = async () => {
+    const tagline = container.querySelector<HTMLInputElement>("#homestay-tagline")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(tagline, "New");
+      tagline.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "save");
+    if (!button) throw new Error("save button not found");
+    await act(async () => button.click());
+    await act(async () => {});
+  };
+
+  it("after the settings are saved", async () => {
+    await render({ homestays });
+    expect(h.refreshGuestPages).not.toHaveBeenCalled();
+    await save();
+    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+  });
+
+  it("even when the deposit half of the save fails, since the homestay half is written", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await render({ homestays, hosts: [{ data: { id: "host-1", name: "Doi" } }, { error: { message: "boom" } }] });
+    await save();
+    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
   });
 });
 

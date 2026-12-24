@@ -84,7 +84,11 @@ const PAGE_HOST_COLUMNS = [
  * blocks live, and the booking form refetches availability on mount.
  */
 export const getHomestayData = cache((slug: string, locale: SupportedLocale) =>
-  unstable_cache(() => loadHomestayData(slug, locale), ["homestay-page", slug, locale], { revalidate: 30 })(),
+  unstable_cache(() => loadHomestayData(slug, locale), ["homestay-page", slug, locale], {
+    revalidate: 30,
+    // Cleared when a host changes blocked dates, prices, the deposit or the account guests pay into.
+    tags: [`homestay-page:${slug}`],
+  })(),
 );
 
 async function loadHomestayData(slug: string, locale: SupportedLocale) {

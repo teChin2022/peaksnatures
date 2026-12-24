@@ -39,7 +39,7 @@ beforeEach(() => {
 describe("landing data", () => {
   // Every page reads the locale cookie, so `revalidate` never applies; this cache is the only one.
   it("is cached for 60s", () => {
-    expect(cacheCalls).toEqual([[loadLandingRows, ["landing-rows"], { revalidate: 60 }]]);
+    expect(cacheCalls).toEqual([[loadLandingRows, ["landing-rows"], { revalidate: 60, tags: ["landing-rows"] }]]);
   });
 
   // The cache stores JSON: a Set would come back as {} and list a past-due host as payable.

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
+import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
 import type { Booking, Host } from "@/types/database";
@@ -182,6 +183,8 @@ export async function POST(req: NextRequest) {
       console.error("[HostChangeDates] RPC error:", rpcError);
       return NextResponse.json({ error: "Failed to change booking" }, { status: 500 });
     }
+
+    revalidateTag(`booking-availability:${booking.homestay_id}`, { expire: 0 });
 
     after(async () => {
       await logEvent({

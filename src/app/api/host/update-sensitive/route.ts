@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { revalidateTag } from "next/cache";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { pinAttemptKey, pinAttemptLimit } from "@/lib/security-pin";
 import bcrypt from "bcryptjs";
 import { logEvent, EventType } from "@/lib/history-log";
+import { guestPageTags } from "@/lib/guest-page-tags";
 
 function maskEmail(email: string): string {
   const [local, domain] = email.split("@");
@@ -78,6 +80,7 @@ export async function POST(req: NextRequest) {
 
     updateData.updated_by = host.name;
 
+    const pageTags = await guestPageTags(serviceClient, host.id);
     const { error } = await serviceClient
       .from("hosts")
       .update({ ...updateData, ...otpUpdate } as never)
@@ -87,6 +90,9 @@ export async function POST(req: NextRequest) {
       console.error("Update sensitive error:", error);
       return NextResponse.json({ error: "Failed to update" }, { status: 500 });
     }
+
+    // Guests read the account to pay from the cached page: the next one must not get the old account.
+    for (const tag of pageTags) revalidateTag(tag, { expire: 0 });
 
     // Log sensitive profile update in background
     after(async () => {

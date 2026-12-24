@@ -87,7 +87,7 @@ export function pickReviewQuotes(rows: QuoteRow[], listedIds: Set<string>, max =
  * its `revalidate` never applies. This 60s data cache is what keeps a visit
  * off the database. A failed read throws so it is never cached.
  */
-export const getLandingRows = unstable_cache(loadLandingRows, ["landing-rows"], { revalidate: 60 });
+export const getLandingRows = unstable_cache(loadLandingRows, ["landing-rows"], { revalidate: 60, tags: ["landing-rows"] });
 
 type CardText = { id: string; name: string; tagline: string | null; location: string };
 

@@ -6,7 +6,10 @@ import { makeRequest, readJson } from "../../../../../test/helpers/request";
 const h = vi.hoisted(() => ({
   createServerSupabaseClient: vi.fn(),
   createServiceRoleClient: vi.fn(),
+  revalidateTag: vi.fn(),
 }));
+
+vi.mock("next/cache", () => ({ revalidateTag: h.revalidateTag }));
 
 vi.mock("@/lib/supabase/server", () => ({
   createServerSupabaseClient: h.createServerSupabaseClient,
@@ -15,7 +18,7 @@ vi.mock("@/lib/supabase/server", () => ({
 
 function mockClients(host: Record<string, unknown> | null = { id: "host-1", name: "Somchai", phone: null, promptpay_id: "" }, user: { id: string } | null = { id: "user-1" }) {
   h.createServerSupabaseClient.mockResolvedValue(createSupabaseMock({ user }));
-  const sc = createSupabaseMock({ tables: { hosts: [{ data: host }, { data: null }] } });
+  const sc = createSupabaseMock({ tables: { hosts: [{ data: host }, { data: null }], homestays: { data: [{ slug: "retreat" }] } } });
   h.createServiceRoleClient.mockReturnValue(sc);
   return sc;
 }
@@ -38,6 +41,8 @@ describe("POST /api/host/setup-profile", () => {
     expect(body).toEqual({ success: true, updated: ["phone", "promptpay_id"] });
     expect(written(sc)).toEqual({ phone: "0812345678", promptpay_id: "0812345678", updated_by: "Somchai" });
     expect(sc.builderFor("hosts", 1).eq).toHaveBeenCalledWith("id", "host-1");
+    // Guests read the account to pay from the cached homestay page.
+    expect(h.revalidateTag).toHaveBeenCalledWith("homestay-page:retreat", { expire: 0 });
   });
 
   // F-13: the browser used to write promptpay_id straight to hosts, so a
@@ -60,6 +65,7 @@ describe("POST /api/host/setup-profile", () => {
     expect(status).toBe(200);
     expect(body).toEqual({ success: true, updated: [] });
     expect(sc.calls).toHaveLength(1);
+    expect(h.revalidateTag).not.toHaveBeenCalled();
   });
 
   it.each([

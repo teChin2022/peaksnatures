@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { after } from "next/server";
+import { revalidateTag } from "next/cache";
 import { logEvent, EventType } from "@/lib/history-log";
 
 /**
@@ -145,6 +146,9 @@ export async function POST(request: NextRequest) {
       console.error("[CheckOut] Update error:", updateError);
       return NextResponse.json({ error: "Failed to check out" }, { status: 500 });
     }
+
+    // Leaving early frees the remaining nights.
+    revalidateTag(`booking-availability:${booking.homestay_id}`, { expire: 0 });
 
     // Log checkout and deduct commission in background
     after(async () => {

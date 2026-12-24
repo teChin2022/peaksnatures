@@ -528,7 +528,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (verified) revalidateTag("admin-stats", "max");
-    revalidateTag(`booking-availability:${data.homestay_id}`, "max");
+    revalidateTag(`booking-availability:${data.homestay_id}`, { expire: 0 });
     return NextResponse.json({ booking }, { status: 201 });
   } catch (error) {
     console.error("Booking creation error:", error);

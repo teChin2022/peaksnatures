@@ -208,7 +208,7 @@ export async function POST(req: NextRequest) {
     });
 
     revalidateTag("admin-stats", "max");
-    revalidateTag(`booking-availability:${booking.homestay_id}`, "max");
+    revalidateTag(`booking-availability:${booking.homestay_id}`, { expire: 0 });
     // Every booking the change touched, so the dashboard can update a whole cart at once.
     return NextResponse.json({ success: true, status, member_ids: memberIds });
   } catch (error) {
