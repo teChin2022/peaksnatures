@@ -563,8 +563,15 @@ From earlier sessions with the owner:
   Deep mission panel, two white cards (travelers, hosts) with one pine button
   between them, and `LandingFooter`. The text is unchanged except six headings
   the Thai page showed in English; "Discover Nature. Stay Local." stays
-  English as the slogan. `/trust-safety`, `/host-guidelines` and `/legal` keep
-  the old look until the owner approves them.
+  English as the slogan.
+- **`/trust-safety` and `/host-guidelines` in the same look (2026-12-24, owner
+  approved the mock `.impeccable/mocks/proto/info.html`):** one shell for the
+  three pages (`src/components/landing/info-page.tsx`). Trust topics are rows
+  (heading left, details right from lg); the ten guidelines are two columns
+  from lg, numbered by the list. The subtitles that repeated the titles are
+  gone. `LandingFooter` links `/host-guidelines`, since the grey
+  `PlatformFooter`, its only way in, is deleted. `/legal` keeps its old header
+  until the owner approves it.
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".

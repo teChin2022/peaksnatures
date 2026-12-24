@@ -1,9 +1,6 @@
-import Link from "next/link";
-import { ArrowLeft, CreditCard, Star, DoorOpen, Lock } from "lucide-react";
+import { CreditCard, Star, DoorOpen, Lock } from "lucide-react";
 import { getTranslations } from "next-intl/server";
-import { Button } from "@/components/ui/button";
-import { LanguageSwitcher } from "@/components/language-switcher";
-import { PlatformFooter } from "@/components/platform-footer";
+import { CheckList, INFO_BODY, INFO_WRAP, InfoIntro, InfoPage, nw } from "@/components/landing/info-page";
 import type { Metadata } from "next";
 import { SITE_NAME, buildAlternates } from "@/lib/seo";
 
@@ -27,117 +24,38 @@ export const metadata: Metadata = {
   },
 };
 
+/** Owner-approved mock, 2026-12-24 (info.html): four topics as rows, in the look of /about. */
 export default async function TrustSafetyPage() {
   const t = await getTranslations("trustSafetyPage");
-  const tc = await getTranslations("common");
+
+  const topics = [
+    { icon: CreditCard, title: "paymentTitle", intro: "paymentIntro", items: ["paymentItem1", "paymentItem2", "paymentItem3"], note: "paymentNote" },
+    { icon: Star, title: "reviewTitle", intro: "reviewIntro", items: ["reviewItem1", "reviewItem2"], note: "reviewNote" },
+    // Check-in / check-out on the homestay's page (no QR since 014f141); the keys keep their old names.
+    { icon: DoorOpen, title: "qrTitle", intro: "qrIntro", items: ["qrItem1", "qrItem2"], note: "qrNote" },
+    { icon: Lock, title: "securityTitle", intro: "securityIntro", items: ["securityItem1", "securityItem2", "securityItem3"], note: "securityNote" },
+  ] as const;
 
   return (
-    <div className="flex min-h-screen flex-col bg-white">
-      {/* Header */}
-      <header className="sticky top-0 z-50 border-b bg-white/80 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
-          <Link
-            href="/"
-            className="flex items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
-          >
-            <span className="text-xl font-bold text-brand">{tc("brand")}</span>
-          </Link>
-          <nav className="flex items-center gap-1">
-            <LanguageSwitcher />
-            <Button variant="outline" size="icon" className="size-11" asChild>
-              <Link href="/" aria-label={tc("back")} title={tc("back")}>
-                <ArrowLeft className="h-4 w-4" />
-              </Link>
-            </Button>
-          </nav>
+    <InfoPage title={t.rich("title", { nw })}>
+      <InfoIntro lead={t.rich("intro", { nw })} more={t.rich("introP2", { nw })} />
+      <div className={`${INFO_WRAP} pt-10 pb-16 md:pt-14 md:pb-24`}>
+        <div className="divide-y divide-line border-t border-line">
+          {topics.map(({ icon: Icon, title, intro, items, note }) => (
+            <section key={title} className="grid gap-2 py-7 lg:grid-cols-[1fr_1.6fr] lg:gap-16 lg:py-9">
+              <h2 className="flex items-start gap-3 text-xl leading-snug font-bold text-ink md:text-2xl">
+                <Icon strokeWidth={1.75} aria-hidden="true" className="mt-0.5 size-6 shrink-0 text-pine md:mt-1" />
+                <span>{t.rich(title, { nw })}</span>
+              </h2>
+              <div className={INFO_BODY}>
+                <p>{t.rich(intro, { nw })}</p>
+                <CheckList items={items.map((item) => t.rich(item, { nw }))} className="mt-3" />
+                <p className="mt-3">{t.rich(note, { nw })}</p>
+              </div>
+            </section>
+          ))}
         </div>
-      </header>
-
-      {/* Hero */}
-      <section className="bg-gradient-to-b from-brand-50 to-white py-16">
-        <div className="mx-auto max-w-3xl px-4 text-center sm:px-6">
-          <h1 className="text-3xl font-bold text-gray-900 sm:text-4xl">{t("title")}</h1>
-          <p className="mt-2 text-gray-600">{t("subtitle")}</p>
-        </div>
-      </section>
-
-      {/* Content */}
-      <section className="flex-1 py-12">
-        <div className="mx-auto max-w-3xl space-y-4 px-4 sm:px-6">
-          <p className="text-gray-600">{t("intro")}</p>
-          <p className="text-gray-600">{t("introP2")}</p>
-
-          <div className="mt-8 space-y-10">
-            {/* Payment Verification */}
-            <div className="flex gap-4">
-              <div className="shrink-0 rounded-lg bg-brand-50 p-2.5 h-fit">
-                <CreditCard className="h-5 w-5 text-brand" />
-              </div>
-              <div>
-                <h2 className="text-lg font-semibold text-gray-900">{t("paymentTitle")}</h2>
-                <p className="mt-2 text-sm text-gray-600">{t("paymentIntro")}</p>
-                <ul className="ml-6 mt-2 list-disc space-y-1 text-sm text-gray-600">
-                  <li>{t("paymentItem1")}</li>
-                  <li>{t("paymentItem2")}</li>
-                  <li>{t("paymentItem3")}</li>
-                </ul>
-                <p className="mt-2 text-sm text-gray-500 italic">{t("paymentNote")}</p>
-              </div>
-            </div>
-
-            {/* Reviews */}
-            <div className="flex gap-4">
-              <div className="shrink-0 rounded-lg bg-brand-50 p-2.5 h-fit">
-                <Star className="h-5 w-5 text-brand" />
-              </div>
-              <div>
-                <h2 className="text-lg font-semibold text-gray-900">{t("reviewTitle")}</h2>
-                <p className="mt-2 text-sm text-gray-600">{t("reviewIntro")}</p>
-                <ul className="ml-6 mt-2 list-disc space-y-1 text-sm text-gray-600">
-                  <li>{t("reviewItem1")}</li>
-                  <li>{t("reviewItem2")}</li>
-                </ul>
-                <p className="mt-2 text-sm text-gray-500 italic">{t("reviewNote")}</p>
-              </div>
-            </div>
-
-            {/* Check-in / check-out on the homestay's page (no QR since 014f141) */}
-            <div className="flex gap-4">
-              <div className="shrink-0 rounded-lg bg-brand-50 p-2.5 h-fit">
-                <DoorOpen className="h-5 w-5 text-brand" />
-              </div>
-              <div>
-                <h2 className="text-lg font-semibold text-gray-900">{t("qrTitle")}</h2>
-                <p className="mt-2 text-sm text-gray-600">{t("qrIntro")}</p>
-                <ul className="ml-6 mt-2 list-disc space-y-1 text-sm text-gray-600">
-                  <li>{t("qrItem1")}</li>
-                  <li>{t("qrItem2")}</li>
-                </ul>
-                <p className="mt-2 text-sm text-gray-500 italic">{t("qrNote")}</p>
-              </div>
-            </div>
-
-            {/* Data Security */}
-            <div className="flex gap-4">
-              <div className="shrink-0 rounded-lg bg-brand-50 p-2.5 h-fit">
-                <Lock className="h-5 w-5 text-brand" />
-              </div>
-              <div>
-                <h2 className="text-lg font-semibold text-gray-900">{t("securityTitle")}</h2>
-                <p className="mt-2 text-sm text-gray-600">{t("securityIntro")}</p>
-                <ul className="ml-6 mt-2 list-disc space-y-1 text-sm text-gray-600">
-                  <li>{t("securityItem1")}</li>
-                  <li>{t("securityItem2")}</li>
-                  <li>{t("securityItem3")}</li>
-                </ul>
-                <p className="mt-2 text-sm text-gray-500 italic">{t("securityNote")}</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <PlatformFooter />
-    </div>
+      </div>
+    </InfoPage>
   );
 }

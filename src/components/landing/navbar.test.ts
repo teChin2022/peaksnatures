@@ -105,9 +105,10 @@ describe("LandingFooter", () => {
   });
 
   // Shared with /legal: every link starts at the root, so none points at a section /legal does not have.
+  // It is the only way to /host-guidelines since the grey PlatformFooter went (2026-12-24).
   it("keeps every link it had, each from the root", () => {
     const html = renderToStaticMarkup(withIntl(createElement(LandingFooter)));
-    for (const href of ["/about", "/#unique-homestays", "/legal#privacy", "/legal#terms", "/trust-safety", "/register", "/login", "/recommender"]) {
+    for (const href of ["/about", "/#unique-homestays", "/legal#privacy", "/legal#terms", "/trust-safety", "/register", "/login", "/host-guidelines", "/recommender"]) {
       expect(html).toContain(`href="${href}"`);
     }
     expect(html).not.toMatch(/href="#/);

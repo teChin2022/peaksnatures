@@ -11,7 +11,7 @@ import { MyBookingDialog } from "./my-booking-dialog";
 
 /**
  * `hasDestinations`: the province tiles show (two provinces or more), so the header may link to them.
- * `sectionBase`: "/" on any page but the home page (/about), whose sections the links open.
+ * `sectionBase`: "/" on any page but the home page (InfoPage), whose sections the links open.
  */
 export function LandingNavbar({ hasDestinations = false, sectionBase = "" }: { hasDestinations?: boolean; sectionBase?: "" | "/" }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
