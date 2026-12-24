@@ -86,7 +86,7 @@ const PAGE_HOST_COLUMNS = [
 export const getHomestayData = cache((slug: string, locale: SupportedLocale) =>
   unstable_cache(() => loadHomestayData(slug, locale), ["homestay-page", slug, locale], {
     revalidate: 30,
-    // Cleared by /api/blocked-dates: these pages are where guests read blocked dates.
+    // Cleared when a host changes blocked dates, prices, the deposit or the account guests pay into.
     tags: [`homestay-page:${slug}`],
   })(),
 );

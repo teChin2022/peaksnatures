@@ -29,6 +29,7 @@ const H = T.dashboardHomestay;
 test("homestay: an edit shows the save bar, and saving writes it and clears the bar", async ({ page }) => {
   await session!.stubWrite("PATCH", /\/rest\/v1\/(homestays|hosts)\b/, () => ({ status: 204 }));
   await session!.stubWrite("POST", /\/api\/history-log$/, () => ({ body: { ok: true } }));
+  await session!.stubWrite("POST", /\/api\/host\/refresh-guest-pages$/, () => ({ body: { success: true } }));
   await openDashboard(page, "/dashboard/homestay");
 
   const tagline = page.locator("#homestay-tagline");
@@ -42,6 +43,8 @@ test("homestay: an edit shows the save bar, and saving writes it and clears the 
 
   const homestayWrite = session!.writes.find((w) => w.key.endsWith("/homestays"));
   expect((homestayWrite?.body as { tagline?: string })?.tagline).toMatch(/ e2e$/);
+  // Guests read a cached page: a save must ask the server to clear it.
+  expect(session!.writes.map((w) => w.key)).toContain("POST /api/host/refresh-guest-pages");
 });
 
 test("homestay: leaving with unsaved edits asks first, by link and by Back", async ({ page }) => {

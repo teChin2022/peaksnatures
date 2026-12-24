@@ -151,10 +151,12 @@ For large changes:
 - Every page renders per request: the root layout reads the `locale` cookie
   (`src/i18n/request.ts`), so page `revalidate` exports never apply. The data
   caches are what spare the DB: `landing-rows` (`/`, 60s) and `homestay-page`
-  (`/[slug]` and subpages, 30s, keyed by slug + locale). Both are TTL only, and
-  the first visit past the TTL still gets the old copy; the exception is
-  `/api/blocked-dates`, which clears the tag `homestay-page:<slug>` so blocked
-  dates show at once. Their loaders throw on a failed read so an
+  (`/[slug]` and subpages, 30s, keyed by slug + locale). The first visit past
+  the TTL still gets the old copy, so a change guests must see at once clears
+  the tag `homestay-page:<slug>`: `/api/blocked-dates` and the routes that save
+  the payment account do, and dashboard pages that write prices or deposits from
+  the browser call `refreshGuestPages()` (which also clears `landing-rows`).
+  Their loaders throw on a failed read so an
   error is never cached as "not found". `/api/bookings/availability` has no
   CDN header on purpose: `revalidateTag` does not clear a CDN copy.
 - `vercel.json` runs the cron at `1 17 * * *` (00:01 Bangkok); its dates come

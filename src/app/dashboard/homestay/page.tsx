@@ -43,6 +43,7 @@ import { toast } from "sonner";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { logClientEvent } from "@/lib/history-log-client";
+import { refreshGuestPages } from "@/lib/refresh-guest-pages";
 import { AMENITY_PRESETS, RULE_PRESETS, autoIconKey, type ListKind } from "@/lib/list-icons";
 import { LIST_ICONS, ListIcon } from "@/components/booking/list-icon";
 import { GuestBookingModeField } from "@/components/dashboard/guest-booking-mode-field";
@@ -628,6 +629,9 @@ export default function HomestayPage() {
           updated_by: hostName || userId,
         } as never)
         .eq("id", hostId);
+
+      // Before the error check: the homestay row above is already written.
+      refreshGuestPages();
 
       if (hostError) {
         toast.error(t("errorSave"));

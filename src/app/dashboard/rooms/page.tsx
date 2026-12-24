@@ -45,6 +45,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "sonner";
 import { logClientEvent } from "@/lib/history-log-client";
+import { refreshGuestPages } from "@/lib/refresh-guest-pages";
 import { composeTierLabel } from "@/lib/guest-pricing";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { isLinkedRowError, roomDeleteVerdict } from "@/lib/room-delete";
@@ -339,6 +340,11 @@ export default function RoomsPage() {
     setLoading(false);
   };
 
+  const reloadAfterSave = () => {
+    refreshGuestPages();
+    return fetchData();
+  };
+
   const resetForm = () => {
     setRoomName("");
     setRoomDesc("");
@@ -614,7 +620,7 @@ export default function RoomsPage() {
 
       setDialogOpen(false);
       resetForm();
-      await fetchData();
+      await reloadAfterSave();
     } catch {
       toast.error(t("errorSave"));
     } finally {
@@ -637,6 +643,7 @@ export default function RoomsPage() {
       setRooms((prev) =>
         prev.map((r) => (r.id === roomId ? { ...r, is_active: isActive } : r))
       );
+      refreshGuestPages();
       toast.success(isActive ? t("activated") : t("deactivated"));
     } catch {
       toast.error(t("errorToggle"));
@@ -673,6 +680,7 @@ export default function RoomsPage() {
           return;
         }
         logClientEvent({ homestay_id: homestayId, entity_type: "room", entity_id: roomId, event_type: "ROOM_DELETED", data: {} });
+        refreshGuestPages();
         setRooms((prev) => prev.filter((r) => r.id !== roomId));
         toast.success(t("deleted"));
       } catch {
@@ -764,7 +772,7 @@ export default function RoomsPage() {
       }
 
       resetSeasonForm();
-      await fetchData();
+      await reloadAfterSave();
     } catch {
       toast.error(t("errorSeasonSave"));
     } finally {
@@ -779,7 +787,7 @@ export default function RoomsPage() {
         const { error } = await supabase.from("room_seasonal_prices").delete().eq("id", seasonId);
         if (error) { toast.error(t("errorSeasonDelete")); console.error(error); return; }
         toast.success(t("seasonDeleted"));
-        await fetchData();
+        await reloadAfterSave();
       } catch {
         toast.error(t("errorSeasonDelete"));
       }
@@ -894,7 +902,7 @@ export default function RoomsPage() {
       }
 
       resetSpecialForm();
-      await fetchData();
+      await reloadAfterSave();
     } catch {
       toast.error(t("errorSpecialSave"));
     } finally {
@@ -909,7 +917,7 @@ export default function RoomsPage() {
         const { error } = await supabase.from("room_special_prices").delete().eq("id", specialId);
         if (error) { toast.error(t("errorSpecialDelete")); console.error(error); return; }
         toast.success(t("specialDeleted"));
-        await fetchData();
+        await reloadAfterSave();
       } catch {
         toast.error(t("errorSpecialDelete"));
       }
@@ -971,7 +979,7 @@ export default function RoomsPage() {
       }
 
       resetOptionForm();
-      await fetchData();
+      await reloadAfterSave();
     } catch {
       toast.error(t("errorOptionSave"));
     } finally {
@@ -986,7 +994,7 @@ export default function RoomsPage() {
         const { error } = await supabase.from("room_options").delete().eq("id", optionId);
         if (error) { toast.error(t("errorOptionDelete")); console.error(error); return; }
         toast.success(t("optionDeleted"));
-        await fetchData();
+        await reloadAfterSave();
       } catch {
         toast.error(t("errorOptionDelete"));
       }
@@ -1057,7 +1065,7 @@ export default function RoomsPage() {
       }
 
       resetTierForm();
-      await fetchData();
+      await reloadAfterSave();
     } catch {
       toast.error(t("errorTierSave"));
     } finally {
@@ -1072,7 +1080,7 @@ export default function RoomsPage() {
         const { error } = await supabase.from("room_guest_pricing").delete().eq("id", tierId);
         if (error) { toast.error(t("errorTierDelete")); console.error(error); return; }
         toast.success(t("tierDeleted"));
-        await fetchData();
+        await reloadAfterSave();
       } catch {
         toast.error(t("errorTierDelete"));
       }
@@ -1220,7 +1228,7 @@ export default function RoomsPage() {
       else toast.success(t("copySuccess", { count: targetIds.length }));
 
       setCopySection(null);
-      await fetchData();
+      await reloadAfterSave();
     } catch {
       toast.error(t("copyError"));
     } finally {
