@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { MotionGlobalConfig } from "motion/react";
 import { createSupabaseMock } from "../../../test/helpers/supabase";
 
 const h = vi.hoisted(() => ({ createClient: vi.fn() }));
@@ -16,6 +17,10 @@ vi.mock("@/lib/supabase/client", () => ({ createClient: h.createClient }));
 vi.mock("@/lib/history-log-client", () => ({ logClientEvent: vi.fn() }));
 
 import DashboardHome from "./page";
+
+// As in navbar.test.ts: happy-dom rejects a canceled animation, which motion leaves unhandled when
+// the page unmounts, and the run then exits 1. These tests check the page, not its motion.
+MotionGlobalConfig.skipAnimations = true;
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
