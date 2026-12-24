@@ -2114,8 +2114,8 @@
     "title": "About Peaksnature",
     "tagline": "Discover Nature. Stay Local.",
     "intro": "Peaksnature is a platform for discovering and booking homestays surrounded by nature. We create a space that connects travelers who want to relax close to nature with local hosts who want to share their places and experiences.",
-    "belief": "We believe the best travel is not just about visiting new places, but truly experiencing the nature, lifestyle, and culture of local communities.",
-    "focus": "Peaksnature focuses on presenting unique accommodations such as homestays, mountain lodges, or nature retreats that help travelers relax in peaceful atmospheres different from typical hotels.",
+    "belief": "We believe the best travel is not just about visiting new places, but truly experiencing the nature, lifestyle, and culture of <nw>local communities</nw>.",
+    "focus": "Peaksnature focuses on presenting unique accommodations such as homestays, mountain lodges, or nature retreats that help travelers relax in peaceful atmospheres different from <nw>typical hotels</nw>.",
     "storyTitle": "Our Story",
     "storyP1": "The idea behind Peaksnature came from the desire to make finding nature places easier.",
     "storyP2": "In many areas, there are beautiful and unique homestays or lodges that remain unknown online, making it impossible for many travelers to discover them.",
@@ -2125,7 +2125,7 @@
     "storyP4": "We believe that connecting people with nature creates more meaningful travel experiences.",
     "missionTitle": "Our Mission",
     "mission": "Peaksnature's mission is to make finding and booking nature places easy, transparent, and accessible for everyone.",
-    "missionP2": "We want to support tourism that generates income for local communities and promotes nature-respectful travel.",
+    "missionP2": "We want to support tourism that generates income for <nw>local communities</nw> and promotes nature-respectful travel.",
     "diffTitle": "What Makes Peaksnature Different",
     "diff1Title": "Focus on Nature Accommodations",
     "diff1Desc": "Our platform focuses on accommodations near nature such as mountains, forests, rivers, or rural areas.",
@@ -2154,9 +2154,7 @@
     "joinTitle": "Join the Journey",
     "joinP": "Peaksnature is more than a booking platform. We want to build a community of nature-loving travelers and hosts who want to share authentic relaxation experiences.",
     "exploreTitle": "Explore Homestays",
-    "exploreDesc": "Discover unique nature accommodations",
-    "becomeHostTitle": "Become a Host",
-    "becomeHostDesc": "Share your property with travelers"
+    "becomeHostTitle": "Become a Host"
   },
   "trustSafetyPage": {
     "title": "Trust & Safety",

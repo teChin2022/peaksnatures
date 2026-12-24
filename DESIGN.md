@@ -270,8 +270,9 @@ Owner's pick, 2026-11-13, from the `/[slug]` and `/book` prototypes
 (owner), and the guest's change-booking, check-in-out and reviews pages on
 2026-12-16 (owner, /book critique F32; colours only), then in full with the
 slip upload page on 2026-12-24 (owner, from `guest-tools.html`; classes in
-`src/components/booking/tool-classes.ts`). Applies to the guest pages only; `brand` and
-`earth-*` stay for the host dashboard and admin.
+`src/components/booking/tool-classes.ts`); `/about` joined the same day (owner,
+from `about.html`). Applies to these pages only; `brand` and `earth-*` stay for
+the host dashboard and admin.
 
 - **Mist** `#F3F4F1` page background; **Paper** white for cards; **Pine Mist**
   `#E3EAE5` for the reviews band.

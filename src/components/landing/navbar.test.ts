@@ -68,6 +68,15 @@ describe("LandingNavbar", () => {
     expect(hrefs()).toEqual([["#unique-homestays", "ที่พักทั้งหมด"], ["#destinations", "จุดหมายปลายทาง"]]);
   });
 
+  // /about shares this header, but the sections are on the home page.
+  it("opens the home page's sections from another page, in the header and the phone menu", async () => {
+    act(() => root.render(withIntl(createElement(LandingNavbar, { hasDestinations: true, sectionBase: "/" }))));
+    const wanted = ["/#unique-homestays", "/#destinations"];
+    expect([...container.querySelectorAll("nav ul a")].map((a) => a.getAttribute("href"))).toEqual(wanted);
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="เมนู"]')!.click());
+    expect([...document.body.querySelectorAll('[role="dialog"] a')].map((a) => a.getAttribute("href"))).toEqual([...wanted, "/register", "/login"]);
+  });
+
   // Owner, 2026-12-19: the wordmark is bold sans on /, like the headings.
   it("sets the wordmark in sans", () => {
     expect(container.querySelector('a[href="/"]')!.className).not.toContain("font-serif");

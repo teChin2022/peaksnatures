@@ -9,8 +9,11 @@ import { FullScreenMenu } from "@/components/full-screen-menu";
 import { LanguageSwitcherIcon } from "@/components/language-switcher-icon";
 import { MyBookingDialog } from "./my-booking-dialog";
 
-/** `hasDestinations`: the province tiles show (two provinces or more), so the header may link to them. */
-export function LandingNavbar({ hasDestinations = false }: { hasDestinations?: boolean }) {
+/**
+ * `hasDestinations`: the province tiles show (two provinces or more), so the header may link to them.
+ * `sectionBase`: "/" on any page but the home page (/about), whose sections the links open.
+ */
+export function LandingNavbar({ hasDestinations = false, sectionBase = "" }: { hasDestinations?: boolean; sectionBase?: "" | "/" }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -51,8 +54,8 @@ export function LandingNavbar({ hasDestinations = false }: { hasDestinations?: b
 
   // Owner's comp (2026-12-19): the page's sections as words beside the logo, from lg.
   const sectionLinks = [
-    { label: th("nav.homestays"), href: "#unique-homestays" },
-    ...(hasDestinations ? [{ label: th("nav.destinations"), href: "#destinations" }] : []),
+    { label: th("nav.homestays"), href: `${sectionBase}#unique-homestays` },
+    ...(hasDestinations ? [{ label: th("nav.destinations"), href: `${sectionBase}#destinations` }] : []),
   ];
   const textButton = `inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-[15px] font-medium transition-colors cursor-pointer outline-none focus-visible:ring-2 ${
     scrolled ? "text-ink hover:bg-mist focus-visible:ring-pine" : "text-white hover:bg-white/10 focus-visible:ring-white"

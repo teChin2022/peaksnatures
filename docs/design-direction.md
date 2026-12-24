@@ -557,6 +557,14 @@ From earlier sessions with the owner:
   pine button per screen). Steps, payments and rules are unchanged. The
   guest's slip QR carries the homestay's slug (`?h=`) so the phone page can
   name it; hosts' own slip links have none and get the plain header.
+- **`/about` in the home page's look (2026-12-24, owner approved the mock
+  `.impeccable/mocks/proto/about.html`):** the home header (its section links
+  go to `/#…`), the hero photo (`HeroBackdrop`, shared with `/`), Mist, a Pine
+  Deep mission panel, two white cards (travelers, hosts) with one pine button
+  between them, and `LandingFooter`. The text is unchanged except six headings
+  the Thai page showed in English; "Discover Nature. Stay Local." stays
+  English as the slogan. `/trust-safety`, `/host-guidelines` and `/legal` keep
+  the old look until the owner approves them.
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".
