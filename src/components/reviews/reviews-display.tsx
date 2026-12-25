@@ -1,9 +1,8 @@
 "use client";
 
 import { useState, useCallback, useRef } from "react";
-import { Star, Loader2, ThumbsUp, Minus, ThumbsDown, Quote, ChevronLeft, ChevronRight, X, ArrowRight } from "lucide-react";
+import { Star, Loader2, ThumbsUp, Minus, ThumbsDown, Quote, ArrowRight } from "lucide-react";
 import { useTranslations, useLocale } from "next-intl";
-import { useSwipe } from "@/hooks/use-swipe";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -11,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { PhotoViewer } from "@/components/booking/gallery-section";
 import { StarRating } from "@/components/reviews/star-rating";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { ProvinceLabel } from "@/components/reviews/province-label";
@@ -76,100 +76,6 @@ interface ReviewsDisplayProps {
   totalCount: number;
   categoryAverages: Record<string, number>;
   homestayId: string;
-}
-
-/** A Radix dialog of its own, so it layers over the review dialog it can be opened from. */
-function PhotoLightbox({
-  photos,
-  index,
-  name,
-  onClose,
-}: {
-  photos: string[];
-  index: number;
-  /** The reviewer, for the photo's alt text. */
-  name: string;
-  onClose: () => void;
-}) {
-  const t = useTranslations("reviews");
-  const tg = useTranslations("gallery");
-  const tr = useTranslations("rooms");
-  const tc = useTranslations("common");
-  const [current, setCurrent] = useState(index);
-  const prev = useCallback(() => setCurrent((i) => (i > 0 ? i - 1 : photos.length - 1)), [photos.length]);
-  const next = useCallback(() => setCurrent((i) => (i < photos.length - 1 ? i + 1 : 0)), [photos.length]);
-
-  const [el, setEl] = useState<HTMLDivElement | null>(null);
-  useSwipe(el, { onSwipeLeft: next, onSwipeRight: prev });
-
-  return (
-    <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent
-        ref={setEl}
-        showCloseButton={false}
-        aria-describedby={undefined}
-        overlayClassName="bg-black/70 backdrop-blur-2xl"
-        className="inset-0 top-0 left-0 flex h-full w-full max-w-none translate-x-0 translate-y-0 items-center justify-center rounded-none border-0 bg-transparent p-4 shadow-none sm:max-w-none"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) onClose();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowLeft") prev();
-          if (e.key === "ArrowRight") next();
-        }}
-      >
-        <DialogTitle className="sr-only">{t("title")}</DialogTitle>
-        <Button
-          variant="ghost"
-          size="icon"
-          aria-label={tc("close")}
-          className="absolute right-4 top-4 z-10 size-11 rounded-full text-white hover:bg-white/20"
-          onClick={onClose}
-        >
-          <X className="h-6 w-6" />
-        </Button>
-
-        {photos.length > 1 && (
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label={tr("prevPhoto")}
-            className="absolute left-2 z-10 size-11 rounded-full text-white hover:bg-white/20 sm:left-4"
-            onClick={prev}
-          >
-            <ChevronLeft className="h-8 w-8" />
-          </Button>
-        )}
-
-        <div className="flex h-[80svh] w-[90vw] max-w-4xl items-center justify-center">
-          <img
-            key={photos[current]}
-            src={photos[current]}
-            alt={tg("photoAlt", { name, number: current + 1 })}
-            className="max-h-[80svh] max-w-full h-auto w-auto rounded-2xl object-contain"
-          />
-        </div>
-
-        {photos.length > 1 && (
-          <>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={tr("nextPhoto")}
-              className="absolute right-2 z-10 size-11 rounded-full text-white hover:bg-white/20 sm:right-4"
-              onClick={next}
-            >
-              <ChevronRight className="h-8 w-8" />
-            </Button>
-
-            <div className="absolute bottom-6 rounded-full bg-black/50 px-4 py-1.5 text-sm font-medium text-white/90 backdrop-blur-sm">
-              {current + 1} / {photos.length}
-            </div>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
-  );
 }
 
 /**
@@ -519,15 +425,15 @@ export function ReviewsDisplay({
         </DialogContent>
       </Dialog>
 
-      {/* Photo Lightbox */}
-      {lightbox && (
-        <PhotoLightbox
-          photos={lightbox.photos}
-          index={lightbox.index}
-          name={lightbox.name}
-          onClose={() => setLightbox(null)}
-        />
-      )}
+      {/* A dialog of its own, so it layers over the review it can be opened from. */}
+      <PhotoViewer
+        images={lightbox?.photos ?? []}
+        index={lightbox ? lightbox.index : null}
+        onIndexChange={(index) => setLightbox((l) => (l && index !== null ? { ...l, index } : null))}
+        title={t("title")}
+        description={lightbox?.name ?? ""}
+        photoAlt={(i) => tg("photoAlt", { name: lightbox?.name ?? "", number: i + 1 })}
+      />
     </>
   );
 }
