@@ -6,6 +6,7 @@ import Link from "next/link";
 import { ArrowRight, BedDouble, CalendarClock, CircleCheck, House, LogIn, LogOut, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { PhotoViewer } from "@/components/booking/gallery-section";
+import { useBackToClose } from "@/hooks/use-back-to-close";
 
 /** The fields a landing house card shows; the page sends nothing more to the browser. */
 export interface LandingRoom {
@@ -47,6 +48,8 @@ export function LandingRooms({ rooms, bookHref, bookingDisabled = false, several
   const th = useTranslations("home.hero");
   // The house whose photos are open, and which one shows.
   const [viewer, setViewer] = useState<{ room: LandingRoom; index: number } | null>(null);
+  // Phone Back closes the viewer, not the page (re-critique 2026-12-16).
+  useBackToClose(viewer !== null, () => setViewer(null));
 
   if (rooms.length === 0) return null;
   const sorted = [...rooms].sort(

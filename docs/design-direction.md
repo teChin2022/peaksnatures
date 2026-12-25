@@ -289,6 +289,18 @@ From earlier sessions with the owner:
     the FAQ stretched its whole row of cards (498 → 595px at 1440) and the
     check-in text pushed the page down 338px. Below lg they still open in
     place. One rule for all of them, so the same words always do the same.
+  - Photo viewer (owner, 2026-12-25, option A of
+    `.impeccable/mocks/proto/photo-thumbs.html`): nothing sits on the photo.
+    On Pine Deep, thumbnails are a strip under it (96×72, 80×60 on phones, a
+    white frame on the current one); the arrows are beside it from sm and in a
+    row with the count below it on phones, where the photo is full width. A
+    phone on its side drops the strip. One viewer (`PhotoViewer`) for the
+    homestay's photos, a house's photos, and `/book`'s house details, where it
+    must not take phone Back: closing it would set off the page's leave
+    warning. Under the phone's carousel, three tiles show photos 2 to 4 and the
+    last counts the rest ("+22 รูป"); with fewer than four photos the row is
+    left out. A side panel (B) and a grid of all photos first (C) were not
+    chosen.
   - Copy that had to move: the host's check-in text card is now
     "รายละเอียดการเช็คอิน" / "Check-in details" (it shared
     "ข้อมูลสำคัญก่อนเข้าพัก" with the comp's card); the footer's policies

@@ -690,6 +690,43 @@ test.describe("a house chosen on the landing", () => {
   });
 });
 
+/** Owner, 2026-12-25: the viewer's thumbnails lay on the photo and hid its bottom; on phones the arrows covered it too. */
+async function expectPhotoUncovered(viewer: Locator) {
+  const photo = viewer.locator('img:not([alt=""])');
+  await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
+  await viewer.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  const covering = await viewer.evaluate((el) => {
+    const p = el.querySelector('img:not([alt=""])')!.getBoundingClientRect();
+    return [...el.querySelectorAll("button")]
+      .filter((b) => {
+        const r = b.getBoundingClientRect();
+        return r.width > 0 && r.left < p.right - 1 && r.right > p.left + 1 && r.top < p.bottom - 1 && r.bottom > p.top + 1;
+      })
+      .map((b) => b.getAttribute("aria-label"));
+  });
+  expect(covering).toEqual([]);
+}
+
+// The three small photos under the phone's carousel (owner, 2026-12-25): the first repeated the photo above, and an
+// arrow lay on the third.
+test("the phone's photo row counts the photos it doesn't show, and opens the viewer from there", async ({ page, context }, testInfo) => {
+  test.skip(testInfo.project.name !== "phone", "The row shows below lg.");
+  const slug = requireSlug();
+  await open(page, context, "normal");
+  await page.goto(`/${slug}`);
+  await page.waitForLoadState("networkidle");
+  const more = page.getByRole("button", { name: new RegExp(`\\+${T.landing.photoCount.replace("{count}", "\\d+")}$`) });
+  test.skip((await more.count()) === 0, "The E2E homestay needs more than four photos.");
+  const total = Number((await more.textContent())!.match(/\d+/)![0]) + 4;
+  await more.click();
+  const viewer = page.getByRole("dialog");
+  await expect(viewer).toContainText(`4 / ${total}`);
+  await expectPhotoUncovered(viewer);
+  await page.goBack();
+  await expect(viewer).toHaveCount(0);
+  expect(new URL(page.url()).pathname).toBe(`/${slug}`);
+});
+
 // Critique 2026-12-13: a house showed one photo, tapping it did nothing, and its others mixed unlabelled into the gallery.
 test.describe("a house's own photos on the landing", () => {
   test("open from the house's card in the gallery's viewer, and close back to the card", async ({ page, context }) => {
@@ -707,6 +744,7 @@ test.describe("a house's own photos on the landing", () => {
     const viewer = page.getByRole("dialog");
     await expect(viewer).toBeVisible();
     await expect(viewer).toContainText(`1 / ${count}`);
+    await expectPhotoUncovered(viewer);
     await page.keyboard.press("ArrowRight");
     await expect(viewer).toContainText(`2 / ${count}`);
     await page.keyboard.press("Escape");
@@ -1155,6 +1193,26 @@ test.describe("a house's photos on /book", () => {
     test.skip((await thumbs.count()) === 0, "the first house has a single photo");
     const heights = await thumbs.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
     expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
+  });
+
+  // The page asks before a Back that would lose the booking: closing a photo must not count as one.
+  test("open full screen over the details, and closing them never asks the guest to leave", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal");
+    await page.goto(`/${slug}/book`);
+    await chooseDates(page);
+    await page.locator("#rooms-section [data-room-id]").first().getByRole("button", { name: new RegExp(`^${T.availability.viewDetails}`) }).click();
+    const dialogs = page.locator('[role="dialog"]');
+    await expect(dialogs).toHaveCount(1);
+    await dialogs.first().getByRole("button", { name: T.gallery.showAll, exact: true }).click();
+    await expect(dialogs).toHaveCount(2);
+    await expectPhotoUncovered(dialogs.last());
+
+    await dialogs.last().getByRole("button", { name: T.common.close, exact: true }).click();
+    await expect(dialogs).toHaveCount(1);
+    await expect(dialogs.first().getByRole("button", { name: T.gallery.showAll, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialogs).toHaveCount(0);
   });
 });
 
