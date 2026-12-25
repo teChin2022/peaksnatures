@@ -34,7 +34,10 @@ vi.mock("sonner", () => ({ toast: { error: h.toastError, success: vi.fn(), warni
 vi.mock("@/lib/demand-track", () => ({ trackDemand: h.trackDemand }));
 vi.mock("@/lib/use-is-mobile", () => ({ useIsMobile: () => h.mobile }));
 // The code a phone would read, as text.
-vi.mock("qrcode.react", () => ({ QRCodeSVG: ({ value }: { value: string }) => createElement("svg", { "data-qr": value }) }));
+vi.mock("qrcode.react", () => ({
+  QRCodeSVG: ({ value }: { value: string }) => createElement("svg", { "data-qr": value }),
+  QRCodeCanvas: ({ value }: { value: string }) => createElement("canvas", { "data-qr": value }),
+}));
 vi.mock("@/lib/prepare-slip", () => ({ prepareSlip: async (f: File) => f }));
 
 // Animation is not under test, and AnimatePresence's exit wait would hold steps open.
@@ -183,10 +186,10 @@ function Seed({ rooms }: { rooms: string[] }) {
   return null;
 }
 
-async function renderForm(mode: GuestBookingMode, rooms: string[] = [ROOM_A.id], over: { facebook_url?: string | null; phone?: string | null; noHouses?: boolean; bookingDisabled?: boolean } = {}) {
+async function renderForm(mode: GuestBookingMode, rooms: string[] = [ROOM_A.id], over: { facebook_url?: string | null; phone?: string | null; noHouses?: boolean; bookingDisabled?: boolean; host?: Parameters<typeof makeHost>[0] } = {}) {
   const homestay = { ...HOMESTAY, facebook_url: over.facebook_url === undefined ? HOMESTAY.facebook_url : over.facebook_url };
   const host = toBookingHost(
-    makeHost({ guest_booking_mode: mode, promptpay_id: "0812345678", phone: over.phone === undefined ? "0812345678" : over.phone }),
+    makeHost({ guest_booking_mode: mode, promptpay_id: "0812345678", phone: over.phone === undefined ? "0812345678" : over.phone, ...over.host }),
   );
   const houses = over.noHouses ? [] : [ROOM_A, ROOM_B];
   const catalog = { rooms: houses, seasonalPrices: [], specialPrices: [], roomOptions: [], guestPricing: [], blockedDates: [], bookedRanges: [] };
@@ -449,11 +452,37 @@ describe("BookingSection payment step", () => {
     expect(buttonByText("submitBooking")).toBeTruthy();
     expect(document.body.querySelector('input[type="file"]')).toBeTruthy();
     expect(buttonByText("quickSubmit")).toBeUndefined();
-    expect(text()).toContain("payStep4");
+    expect(text()).toContain("phoneStepTransfer");
     expect(text()).not.toContain("quickPayStep4");
     expect(text()).not.toContain("quickNoSlipTitle");
     // Before the transfer: Bangkok Bank slips take minutes to check, so steer guests to another bank.
     expect(document.body.querySelector('[data-testid="bbl-slip-notice"]')?.textContent).toBe("bblSlipNote");
+  });
+
+  it("opens a banking app from a phone, and only from a phone", async () => {
+    await renderForm("normal");
+    await reachPayment();
+    expect(document.body.querySelector('a[href="scbeasy://"]')).toBeTruthy();
+    expect(text()).not.toContain("payStep4");
+    expect(text()).toContain(`promptpayHost:${makeHost().name}`);
+
+    // The same page on a computer or tablet: the list it always had, and no bank links.
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.mobile = false;
+    await renderForm("normal");
+    await reachPayment();
+    expect(document.body.querySelector('a[href="scbeasy://"]')).toBeNull();
+    expect(text()).toContain("payStep4");
+    expect(text()).not.toContain("phoneStep");
+  });
+
+  it("gives a phone the account number to copy when the host shows a bank account", async () => {
+    await renderForm("normal", undefined, { host: { payment_display: "bank", bank_name: "KBank", bank_account_number: "123-4-56789-0", bank_account_name: "Napa" } });
+    await reachPayment();
+    expect(text()).toContain("123-4-56789-0");
+    expect(buttonByText("phoneCopy")).toBeTruthy();
+    expect(document.body.querySelector("canvas")).toBeNull();
   });
 
   it("offers only 'I have transferred — place booking' to a host on quick, with no upload step", async () => {

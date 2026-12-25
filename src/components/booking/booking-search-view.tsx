@@ -23,10 +23,11 @@ import { ChangeCalendar } from "@/components/booking/change-calendar";
 import { DateChangeSentDialog, type DateChangeSent } from "@/components/booking/date-change-sent-dialog";
 import { GuestLookupCard, LookupEmpty } from "@/components/booking/guest-lookup-card";
 import { KeepWords } from "@/components/booking/keep-words";
+import { PhonePaySteps } from "@/components/booking/phone-pay-steps";
 import { SlipDrop, SlipPreview } from "@/components/booking/slip-picker";
 import { fmtStayArrow } from "@/components/booking/stay-text";
 import {
-  TOOL_CARD, TOOL_DANGER, TOOL_DIALOG, TOOL_H2, TOOL_INPUT, TOOL_LINK, TOOL_LINK_DANGER, TOOL_OUTLINE, TOOL_PRIMARY, TOOL_RING, TOOL_TEXTAREA,
+  TOOL_CARD, TOOL_DANGER, TOOL_DIALOG, TOOL_H2, TOOL_INPUT, TOOL_LINK_DANGER, TOOL_OUTLINE, TOOL_PRIMARY, TOOL_RING, TOOL_TEXTAREA,
 } from "@/components/booking/tool-classes";
 import { slipUploadPath } from "@/lib/slip-upload";
 import generatePayload from "promptpay-qr";
@@ -82,6 +83,7 @@ interface BookingSearchViewProps {
   /** For the phone's slip page, which shows the homestay's name and photo. */
   homestaySlug: string;
   promptpayId?: string;
+  hostName?: string;
   cancellationDays?: number;
   paymentDisplay?: string;
   bankName?: string | null;
@@ -91,7 +93,7 @@ interface BookingSearchViewProps {
   hostPhone?: string | null;
 }
 
-export function BookingSearchView({ mode, homestayId, homestaySlug, promptpayId, cancellationDays: propCancellationDays, paymentDisplay, bankName, bankAccountNumber, bankAccountName, facebookUrl, hostPhone }: BookingSearchViewProps) {
+export function BookingSearchView({ mode, homestayId, homestaySlug, promptpayId, hostName, cancellationDays: propCancellationDays, paymentDisplay, bankName, bankAccountNumber, bankAccountName, facebookUrl, hostPhone }: BookingSearchViewProps) {
   const t = useTranslations("bookingSearch");
   const tb = useTranslations("booking");
   const tr = useTranslations("reviews");
@@ -744,6 +746,8 @@ export function BookingSearchView({ mode, homestayId, homestaySlug, promptpayId,
                 {t("payRemaining", { amount: balanceDue.toLocaleString() })}
               </button>
             </>
+          ) : isMobile ? (
+            <PayOnPhone label={t("payRemainingLabel")} amount={balanceDue} promptpayId={promptpayId} hostName={hostName} bank={bank} onPickSlip={() => balanceFileRef.current?.click()} />
           ) : (
             <div className="grid gap-3.5 md:grid-cols-2 md:items-center">
               <PayTo label={t("payRemainingLabel")} amount={balanceDue} promptpayId={promptpayId} bank={bank} />
@@ -1214,9 +1218,11 @@ export function BookingSearchView({ mode, homestayId, homestaySlug, promptpayId,
                 }}
                 disabled={submittingDateChange}
               />
+            ) : isMobile ? (
+              <PayOnPhone label={t("additionalPaymentShort")} amount={dcEffectiveAdditional} promptpayId={promptpayId} hostName={hostName} bank={bank} onPickSlip={() => dateChangeFileRef.current?.click()} />
             ) : (
               <div className="grid gap-3.5 md:grid-cols-2">
-                <PayTo label={t("additionalPaymentShort")} amount={dcEffectiveAdditional} promptpayId={promptpayId} bank={bank} canSave={isMobile} />
+                <PayTo label={t("additionalPaymentShort")} amount={dcEffectiveAdditional} promptpayId={promptpayId} bank={bank} />
                 <div className="flex flex-col justify-center gap-3.5">
                   <SlipDrop label={t("uploadSlip")} onClick={() => dateChangeFileRef.current?.click()} />
                   {!isMobile && (
@@ -1377,40 +1383,38 @@ function PayOption({ on, title, amount, desc, onClick }: { on: boolean; title: s
   );
 }
 
-/** Saves the QR on screen as a picture, for a banking app on the same phone. */
-function saveQrImage(container: HTMLElement | null, amount: number) {
-  const svgEl = container?.querySelector("svg");
-  if (!svgEl) return;
-  const svgData = new XMLSerializer().serializeToString(svgEl);
-  const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const img = new Image();
-  img.onload = () => {
-    canvas.width = img.width * 2;
-    canvas.height = img.height * 2;
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    const link = document.createElement("a");
-    link.download = `promptpay-${amount}.png`;
-    link.href = canvas.toDataURL("image/png");
-    link.click();
-  };
-  img.src = "data:image/svg+xml;base64," + btoa(unescape(encodeURIComponent(svgData)));
+/** Paying on the phone that shows the page: the amount, the steps, and the slip under the last one. */
+function PayOnPhone({ label, amount, promptpayId, hostName, bank, onPickSlip }: {
+  label: string;
+  amount: number;
+  promptpayId: string;
+  hostName?: string;
+  bank: { name: string; number: string; holder: string } | null;
+  onPickSlip: () => void;
+}) {
+  const t = useTranslations("bookingSearch");
+  return (
+    <div>
+      <div className="mb-5 border-b border-line pb-4 text-center">
+        <p className="text-sm text-ink-2">{label}</p>
+        <p className="mt-0.5 text-[26px] font-bold text-ink lining-nums tabular-nums">฿{amount.toLocaleString()}</p>
+      </div>
+      <PhonePaySteps amount={amount} promptpayId={promptpayId} hostName={hostName} bank={bank}>
+        <SlipDrop label={t("uploadSlip")} onClick={onPickSlip} />
+      </PhonePaySteps>
+    </div>
+  );
 }
 
-/** Where to send the money: the host's bank account when they show one, or a PromptPay QR that carries the amount. */
-function PayTo({ label, amount, promptpayId, bank, canSave = false }: {
+/** Where to send the money on a computer: the host's bank account when they show one, or a PromptPay QR that carries the amount. */
+function PayTo({ label, amount, promptpayId, bank }: {
   /** What the payment is, over a bank account; a QR says it is a transfer. */
   label: string;
   amount: number;
   promptpayId: string;
   bank: { name: string; number: string; holder: string } | null;
-  canSave?: boolean;
 }) {
   const t = useTranslations("bookingSearch");
-  const qrRef = useRef<HTMLDivElement>(null);
   return (
     <div className="rounded-xl border border-line p-4">
       <p className="text-center text-sm text-ink-2">{bank ? label : t("payViaTransfer")}</p>
@@ -1422,16 +1426,9 @@ function PayTo({ label, amount, promptpayId, bank, canSave = false }: {
           <Row label={t("bankAccountHolderName")}>{bank.holder}</Row>
         </dl>
       ) : (
-        <>
-          <div ref={qrRef} className="mx-auto mt-3 w-fit rounded-xl border border-line bg-white p-3">
-            <QRCodeSVG value={generatePayload(promptpayId, { amount })} size={152} level="M" />
-          </div>
-          {canSave && (
-            <div className="mt-1 text-center">
-              <button type="button" className={TOOL_LINK} onClick={() => saveQrImage(qrRef.current, amount)}>{t("saveQrImage")}</button>
-            </div>
-          )}
-        </>
+        <div className="mx-auto mt-3 w-fit rounded-xl border border-line bg-white p-3">
+          <QRCodeSVG value={generatePayload(promptpayId, { amount })} size={152} level="M" />
+        </div>
       )}
     </div>
   );

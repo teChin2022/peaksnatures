@@ -36,6 +36,7 @@ export default async function CheckInOutPage({ params }: PageProps) {
         homestayId={homestay.id}
         homestaySlug={homestay.slug}
         promptpayId={host?.promptpay_id}
+        hostName={host?.name}
         cancellationDays={host?.cancellation_days}
         paymentDisplay={host?.payment_display}
         bankName={host?.bank_name}
