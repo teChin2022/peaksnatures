@@ -39,7 +39,7 @@ async function openAdmin(page: Page, path: string) {
 }
 
 const PAGES: [string, string][] = [
-  ["/admin", "Platform Overview"],
+  ["/admin", "Platform Dashboard"],
   ["/admin/hosts", "Hosts"],
   ["/admin/homestays", "Homestays"],
   ["/admin/bookings", "Bookings"],
@@ -87,7 +87,7 @@ test("taking a homestay offline asks first, and Cancel writes nothing", async ({
   await expect(on).toBeChecked();
 });
 
-test("bookings: the overview's pending total opens the filtered list, and search sends the term", async ({ page }) => {
+test("bookings: the dashboard's pending total opens the filtered list, and search sends the term", async ({ page }) => {
   await openAdmin(page, "/admin");
   const pending = page.getByRole("link", { name: /Pending bookings/ });
   await expect(pending).toHaveAttribute("href", "/admin/bookings?status=pending");
@@ -123,7 +123,7 @@ test("billing keeps its status filter in the URL", async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/billing$/);
 });
 
-test("the Overview's blocked-hosts link opens the Blocked filter", async ({ page }) => {
+test("the dashboard's blocked-hosts link opens the Blocked filter", async ({ page }) => {
   const listed = page.waitForRequest((r) => r.url().includes("/api/admin/hosts?") && r.url().includes("status=blocked"));
   await openAdmin(page, "/admin/hosts?status=blocked");
   await listed;

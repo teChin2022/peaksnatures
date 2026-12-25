@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtTHB } from "@/lib/format-currency";
+import { fmtNetTHB, fmtTHB } from "@/lib/format-currency";
 
 describe("fmtTHB", () => {
   it("prefixes the baht sign and groups thousands", () => {
@@ -18,5 +18,13 @@ describe("fmtTHB", () => {
 
   it("puts the sign after the baht symbol for a negative amount", () => {
     expect(fmtTHB(-500)).toBe("฿-500");
+  });
+});
+
+describe("fmtNetTHB", () => {
+  it("puts the minus before the baht sign, and leaves the rest as fmtTHB has it", () => {
+    expect(fmtNetTHB(-1500)).toBe("−฿1,500");
+    expect(fmtNetTHB(0)).toBe("฿0");
+    expect(fmtNetTHB(1500)).toBe("฿1,500");
   });
 });

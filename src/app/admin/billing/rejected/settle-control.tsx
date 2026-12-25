@@ -85,7 +85,7 @@ export function SettleControl({ logId, hostName, settlement }: Props) {
             <DialogTitle>{open === "undo" ? "Remove the settled mark?" : "Mark this payment settled?"}</DialogTitle>
             <DialogDescription>
               {open === "undo"
-                ? "It will count as waiting again on this page and the overview."
+                ? "It will count as waiting again on this page and the dashboard."
                 : `Only a record that ${hostName ?? "this host"}'s transfer has been dealt with. It does not top up a wallet, pay an invoice or refund anything: do that first.`}
             </DialogDescription>
           </DialogHeader>

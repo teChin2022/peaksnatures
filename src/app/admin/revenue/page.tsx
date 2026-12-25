@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { Banknote, CalendarRange, Receipt, Wallet, AlertTriangle } from "lucide-react";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/admin";
-import { fmtTHB } from "@/lib/format-currency";
+import { fmtNetTHB, fmtTHB } from "@/lib/format-currency";
 import { Card, CardContent } from "@/components/ui/card";
 import { PageHeader } from "@/components/admin/page-header";
 import { KpiCard } from "@/components/admin/kpi-card";
@@ -12,8 +12,6 @@ import { cn } from "@/lib/utils";
 import { REVENUE_MONTHS, getPlatformRevenue, monthLabel } from "./data";
 
 const signed = (n: number) => (n === 0 ? fmtTHB(0) : `${n < 0 ? "−" : "+"}${fmtTHB(Math.abs(n))}`);
-// A month can net negative when refunds outrun commission; fmtTHB alone would print "฿-5".
-const money = (n: number) => (n < 0 ? `−${fmtTHB(-n)}` : fmtTHB(n));
 const num = "px-4 py-2.5 text-right tabular-nums whitespace-nowrap";
 /** Phones: a month's parts sit two to a line under it, each named (the header row is hidden). */
 const part = `${num} max-md:p-0 max-md:text-left max-md:text-xs max-md:text-earth-600`;
@@ -36,8 +34,8 @@ export default async function AdminRevenuePage() {
 
       {/* Income on one row, money held by the platform on the next; five across from xl. */}
       <div className="grid grid-cols-6 gap-2 sm:gap-4 xl:grid-cols-5">
-        <div className="col-span-3 xl:col-span-1"><KpiCard label={`Income, ${monthLabel(current.month)}`} value={money(current.income)} icon={Banknote} tone="brand" /></div>
-        <div className="col-span-3 xl:col-span-1"><KpiCard label={`Income, last ${REVENUE_MONTHS} months`} value={money(yearIncome)} icon={CalendarRange} tone="brand" /></div>
+        <div className="col-span-3 xl:col-span-1"><KpiCard label={`Income, ${monthLabel(current.month)}`} value={fmtNetTHB(current.income)} icon={Banknote} tone="brand" /></div>
+        <div className="col-span-3 xl:col-span-1"><KpiCard label={`Income, last ${REVENUE_MONTHS} months`} value={fmtNetTHB(yearIncome)} icon={CalendarRange} tone="brand" /></div>
         <div className="col-span-2 xl:col-span-1"><KpiCard label="Unpaid invoices" value={fmtTHB(unpaidInvoices)} icon={Receipt} tone={unpaidInvoices > 0 ? "amber" : "neutral"} href="/admin/billing" /></div>
         <div className="col-span-2 xl:col-span-1"><KpiCard label="Wallet money held" value={fmtTHB(walletHeld)} icon={Wallet} tone="earth" /></div>
         <div className="col-span-2 xl:col-span-1"><KpiCard label="Owed by hosts (wallets)" value={fmtTHB(walletOwed)} icon={AlertTriangle} tone={walletOwed > 0 ? "amber" : "neutral"} href="/admin/hosts" /></div>
@@ -67,7 +65,7 @@ export default async function AdminRevenuePage() {
                   {newestFirst.map((m) => (
                     <tr key={m.month} className={TR}>
                       <th scope="row" className={cn(TD_LEAD, "text-left font-medium whitespace-nowrap text-earth-900 md:font-normal md:text-earth-800", STICKY_START)}>{monthLabel(m.month)}</th>
-                      <td className={cn(TD_TRAIL, num, "max-md:p-0 font-semibold", m.income < 0 ? "text-red-700" : "text-earth-900")}>{money(m.income)}</td>
+                      <td className={cn(TD_TRAIL, num, "max-md:p-0 font-semibold", m.income < 0 ? "text-red-700" : "text-earth-900")}>{fmtNetTHB(m.income)}</td>
                       <td className={cn(part, "max-md:before:content-['Commission_']")}>{fmtTHB(m.commission)}</td>
                       <td className={cn(part, "max-md:before:content-['Refunds_']", m.refunds > 0 && "text-red-700 max-md:text-red-700")}>{m.refunds > 0 ? `−${fmtTHB(m.refunds)}` : fmtTHB(0)}</td>
                       <td className={cn(part, "max-md:before:content-['Fixed_Rate_']")}>{fmtTHB(m.fixedRate)}</td>

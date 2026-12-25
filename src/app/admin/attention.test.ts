@@ -1,14 +1,23 @@
-import { describe, expect, it } from "vitest";
-import { attentionItems, type AttentionCounts } from "./attention";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { attentionItems, runTime, type AttentionCounts } from "./attention";
 
 const healthy: AttentionCounts = {
+  pendingHosts: 0,
   rejectedPayments: 0,
   blockingInvoices: 0,
   retriesExhausted: 0,
   blockedHosts: 0,
   staleDateChanges: 0,
-  cron: { ok: true, lastRun: "2026-11-18T00:00:05Z", lastStatus: "success" },
+  guestAiRequests: 0,
+  cron: { ok: true, lastRun: "2026-11-17T17:01:00Z", lastStatus: "success" },
 };
+
+// 2026-11-18 10:00 Bangkok
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-11-18T03:00:00Z"));
+});
+afterEach(() => vi.useRealTimers());
 
 describe("attentionItems", () => {
   it("is empty when nothing needs an admin", () => {
@@ -16,28 +25,38 @@ describe("attentionItems", () => {
   });
 
   it("lists each problem with its count and where to settle it", () => {
-    const items = attentionItems({ ...healthy, rejectedPayments: 2, blockingInvoices: 3, retriesExhausted: 1 });
+    const items = attentionItems({ ...healthy, pendingHosts: 3, rejectedPayments: 2, blockingInvoices: 3, retriesExhausted: 1 });
     expect(items).toEqual([
-      { key: "payments", label: "Rejected payments, 30d", value: 2, href: "/admin/billing/rejected" },
-      { key: "invoices", label: "Overdue invoices", value: 3, href: "/admin/billing?status=overdue" },
-      { key: "retries", label: "Billing retries failed, 30d", value: 1, href: "/admin/logs?event_type=BILLING_RETRY_EXHAUSTED" },
+      { key: "hosts", count: 3, label: "hosts to approve", href: "/admin/hosts?status=pending" },
+      { key: "payments", count: 2, label: "rejected payments to settle", detail: "Last 30 days", href: "/admin/billing/rejected" },
+      { key: "invoices", count: 3, label: "overdue invoices", href: "/admin/billing?status=overdue" },
+      { key: "retries", count: 1, label: "billing retry failed", detail: "Last 30 days", href: "/admin/logs?event_type=BILLING_RETRY_EXHAUSTED" },
     ]);
   });
 
-  it("flags blocked hosts and date changes left waiting", () => {
-    expect(attentionItems({ ...healthy, blockedHosts: 2, staleDateChanges: 3 })).toEqual([
-      { key: "blocked", label: "Hosts with bookings blocked", value: 2, href: "/admin/hosts?status=blocked" },
-      { key: "dateChanges", label: "Date changes waiting over 2 days", value: 3, href: "/admin/bookings/date-changes" },
+  it("flags blocked hosts, date changes left waiting and guest AI requests", () => {
+    expect(attentionItems({ ...healthy, blockedHosts: 1, staleDateChanges: 3, guestAiRequests: 1 })).toEqual([
+      { key: "blocked", count: 1, label: "host with bookings blocked", href: "/admin/hosts?status=blocked" },
+      { key: "dateChanges", count: 3, label: "date changes waiting over 2 days", href: "/admin/bookings/date-changes" },
+      { key: "guestAi", count: 1, label: "guest AI request to approve", href: "/admin/guest-ai" },
     ]);
   });
 
   it.each([
-    [{ ok: false, lastRun: "2026-11-18T00:00:05Z", lastStatus: "failure" as const }, "Failed"],
-    [{ ok: false, lastRun: "2026-11-16T00:00:05Z", lastStatus: "success" as const }, "Late"],
-    [{ ok: false, lastRun: null, lastStatus: null }, "Never ran"],
-  ])("flags an unhealthy billing cron (%o → %s)", (cron, value) => {
-    expect(attentionItems({ ...healthy, cron })).toEqual([
-      { key: "cron", label: "Billing cron", value, href: "/admin/logs?entity_type=system" },
-    ]);
+    [{ ok: false, lastRun: "2026-11-17T17:01:00Z", lastStatus: "failure" as const }, "Billing run failed", "Last tried today at 00:01"],
+    [{ ok: false, lastRun: "2026-11-15T17:01:00Z", lastStatus: "success" as const }, "Billing run is late", "Last ran Nov 16, 2026, 00:01"],
+    [{ ok: false, lastRun: null, lastStatus: null }, "Billing has never run", undefined],
+  ])("puts an unhealthy billing run first (%o → %s)", (cron, label, detail) => {
+    const [first, second] = attentionItems({ ...healthy, pendingHosts: 1, cron });
+    expect(first).toEqual({ key: "cron", count: null, label, ...(detail && { detail }), href: "/admin/logs?entity_type=system" });
+    expect(second).toMatchObject({ key: "hosts", label: "host to approve" });
+  });
+});
+
+describe("runTime", () => {
+  // 17:01 UTC on the 17th is already the 18th in Bangkok.
+  it("says today by the Bangkok day, not the UTC one", () => {
+    expect(runTime("2026-11-17T17:01:00Z")).toBe("today at 00:01");
+    expect(runTime("2026-11-17T16:59:00Z")).toBe("Nov 17, 2026, 23:59");
   });
 });

@@ -87,6 +87,11 @@ describe("getPlatformRevenue", () => {
     expect(sc.builderFor("wallet_transactions", 1).range).toHaveBeenCalledWith(1000, 1999);
   });
 
+  it("throws when a read fails, rather than reporting ฿0", async () => {
+    withData({ wallet_transactions: { error: { message: "boom" } } });
+    await expect(getPlatformRevenue(NOW)).rejects.toEqual({ message: "boom" });
+  });
+
   it("splits wallets into money held and money owed, and totals unpaid invoices", async () => {
     withData({
       hosts: { data: [{ id: "a", wallet_balance: 400 }, { id: "b", wallet_balance: -120 }, { id: "c", wallet_balance: null }] },
@@ -112,5 +117,7 @@ describe("getPlatformRevenue", () => {
 describe("monthLabel", () => {
   it("reads a month key", () => {
     expect(monthLabel("2026-11")).toBe("Nov 2026");
+    expect(monthLabel("2026-11", "short")).toBe("Nov");
+    expect(monthLabel("2026-11", "long")).toBe("November");
   });
 });

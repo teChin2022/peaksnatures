@@ -55,6 +55,11 @@ describe("activeNavHref", () => {
 });
 
 describe("AdminShell: work badges", () => {
+  it("calls the first item Dashboard, like the page it opens", async () => {
+    await render();
+    expect(link("/admin").textContent).toBe("Dashboard");
+  });
+
   it("shows a count on items with work waiting, and names it for screen readers", async () => {
     await render();
     expect(link("/admin/hosts").textContent).toContain("2");

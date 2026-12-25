@@ -1,4 +1,6 @@
 import { EventType } from "@/lib/history-event-types";
+import { billingTodayStr } from "@/lib/billing-dates";
+import { fmtBangkokTime } from "@/lib/format-date";
 import type { CronHealth } from "@/lib/cron-health";
 
 export const ATTENTION_WINDOW_DAYS = 30;
@@ -6,61 +8,86 @@ export const ATTENTION_WINDOW_DAYS = 30;
 export const STALE_DATE_CHANGE_DAYS = 2;
 
 export interface AttentionCounts {
+  pendingHosts: number;
   rejectedPayments: number;
   blockingInvoices: number;
   retriesExhausted: number;
   blockedHosts: number;
   staleDateChanges: number;
+  guestAiRequests: number;
   cron: CronHealth;
 }
 
 export interface AttentionItem {
-  key: "payments" | "invoices" | "retries" | "blocked" | "dateChanges" | "cron";
+  key: "cron" | "hosts" | "payments" | "invoices" | "retries" | "blocked" | "dateChanges" | "guestAi";
+  /** Null for the billing run: it is a fault, not a pile of work. */
+  count: number | null;
+  /** Reads on from the count: "3" "hosts to approve". */
   label: string;
-  value: string | number;
+  detail?: string;
   href: string;
 }
 
-/** What needs an admin's hand on the overview, each linking to where it is settled. */
+/** "today at 00:01", or "Dec 23, 2026, 00:01" for any other Bangkok day. */
+export function runTime(iso: string, now: Date = new Date()): string {
+  const at = fmtBangkokTime(iso);
+  return billingTodayStr(new Date(iso)) === billingTodayStr(now) ? `today at ${at.slice(-5)}` : at;
+}
+
+function cronItem({ lastRun, lastStatus }: CronHealth): AttentionItem {
+  const row = { key: "cron", count: null, href: "/admin/logs?entity_type=system" } as const;
+  if (!lastRun) return { ...row, label: "Billing has never run" };
+  return lastStatus === "failure"
+    ? { ...row, label: "Billing run failed", detail: `Last tried ${runTime(lastRun)}` }
+    : { ...row, label: "Billing run is late", detail: `Last ran ${runTime(lastRun)}` };
+}
+
+/** What needs an admin's hand on the dashboard, each linking to where it is settled. A broken billing run comes first. */
 export function attentionItems(c: AttentionCounts): AttentionItem[] {
-  const items: AttentionItem[] = [];
-  if (c.rejectedPayments > 0) {
-    items.push({
+  const recent = `Last ${ATTENTION_WINDOW_DAYS} days`;
+  const work: (Omit<AttentionItem, "count" | "label"> & { count: number; one: string; many: string })[] = [
+    { key: "hosts", count: c.pendingHosts, one: "host to approve", many: "hosts to approve", href: "/admin/hosts?status=pending" },
+    {
       key: "payments",
-      label: `Rejected payments, ${ATTENTION_WINDOW_DAYS}d`,
-      value: c.rejectedPayments,
+      count: c.rejectedPayments,
+      one: "rejected payment to settle",
+      many: "rejected payments to settle",
+      detail: recent,
       href: "/admin/billing/rejected",
-    });
-  }
-  if (c.blockingInvoices > 0) {
-    items.push({ key: "invoices", label: "Overdue invoices", value: c.blockingInvoices, href: "/admin/billing?status=overdue" });
-  }
-  if (c.retriesExhausted > 0) {
-    items.push({
+    },
+    { key: "invoices", count: c.blockingInvoices, one: "overdue invoice", many: "overdue invoices", href: "/admin/billing?status=overdue" },
+    {
       key: "retries",
-      label: `Billing retries failed, ${ATTENTION_WINDOW_DAYS}d`,
-      value: c.retriesExhausted,
+      count: c.retriesExhausted,
+      one: "billing retry failed",
+      many: "billing retries failed",
+      detail: recent,
       href: `/admin/logs?event_type=${EventType.BILLING_RETRY_EXHAUSTED}`,
-    });
-  }
-  if (c.blockedHosts > 0) {
-    items.push({ key: "blocked", label: "Hosts with bookings blocked", value: c.blockedHosts, href: "/admin/hosts?status=blocked" });
-  }
-  if (c.staleDateChanges > 0) {
-    items.push({
+    },
+    {
+      key: "blocked",
+      count: c.blockedHosts,
+      one: "host with bookings blocked",
+      many: "hosts with bookings blocked",
+      href: "/admin/hosts?status=blocked",
+    },
+    {
       key: "dateChanges",
-      label: `Date changes waiting over ${STALE_DATE_CHANGE_DAYS} days`,
-      value: c.staleDateChanges,
+      count: c.staleDateChanges,
+      one: `date change waiting over ${STALE_DATE_CHANGE_DAYS} days`,
+      many: `date changes waiting over ${STALE_DATE_CHANGE_DAYS} days`,
       href: "/admin/bookings/date-changes",
-    });
-  }
-  if (!c.cron.ok) {
-    items.push({
-      key: "cron",
-      label: "Billing cron",
-      value: c.cron.lastStatus === "failure" ? "Failed" : c.cron.lastRun ? "Late" : "Never ran",
-      href: "/admin/logs?entity_type=system",
-    });
-  }
-  return items;
+    },
+    {
+      key: "guestAi",
+      count: c.guestAiRequests,
+      one: "guest AI request to approve",
+      many: "guest AI requests to approve",
+      href: "/admin/guest-ai",
+    },
+  ];
+  return [
+    ...(c.cron.ok ? [] : [cronItem(c.cron)]),
+    ...work.filter((w) => w.count > 0).map(({ one, many, ...w }) => ({ ...w, label: w.count === 1 ? one : many })),
+  ];
 }
