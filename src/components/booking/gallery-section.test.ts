@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LandingGallery } from "@/components/booking/gallery-section";
+import { LandingGallery, PhotoViewer } from "@/components/booking/gallery-section";
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) => (values && "count" in values ? `${key}(${values.count})` : key),
@@ -37,7 +37,8 @@ const press = (key: string) =>
     (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
   });
 
-describe.each<Part>(["mosaic", "carousel", "thumbs"])("LandingGallery %s", (part) => {
+// The phone row starts at the second photo, so its second tile is the third.
+describe.each<[Part, number]>([["mosaic", 2], ["carousel", 2], ["thumbs", 3]])("LandingGallery %s", (part, second) => {
   it("renders nothing without photos", () => {
     render([], part);
     expect(container.innerHTML).toBe("");
@@ -50,10 +51,10 @@ describe.each<Part>(["mosaic", "carousel", "thumbs"])("LandingGallery %s", (part
     expect(viewer()).not.toBeNull();
     const labels = [...viewer()!.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
     expect(labels).toEqual(expect.arrayContaining(["close", "prevPhoto", "nextPhoto"]));
-    expect(viewer()!.textContent).toContain("2 / 6");
+    expect(viewer()!.textContent).toContain(`${second} / 6`);
 
     press("ArrowRight");
-    expect(viewer()!.textContent).toContain("3 / 6");
+    expect(viewer()!.textContent).toContain(`${second + 1} / 6`);
 
     press("Escape");
     expect(viewer()).toBeNull();
@@ -111,12 +112,96 @@ describe("LandingGallery carousel", () => {
 });
 
 describe("LandingGallery thumbs", () => {
-  it("shows a strip only with two photos or more, with an arrow past three", () => {
-    render(photos(1), "thumbs");
-    expect(container.innerHTML).toBe("");
+  const srcs = () => [...container.querySelectorAll("img")].map((i) => i.getAttribute("src")!.match(/photo-\d+/)![0]);
+
+  it("shows the three photos after the carousel's first, and nothing when they can't fill the row", () => {
     render(photos(3), "thumbs");
-    expect(buttons().some((b) => b.getAttribute("aria-label") === "nextPhoto")).toBe(false);
+    expect(container.innerHTML).toBe("");
     render(photos(4), "thumbs");
-    expect(buttons().some((b) => b.getAttribute("aria-label") === "nextPhoto")).toBe(true);
+    expect(srcs()).toEqual(["photo-2", "photo-3", "photo-4"]);
+    expect(container.textContent).toBe("");
+  });
+
+  it("counts the photos not shown on the last tile, which opens the viewer there", () => {
+    render(photos(26), "thumbs");
+    expect(srcs()).toHaveLength(3);
+    expect(buttons().map((b) => b.textContent)).toEqual(["", "", "+photoCount(22)"]);
+    act(() => buttons()[2].click());
+    expect(viewer()!.textContent).toContain("4 / 26");
+  });
+});
+
+describe("PhotoViewer", () => {
+  const onIndexChange = vi.fn();
+  const open = (count: number, index = 0) => {
+    onIndexChange.mockClear();
+    act(() =>
+      root.render(
+        createElement(PhotoViewer, { images: photos(count), index, onIndexChange, title: "Baan", description: "all", photoAlt: (i: number) => `photo ${i + 1}` }),
+      ),
+    );
+  };
+  const thumbs = () => [...viewer()!.querySelectorAll<HTMLButtonElement>("button[aria-current]")];
+
+  it("marks the current photo in the strip and goes to the tapped one", () => {
+    open(4, 1);
+    expect(thumbs().map((b) => b.getAttribute("aria-current"))).toEqual(["false", "true", "false", "false"]);
+    expect(viewer()!.querySelector("img:not([alt=''])")!.getAttribute("alt")).toBe("photo 2");
+    act(() => thumbs()[2].click());
+    expect(onIndexChange).toHaveBeenLastCalledWith(2);
+  });
+
+  // The strip used to lie on the photo and hide its bottom edge.
+  it("keeps the strip and the arrows out of the photo's own area", () => {
+    open(4);
+    const stage = viewer()!.querySelector("img:not([alt=''])")!.parentElement!;
+    expect(stage.querySelectorAll("button")).toHaveLength(0);
+  });
+
+  it("goes round from the first photo to the last", () => {
+    open(3);
+    act(() => viewer()!.querySelector<HTMLButtonElement>('[aria-label="prevPhoto"]')!.click());
+    expect(onIndexChange).toHaveBeenLastCalledWith(2);
+  });
+
+  it("turns the photo on a swipe over it, not on a swipe along the strip", () => {
+    open(3);
+    const swipe = (el: Element) => {
+      const touch = (type: string, x: number) => {
+        const e = new Event(type, { bubbles: true });
+        Object.assign(e, { touches: [{ clientX: x, clientY: 0 }], changedTouches: [{ clientX: x, clientY: 0 }] });
+        el.dispatchEvent(e);
+      };
+      act(() => {
+        touch("touchstart", 200);
+        touch("touchend", 50);
+      });
+    };
+    swipe(thumbs()[0]);
+    expect(onIndexChange).not.toHaveBeenCalled();
+    swipe(viewer()!.querySelector("img:not([alt=''])")!);
+    expect(onIndexChange).toHaveBeenLastCalledWith(1);
+  });
+
+  it("closes from the empty space around the photo, not from the photo", () => {
+    open(3);
+    const photo = viewer()!.querySelector<HTMLElement>("img:not([alt=''])")!;
+    act(() => photo.click());
+    expect(onIndexChange).not.toHaveBeenCalled();
+    act(() => photo.parentElement!.click());
+    expect(onIndexChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("shows one photo without a strip, arrows or a count", () => {
+    open(1);
+    expect(thumbs()).toHaveLength(0);
+    expect([...viewer()!.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["close"]);
+  });
+
+  it("is a named dialog with focus inside, whose every button has a name", () => {
+    open(3);
+    expect(document.getElementById(viewer()!.getAttribute("aria-labelledby")!)?.textContent).toBe("Baan");
+    expect(viewer()!.contains(document.activeElement)).toBe(true);
+    expect([...viewer()!.querySelectorAll("button")].every((b) => b.getAttribute("aria-label"))).toBe(true);
   });
 });

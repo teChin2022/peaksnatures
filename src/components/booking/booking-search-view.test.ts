@@ -11,7 +11,10 @@ vi.mock("next-intl", async () => (await import("../../../test/helpers/booking-ca
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 vi.mock("@/lib/use-is-mobile", () => ({ useIsMobile: () => h.mobile }));
 // The code a phone would read, as text.
-vi.mock("qrcode.react", () => ({ QRCodeSVG: ({ value }: { value: string }) => createElement("svg", { "data-qr": value }) }));
+vi.mock("qrcode.react", () => ({
+  QRCodeSVG: ({ value }: { value: string }) => createElement("svg", { "data-qr": value }),
+  QRCodeCanvas: ({ value }: { value: string }) => createElement("canvas", { "data-qr": value }),
+}));
 vi.mock("@marsidev/react-turnstile", async () => {
   const { useEffect } = await import("react");
   return { Turnstile: ({ onSuccess }: { onSuccess: (token: string) => void }) => void useEffect(() => onSuccess("token")) };
@@ -120,6 +123,26 @@ describe("paying the balance", () => {
 
     await press(button("removeSlip"));
     expect(codes()).toHaveLength(1);
+  });
+
+  it("on a phone, saves the code and takes the slip under the last step", async () => {
+    h.mobile = true;
+    await find("check-in-out", [due()], { hostName: "Napa" });
+    await press(button("payRemaining:2,000"));
+    await press(button("payViaTransfer"));
+    // The balance, not the whole stay: "2000.00" in the amount's field.
+    expect(codes()).toEqual([expect.stringContaining("54072000.00")]);
+    expect(button("saveQrImage")).toBeDefined();
+    expect(box.textContent).toContain("promptpayHost:Napa");
+    expect([...box.querySelectorAll("li")].at(-1)!.textContent).toBe("phoneStepTransferuploadSlip");
+  });
+
+  it("keeps the phone's steps off a computer", async () => {
+    await find("check-in-out", [due()]);
+    await press(button("payRemaining:2,000"));
+    await press(button("payViaTransfer"));
+    expect(box.textContent).not.toContain("phoneStep");
+    expect(button("saveQrImage")).toBeUndefined();
   });
 
   it("shows the bank account when the host takes transfers that way", async () => {

@@ -38,7 +38,6 @@ import { useIsMobile } from "@/lib/use-is-mobile";
 import { prepareSlip } from "@/lib/prepare-slip";
 import { DemandEvent } from "@/lib/demand-events";
 import { trackDemand } from "@/lib/demand-track";
-import generatePayload from "promptpay-qr";
 import { QRCodeSVG } from "qrcode.react";
 import { HTMLContent } from "@/components/ui/html-content";
 import {
@@ -58,6 +57,7 @@ import { QuickBookingNotice } from "@/components/booking/quick-booking-notice";
 import { allowsNormal, allowsQuick, bookingCode, guestBookingModeOf } from "@/lib/quick-booking";
 import { buildBookingRequest, type BookingSlipFields } from "@/lib/booking-request";
 import { PILL_PRIMARY, SHEET_DIALOG } from "@/components/booking/pill-classes";
+import { PhonePaySteps, PromptPayCode, savePromptPayCode } from "@/components/booking/phone-pay-steps";
 import { fmtStay } from "@/components/booking/stay-text";
 
 // Only a host who takes quick bookings needs it, so the other guests never load it.
@@ -238,7 +238,7 @@ export function BookingSection({
   const nameInputRef = useRef<HTMLInputElement>(null);
   const emailInputRef = useRef<HTMLInputElement>(null);
   const phoneInputRef = useRef<HTMLInputElement>(null);
-  const qrContainerRef = useRef<HTMLDivElement>(null);
+  const qrRef = useRef<HTMLCanvasElement>(null);
 
   // "How to book?" link in the checkout header: pulse once when it first shows,
   // unless the tutorial was already seen or the user prefers reduced motion.
@@ -594,30 +594,6 @@ export function BookingSection({
 
   // The review step's cancellation line: free until a date, window passed, or no online cancellation.
   const cancelNote = dateRange?.from ? cancellationNote(host.cancellation_days || 0, dateRange.from, billingTodayStr()) : null;
-
-  const handleSaveQr = useCallback(() => {
-    const container = qrContainerRef.current;
-    if (!container) return;
-    const svgEl = container.querySelector('svg');
-    if (!svgEl) return;
-    const svgData = new XMLSerializer().serializeToString(svgEl);
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const img = new Image();
-    img.onload = () => {
-      canvas.width = img.width * 2;
-      canvas.height = img.height * 2;
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      const link = document.createElement('a');
-      link.download = `promptpay-${totalPrice}.png`;
-      link.href = canvas.toDataURL('image/png');
-      link.click();
-    };
-    img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svgData)));
-  }, [totalPrice]);
 
   const isDateRangeValid = useMemo(() => {
     if (!dateRange?.from || !dateRange?.to) return false;
@@ -1933,46 +1909,59 @@ export function BookingSection({
                         <p data-testid="payment-stay" className="mt-1 text-[13px] text-ink-2 lg:hidden">{stayLine}</p>
                       </div>
 
-                      <div className="mt-5 grid gap-5 md:grid-cols-[1fr_250px] md:items-start">
-                        {/* Step 1 (save the QR) only makes sense on a touch screen, phone or tablet; hidden items don't take a number. */}
-                        <ol className="space-y-3.5 text-[15px] text-ink [counter-reset:how]">
-                          {[
-                            ...(payByBank ? [] : [{ text: t("payStep1"), phoneOnly: true }, { text: t("payStep2") }]),
-                            { text: t("payStep3") },
-                            { text: normalEnabled ? t("payStep4") : t("quickPayStep4") },
-                          ].map(({ text, phoneOnly }) => (
-                            <li
-                              key={text}
-                              className={`items-start gap-3 [counter-increment:how] before:flex before:size-7 before:shrink-0 before:items-center before:justify-center before:rounded-full before:border-[1.5px] before:border-pine before:text-sm before:font-bold before:text-pine before:lining-nums before:content-[counter(how)] ${phoneOnly ? "flex pointer-fine:hidden" : "flex"}`}
-                            >
-                              <span className="pt-0.5">{text}</span>
-                            </li>
-                          ))}
-                        </ol>
-                        <div>
-                          {payByBank ? (
-                            <>
-                              <p className="mb-2 text-[15px] text-ink-2">{t("bankTransferDesc")}</p>
-                              <dl className="divide-y divide-line rounded-xl border border-line bg-white px-4 text-[15px]">
-                                <div className="flex justify-between gap-3 py-3"><dt className="text-ink-2">{t("bankTransferTitle")}</dt><dd className="text-right font-semibold text-ink">{host.bank_name}</dd></div>
-                                <div className="flex justify-between gap-3 py-3"><dt className="text-ink-2">{t("bankAccountNo")}</dt><dd className="font-mono font-semibold text-ink">{host.bank_account_number}</dd></div>
-                                <div className="flex justify-between gap-3 py-3"><dt className="text-ink-2">{t("bankAccountHolderName")}</dt><dd className="text-right font-semibold text-ink">{host.bank_account_name}</dd></div>
-                              </dl>
-                            </>
-                          ) : (
-                            <div className="rounded-xl border border-line bg-white p-4 text-center">
-                              <span lang="en" className="inline-flex rounded-full bg-[#113566] px-3 py-1 text-[13px] font-semibold text-white">PromptPay</span>
-                              <div ref={qrContainerRef} className="mx-auto mt-2 w-fit rounded-xl bg-white p-2">
-                                <QRCodeSVG value={generatePayload(host.promptpay_id, { amount: paymentAmount })} size={180} level="M" />
-                              </div>
-                              <p className="mt-2 text-[13px] text-ink-2">{t("promptpayHost", { name: host.name })}<br />{t("promptpayId")}: {host.promptpay_id}</p>
-                              <button type="button" onClick={handleSaveQr} className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full border border-line-strong bg-white px-4 text-sm font-semibold text-ink hover:bg-mist">
-                                <Download className="h-4 w-4" />{t("saveQrImage")}
-                              </button>
-                            </div>
-                          )}
+                      {isMobile ? (
+                        <div className="mt-5">
+                          <PhonePaySteps
+                            amount={paymentAmount}
+                            promptpayId={host.promptpay_id}
+                            hostName={host.name}
+                            bank={payByBank ? { name: host.bank_name!, number: host.bank_account_number!, holder: host.bank_account_name! } : null}
+                            lastSteps={normalEnabled ? undefined : [t("payStep3"), t("quickPayStep4")]}
+                          />
                         </div>
-                      </div>
+                      ) : (
+                        <div className="mt-5 grid gap-5 md:grid-cols-[1fr_250px] md:items-start">
+                          {/* Step 1 (save the QR) only makes sense on a touch screen, here a tablet; hidden items don't take a number. */}
+                          <ol className="space-y-3.5 text-[15px] text-ink [counter-reset:how]">
+                            {[
+                              ...(payByBank ? [] : [{ text: t("payStep1"), phoneOnly: true }, { text: t("payStep2") }]),
+                              { text: t("payStep3") },
+                              { text: normalEnabled ? t("payStep4") : t("quickPayStep4") },
+                            ].map(({ text, phoneOnly }) => (
+                              <li
+                                key={text}
+                                className={`items-start gap-3 [counter-increment:how] before:flex before:size-7 before:shrink-0 before:items-center before:justify-center before:rounded-full before:border-[1.5px] before:border-pine before:text-sm before:font-bold before:text-pine before:lining-nums before:content-[counter(how)] ${phoneOnly ? "flex pointer-fine:hidden" : "flex"}`}
+                              >
+                                <span className="pt-0.5">{text}</span>
+                              </li>
+                            ))}
+                          </ol>
+                          <div>
+                            {payByBank ? (
+                              <>
+                                <p className="mb-2 text-[15px] text-ink-2">{t("bankTransferDesc")}</p>
+                                <dl className="divide-y divide-line rounded-xl border border-line bg-white px-4 text-[15px]">
+                                  <div className="flex justify-between gap-3 py-3"><dt className="text-ink-2">{t("bankTransferTitle")}</dt><dd className="text-right font-semibold text-ink">{host.bank_name}</dd></div>
+                                  <div className="flex justify-between gap-3 py-3"><dt className="text-ink-2">{t("bankAccountNo")}</dt><dd className="font-mono font-semibold text-ink">{host.bank_account_number}</dd></div>
+                                  <div className="flex justify-between gap-3 py-3"><dt className="text-ink-2">{t("bankAccountHolderName")}</dt><dd className="text-right font-semibold text-ink">{host.bank_account_name}</dd></div>
+                                </dl>
+                              </>
+                            ) : (
+                              <div className="rounded-xl border border-line bg-white p-4 text-center">
+                                <span lang="en" className="relative inline-flex rounded-full bg-[#113566] px-3 py-1 text-[13px] font-semibold text-white">PromptPay</span>
+                                {/* The code is 180px, as it was; the margins take back the white border the saved picture needs, which slides under the badge. */}
+                                <div className="-mx-1 -mt-1.5 -mb-3.5">
+                                  <PromptPayCode ref={qrRef} promptpayId={host.promptpay_id} amount={paymentAmount} width={224} />
+                                </div>
+                                <p className="mt-2 text-[13px] text-ink-2">{t("promptpayHost", { name: host.name })}<br />{t("promptpayId")}: {host.promptpay_id}</p>
+                                <button type="button" onClick={() => savePromptPayCode(qrRef.current, paymentAmount)} className="mt-3 flex min-h-11 w-full items-center justify-center gap-1.5 rounded-full border border-line-strong bg-white px-4 text-sm font-semibold text-ink hover:bg-mist">
+                                  <Download className="h-4 w-4" />{t("saveQrImage")}
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
 
                       {normalEnabled && (
                         <div className={CO_NOTE}>

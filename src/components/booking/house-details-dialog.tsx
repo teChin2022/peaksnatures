@@ -7,8 +7,8 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { HTMLContent } from "@/components/ui/html-content";
 import { useBookingCart } from "@/components/booking/booking-cart-context";
 import { openDates } from "@/components/booking/date-card";
+import { PhotoViewer } from "@/components/booking/gallery-section";
 import { PILL_PRIMARY, SHEET_DIALOG } from "@/components/booking/pill-classes";
-import { RoomLightbox } from "@/components/booking/room-lightbox";
 import { RoomRateTable } from "@/components/booking/room-rate-table";
 import { HouseCalendar } from "@/components/booking/stay-calendar";
 import { cn } from "@/lib/utils";
@@ -45,7 +45,8 @@ export function HouseDetailsDialog({
   const tg = useTranslations("gallery");
   const { catalog } = useBookingCart();
   const [photo, setPhoto] = useState(0);
-  const [zoom, setZoom] = useState(false);
+  // The photo open full screen, if any.
+  const [zoom, setZoom] = useState<number | null>(null);
   const options = catalog.roomOptions.filter((o) => o.room_id === room.id);
   const heading = "text-[15px] font-bold text-ink";
   const alt = (i: number) => tg("photoAlt", { name: room.name, number: i + 1 });
@@ -62,7 +63,7 @@ export function HouseDetailsDialog({
                   <button
                     type="button"
                     aria-label={tg("showAll")}
-                    onClick={() => setZoom(true)}
+                    onClick={() => setZoom(photo)}
                     className="relative block aspect-[4/3] w-full cursor-pointer overflow-hidden rounded-xl bg-mist-2 outline-none focus-visible:ring-2 focus-visible:ring-pine focus-visible:ring-offset-2"
                   >
                     <Image src={room.images[photo]} alt={alt(photo)} fill sizes="(min-width: 900px) 430px, 100vw" className="object-cover" />
@@ -132,7 +133,14 @@ export function HouseDetailsDialog({
             {state === "no-dates" ? t("datesTitle") : state === "free" ? tr("selectThisRoom") : state === "chosen" ? tr("chosen") : state === "full" ? t("fullTag") : t("closedTag")}
           </button>
         </div>
-        {zoom && <RoomLightbox images={room.images} name={room.name} startIndex={photo} onClose={() => setZoom(false)} />}
+        <PhotoViewer
+          images={room.images}
+          index={zoom}
+          onIndexChange={setZoom}
+          title={room.name}
+          description={tg("showAllCount", { count: room.images.length })}
+          photoAlt={alt}
+        />
       </DialogContent>
     </Dialog>
   );

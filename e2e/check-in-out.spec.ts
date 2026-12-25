@@ -148,6 +148,20 @@ test("with a balance due, check-out shows but stays disabled until it is paid", 
   expect(checkinCalls).toEqual([]);
 });
 
+// Until 2026-12-25 a phone showed this QR with no way to keep it, and the banking app is on that same phone.
+test("paying the balance by transfer: a phone can save the QR", async ({ page, context }, testInfo) => {
+  const checkedIn = new Date(Date.now() - 86_400_000).toISOString();
+  await open(page, context, { check_in: daysAgo(1), payment_type: "deposit", amount_paid: 1000, checked_in_at: checkedIn });
+  await page.getByRole("button", { name: t.payRemaining.replace("{amount}", "2,000") }).click();
+  await page.getByRole("button", { name: t.payViaTransfer }).click();
+
+  await expect(page.getByRole("button", { name: t.uploadSlip })).toBeVisible();
+  const phone = testInfo.project.name === "phone";
+  await expect(page.getByText(T.booking.phoneStepOpen)).toHaveCount(phone ? 1 : 0);
+  await expect(page.getByRole("button", { name: T.booking.saveQrImage })).toHaveCount(phone ? 1 : 0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+});
+
 // The guest used to mark the balance paid in cash themselves. Cash is now the
 // host's to record, so choosing it only says so and sends nothing.
 test("choosing cash tells the guest to pay the host, and marks nothing paid", async ({ page, context }) => {
