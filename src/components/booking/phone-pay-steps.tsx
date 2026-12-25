@@ -4,20 +4,8 @@ import { useRef, useState, type ReactNode, type Ref } from "react";
 import { useTranslations } from "next-intl";
 import generatePayload from "promptpay-qr";
 import { QRCodeCanvas } from "qrcode.react";
-import { Check, Copy, Download, ExternalLink } from "lucide-react";
+import { Check, Copy, Download } from "lucide-react";
 import { saveCanvasImage } from "@/lib/save-image";
-
-/**
- * Opens a banking app from a link. The banks do not publish these addresses: the first three come from 2C2P's payment
- * docs, K PLUS from one developer's note. Try each on a real iPhone and Android phone, and drop one that does not open.
- * Bangkok Bank is left out on purpose: the payment page asks guests not to pay from it (bblSlipNote).
- */
-const BANK_APPS = [
-  { app: "K PLUS", bank: "phoneBankKbank", href: "kbank.kplus://" },
-  { app: "SCB EASY", bank: "phoneBankScb", href: "scbeasy://" },
-  { app: "Krungthai NEXT", bank: "phoneBankKtb", href: "ktbnext://" },
-  { app: "Krungsri", bank: "phoneBankBay", href: "krungsri-kma://" },
-] as const;
 
 const HINT = "text-[13px] leading-relaxed text-pretty text-ink-2";
 const RING = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pine";
@@ -61,7 +49,8 @@ interface PhonePayStepsProps {
 
 /**
  * Paying on the phone that shows the page (owner-approved mock, 2026-12-25): keep the QR or the account number, open
- * the banking app, come back. A web page can only open the app; the amount travels in the QR or the clipboard.
+ * the banking app, come back. No buttons to the banks' apps: we found no public link that only opens one, and the
+ * unofficial ones (scbeasy:// and the like) did not work when the owner tried them the same day.
  */
 export function PhonePaySteps({ amount, promptpayId, hostName, bank, lastSteps, children }: PhonePayStepsProps) {
   const t = useTranslations("booking");
@@ -103,25 +92,7 @@ export function PhonePaySteps({ amount, promptpayId, hostName, bank, lastSteps, 
       )}
 
       <Step title={t(bank ? "phoneStepPaste" : "phoneStepOpen")}>
-        {/* A narrow window on a computer has no banking app to open. */}
-        <div className="grid grid-cols-2 gap-2 pointer-fine:hidden">
-          {BANK_APPS.map(({ app, bank: bankKey, href }) => (
-            <a
-              key={app}
-              href={href}
-              className={`flex min-h-14 items-center justify-between gap-1 rounded-xl border border-line-strong bg-white px-2.5 py-2 transition-colors hover:bg-mist ${RING}`}
-            >
-              <span className="min-w-0">
-                <span lang="en" className="block text-sm leading-snug font-semibold whitespace-nowrap text-ink">{app}</span>{" "}
-                <span className="block text-xs leading-snug text-ink-2">{t(bankKey)}</span>
-              </span>
-              <ExternalLink aria-hidden className="size-4 shrink-0 text-pine" />
-            </a>
-          ))}
-        </div>
-        <p className={`mt-2.5 ${HINT}`}>
-          {t.rich(bank ? "phoneBankOtherAccount" : "phoneBankOther", { nw: (chunks) => <span className="whitespace-nowrap">{chunks}</span> })}
-        </p>
+        {!bank && <p className={`-mt-2 pl-10 ${HINT}`}>{t("phoneQrAnyBank")}</p>}
       </Step>
 
       {after.map((title, i) => (

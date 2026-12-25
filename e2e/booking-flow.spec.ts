@@ -212,26 +212,23 @@ test.describe("a host on the normal flow", () => {
     }
   });
 
-  // The guest leaves for the banking app and comes back: the 10-minute hold must still be theirs.
-  test("on a phone, saves the QR and opens a banking app without letting go of the hold", async ({ page, context }, testInfo) => {
+  // The guest needs the picture in their banking app, and the 10-minute hold must still be theirs after saving it.
+  test("on a phone, saves the QR without letting go of the hold", async ({ page, context }, testInfo) => {
     const slug = requireSlug();
     await open(page, context, "normal");
     await reachPayment(page, slug);
-    const bank = page.getByRole("link", { name: "SCB EASY" });
     if (testInfo.project.name !== "phone") {
-      await expect(bank).toHaveCount(0);
+      await expect(page.getByText(T.booking.phoneStepOpen)).toHaveCount(0);
       return;
     }
 
+    const url = page.url();
     const saved = page.waitForEvent("download");
     await page.getByRole("button", { name: T.booking.saveQrImage }).click();
     expect((await saved).suggestedFilename()).toMatch(/^promptpay-\d+(\.\d+)?\.png$/);
 
-    await expect(page.getByRole("link", { name: "K PLUS" })).toBeVisible();
-    await expect(bank).toHaveAttribute("href", "scbeasy://");
-    const url = page.url();
-    await bank.click();
-    await page.waitForTimeout(500);
+    await expect(page.getByText(T.booking.phoneStepOpen)).toBeVisible();
+    await expect(page.getByText(T.booking.phoneQrAnyBank)).toBeVisible();
     expect(page.url()).toBe(url);
     await expect(page.getByRole("timer")).toBeVisible();
     await expect(page.getByRole("button", { name: T.booking.submitBooking })).toBeVisible();

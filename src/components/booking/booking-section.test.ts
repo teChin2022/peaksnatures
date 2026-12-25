@@ -459,20 +459,19 @@ describe("BookingSection payment step", () => {
     expect(document.body.querySelector('[data-testid="bbl-slip-notice"]')?.textContent).toBe("bblSlipNote");
   });
 
-  it("opens a banking app from a phone, and only from a phone", async () => {
+  it("walks a phone through its banking app, and only a phone", async () => {
     await renderForm("normal");
     await reachPayment();
-    expect(document.body.querySelector('a[href="scbeasy://"]')).toBeTruthy();
+    expect(text()).toContain("phoneStepOpen");
     expect(text()).not.toContain("payStep4");
     expect(text()).toContain(`promptpayHost:${makeHost().name}`);
 
-    // The same page on a computer or tablet: the list it always had, and no bank links.
+    // The same page on a computer or tablet: the list it always had.
     act(() => root.unmount());
     root = createRoot(container);
     h.mobile = false;
     await renderForm("normal");
     await reachPayment();
-    expect(document.body.querySelector('a[href="scbeasy://"]')).toBeNull();
     expect(text()).toContain("payStep4");
     expect(text()).not.toContain("phoneStep");
   });

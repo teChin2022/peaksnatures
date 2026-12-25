@@ -125,7 +125,7 @@ describe("paying the balance", () => {
     expect(codes()).toHaveLength(1);
   });
 
-  it("on a phone, saves the code, opens the banking app and takes the slip under the last step", async () => {
+  it("on a phone, saves the code and takes the slip under the last step", async () => {
     h.mobile = true;
     await find("check-in-out", [due()], { hostName: "Napa" });
     await press(button("payRemaining:2,000"));
@@ -134,15 +134,14 @@ describe("paying the balance", () => {
     expect(codes()).toEqual([expect.stringContaining("54072000.00")]);
     expect(button("saveQrImage")).toBeDefined();
     expect(box.textContent).toContain("promptpayHost:Napa");
-    expect(box.querySelector('a[href="scbeasy://"]')).not.toBeNull();
     expect([...box.querySelectorAll("li")].at(-1)!.textContent).toBe("phoneStepTransferuploadSlip");
   });
 
-  it("offers no banking app on a computer", async () => {
+  it("keeps the phone's steps off a computer", async () => {
     await find("check-in-out", [due()]);
     await press(button("payRemaining:2,000"));
     await press(button("payViaTransfer"));
-    expect(box.querySelector('a[href="scbeasy://"]')).toBeNull();
+    expect(box.textContent).not.toContain("phoneStep");
     expect(button("saveQrImage")).toBeUndefined();
   });
 

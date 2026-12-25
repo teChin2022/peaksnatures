@@ -48,15 +48,14 @@ describe("PhonePaySteps", () => {
     expect(h.save.mock.calls).toEqual([[canvas, "promptpay-12500.png"]]);
   });
 
-  it("links to four banking apps, and never to Bangkok Bank, which the page asks guests to avoid", () => {
+  // Links like scbeasy:// opened nothing on a real phone (2026-12-25): the guest opens the app, the page says how.
+  it("has no link to a banking app, and says the QR works with any bank only when there is a QR", () => {
     show();
-    const links = [...box.querySelectorAll("a")].map((a) => [a.textContent, a.getAttribute("href")]);
-    expect(links).toEqual([
-      ["K PLUS phoneBankKbank", "kbank.kplus://"],
-      ["SCB EASY phoneBankScb", "scbeasy://"],
-      ["Krungthai NEXT phoneBankKtb", "ktbnext://"],
-      ["Krungsri phoneBankBay", "krungsri-kma://"],
-    ]);
+    expect(box.querySelectorAll("a")).toHaveLength(0);
+    expect(box.textContent).toContain("phoneQrAnyBank");
+    show({ bank: BANK });
+    expect(box.querySelectorAll("a")).toHaveLength(0);
+    expect(box.textContent).not.toContain("phoneQrAnyBank");
   });
 
   it("copies the account number and the amount as plain digits for a host who shows a bank account", async () => {
