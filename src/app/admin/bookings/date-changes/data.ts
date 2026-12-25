@@ -51,12 +51,13 @@ export async function getPendingDateChanges(now: Date = new Date()): Promise<Pen
   }));
 }
 
-/** Pending requests older than STALE_DATE_CHANGE_DAYS, for the overview. */
+/** Pending requests older than STALE_DATE_CHANGE_DAYS. A failed read throws rather than counting zero. */
 export async function countStaleDateChanges(now: Date = new Date()): Promise<number> {
-  const { count } = await createServiceRoleClient()
+  const { count, error } = await createServiceRoleClient()
     .from("date_change_requests")
     .select("id", { count: "exact", head: true })
     .eq("status", "pending")
     .lt("created_at", staleCutoff(now));
-  return count ?? 0;
+  if (error || count == null) throw error ?? new Error("count failed");
+  return count;
 }

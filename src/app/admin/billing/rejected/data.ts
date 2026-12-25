@@ -106,14 +106,15 @@ async function settlementsFor(logIds: string[]): Promise<Map<string, Settlement>
   );
 }
 
-/** Rejected payments since `sinceIso` that no admin has marked settled yet, for the overview. */
+/** Rejected payments since `sinceIso` that no admin has marked settled yet. A failed read throws rather than counting zero. */
 export async function countUnsettledRejected(sinceIso: string): Promise<number> {
-  const { data } = await createServiceRoleClient()
+  const { data, error } = await createServiceRoleClient()
     .from("history_logs")
     .select("id")
     .eq("event_type", EventType.PLATFORM_PAYMENT_REJECTED)
     .gte("created_at", sinceIso)
     .limit(REJECTED_LIMIT);
+  if (error) throw error;
   const ids = ((data ?? []) as { id: string }[]).map((r) => r.id);
   const settled = await settlementsFor(ids);
   return ids.filter((id) => !settled.has(id)).length;

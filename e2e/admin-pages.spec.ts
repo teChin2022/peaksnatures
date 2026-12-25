@@ -39,7 +39,7 @@ async function openAdmin(page: Page, path: string) {
 }
 
 const PAGES: [string, string][] = [
-  ["/admin", "Platform Overview"],
+  ["/admin", "Platform Dashboard"],
   ["/admin/hosts", "Hosts"],
   ["/admin/homestays", "Homestays"],
   ["/admin/bookings", "Bookings"],
@@ -87,7 +87,7 @@ test("taking a homestay offline asks first, and Cancel writes nothing", async ({
   await expect(on).toBeChecked();
 });
 
-test("bookings: the overview's pending total opens the filtered list, and search sends the term", async ({ page }) => {
+test("bookings: the dashboard's pending total opens the filtered list, and search sends the term", async ({ page }) => {
   await openAdmin(page, "/admin");
   const pending = page.getByRole("link", { name: /Pending bookings/ });
   await expect(pending).toHaveAttribute("href", "/admin/bookings?status=pending");
@@ -123,7 +123,7 @@ test("billing keeps its status filter in the URL", async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/billing$/);
 });
 
-test("the Overview's blocked-hosts link opens the Blocked filter", async ({ page }) => {
+test("the dashboard's blocked-hosts link opens the Blocked filter", async ({ page }) => {
   const listed = page.waitForRequest((r) => r.url().includes("/api/admin/hosts?") && r.url().includes("status=blocked"));
   await openAdmin(page, "/admin/hosts?status=blocked");
   await listed;
@@ -142,4 +142,24 @@ test("a host's activity opens in Logs, filtered to that host", async ({ page }) 
   await allActivity.click();
   await expect(page).toHaveURL(/\/admin\/logs\?host_id=[0-9a-f-]{36}$/);
   await expect(page.locator('[aria-label="Active filters"]')).toContainText("Host:");
+});
+
+// Read first, edit per section (2026-12-25). Writes nothing: the refused rate and the unconfirmed account never reach the API.
+test("settings: a blank rate is refused, and a new payment account asks before saving", async ({ page }) => {
+  await openAdmin(page, "/admin/settings");
+
+  await page.getByRole("button", { name: "Edit commission" }).click();
+  await page.getByLabel("Guest bookings").fill("");
+  await page.getByRole("button", { name: "Save commission" }).click();
+  await expect(page.getByText("Enter a number from 0 to 100.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  await page.getByRole("button", { name: "Edit where hosts pay" }).click();
+  await page.getByRole("radio", { name: "PromptPay QR" }).check();
+  await page.getByLabel("PromptPay ID").fill("0000000000");
+  await page.getByRole("button", { name: "Save account" }).click();
+  const dialog = page.getByRole("dialog", { name: "Change where hosts pay?" });
+  await expect(dialog).toContainText("0000000000");
+  await dialog.getByRole("button", { name: "Go back" }).click();
+  await expect(page.getByLabel("PromptPay ID")).toHaveValue("0000000000");
 });

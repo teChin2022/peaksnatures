@@ -109,13 +109,14 @@ export async function getGuestAiPlatform(): Promise<GuestAiPlatform | null> {
   };
 }
 
-/** Requests waiting for an admin, for the sidebar badge. */
+/** Requests waiting for an admin. A failed read throws rather than counting zero. */
 export async function countGuestAiRequested(): Promise<number> {
-  const { count } = await createServiceRoleClient()
+  const { count, error } = await createServiceRoleClient()
     .from("host_ai_settings")
     .select("host_id", { count: "exact", head: true })
     .eq("status", "requested");
-  return count ?? 0;
+  if (error || count == null) throw error ?? new Error("count failed");
+  return count;
 }
 
 /**

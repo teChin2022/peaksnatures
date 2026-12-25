@@ -29,8 +29,73 @@ export interface DemandPanelLabels {
   ranges: { d7: string; d30: string; d90: string };
 }
 
-const RANGES = [7, 30, 90] as const;
+export const RANGES = [7, 30, 90] as const;
 type Range = (typeof RANGES)[number];
+
+/** The demand request behind both dashboards: the chosen range and what came back for it. */
+export function useDemandStats(endpoint: string) {
+  const [days, setDays] = useState<Range>(30);
+  // Keyed by the request that produced it, so `loading` is derived rather than
+  // a second piece of state, and a slow response for 90d can never overwrite a
+  // newer one for 7d.
+  const requestKey = `${endpoint}|${days}`;
+  const [result, setResult] = useState<{ key: string; stats: DemandStats | null; failed?: boolean } | null>(null);
+  const loading = result?.key !== requestKey;
+  const stats = result?.key === requestKey ? result.stats : null;
+  const failed = result?.key === requestKey && !!result.failed;
+
+  useEffect(() => {
+    let cancelled = false;
+    // endpoint may already carry ?homestay_id=, so build rather than concat.
+    const url = new URL(endpoint, window.location.origin);
+    url.searchParams.set("days", String(days));
+    fetch(url.toString())
+      .then((res) => (res.ok ? (res.json() as Promise<DemandStats>) : Promise.reject(new Error(String(res.status)))))
+      .then((json) => {
+        if (!cancelled) setResult({ key: requestKey, stats: json });
+      })
+      .catch(() => {
+        if (!cancelled) setResult({ key: requestKey, stats: null, failed: true });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [endpoint, days, requestKey]);
+
+  return { days, setDays, loading, failed, stats };
+}
+
+export interface FunnelRow {
+  key: DemandStage | "bookedStandard" | "bookedQuick";
+  sessions: number;
+  /** A side row: part of the row above, not a step of its own. */
+  side: boolean;
+  /** Share lost since the step before; null on the first step, a side row, or no loss. */
+  dropPct: number | null;
+}
+
+/** The funnel as both dashboards list it. */
+export function funnelRows(stats: DemandStats): FunnelRow[] {
+  // The slip row is a side row: quick booking uploads no slip on the page, so it gets no
+  // drop-off of its own and "booked" is compared with the payment page instead.
+  const steps = stats.funnel.filter((f) => f.stage !== "slip_uploaded");
+  const quick = stats.totals?.quickConversions ?? 0;
+  return stats.funnel.flatMap((row): FunnelRow[] => {
+    const side = row.stage === "slip_uploaded";
+    const i = steps.indexOf(row);
+    const prev = side || i <= 0 ? 0 : steps[i - 1].sessions;
+    // Drop-off against the previous stage, not against the top —
+    // that is the number that says which screen loses people.
+    const drop = prev > 0 ? Math.round(((prev - row.sessions) / prev) * 100) : 0;
+    const main = { key: row.stage, sessions: row.sessions, side, dropPct: drop > 0 ? drop : null };
+    if (row.stage !== "booking_submitted" || quick <= 0) return [main];
+    return [
+      main,
+      { key: "bookedStandard", sessions: row.sessions - quick, side: true, dropPct: null },
+      { key: "bookedQuick", sessions: quick, side: true, dropPct: null },
+    ];
+  });
+}
 
 /**
  * One horizontal bar row. Both charts in this panel render through it so their
@@ -69,12 +134,9 @@ function BarRow({
 }
 
 /**
- * Guest demand funnel. Shared verbatim by the host dashboard (ภาพรวม tab) and
- * the platform admin overview — the only differences are the endpoint it reads
- * and the labels it is handed.
- *
- * All copy arrives through `labels` rather than next-intl, because /admin/* is
- * English-only and must not pull in useTranslations.
+ * Guest demand funnel on the host dashboard (ภาพรวม tab). The admin's Platform
+ * Dashboard lays the same figures out its own way (admin-demand-section.tsx);
+ * useDemandStats and funnelRows are shared, so the two never disagree.
  *
  * The bars are plain divs rather than recharts: eight labelled horizontal rows
  * with a count, a percentage and a drop-off read better and behave better on
@@ -83,42 +145,13 @@ function BarRow({
 export function DemandPanel({
   endpoint,
   labels,
-  filter,
   locale = "en",
 }: {
   endpoint: string;
   labels: DemandPanelLabels;
-  /** Optional header slot — the admin homestay picker lives here. */
-  filter?: React.ReactNode;
   locale?: string;
 }) {
-  const [days, setDays] = useState<Range>(30);
-  // Keyed by the request that produced it, so `loading` is derived rather than
-  // a second piece of state, and a slow response for 90d can never overwrite a
-  // newer one for 7d.
-  const requestKey = `${endpoint}|${days}`;
-  const [result, setResult] = useState<{ key: string; stats: DemandStats | null; failed?: boolean } | null>(null);
-  const loading = result?.key !== requestKey;
-  const stats = result?.key === requestKey ? result.stats : null;
-  const failed = result?.key === requestKey && !!result.failed;
-
-  useEffect(() => {
-    let cancelled = false;
-    // endpoint may already carry ?homestay_id=, so build rather than concat.
-    const url = new URL(endpoint, window.location.origin);
-    url.searchParams.set("days", String(days));
-    fetch(url.toString())
-      .then((res) => (res.ok ? (res.json() as Promise<DemandStats>) : Promise.reject(new Error(String(res.status)))))
-      .then((json) => {
-        if (!cancelled) setResult({ key: requestKey, stats: json });
-      })
-      .catch(() => {
-        if (!cancelled) setResult({ key: requestKey, stats: null, failed: true });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [endpoint, days, requestKey]);
+  const { days, setDays, loading, failed, stats } = useDemandStats(endpoint);
 
   const rangeLabel = { 7: labels.ranges.d7, 30: labels.ranges.d30, 90: labels.ranges.d90 };
   // Scale to the largest stage rather than assuming page_view is it: the
@@ -126,10 +159,6 @@ export function DemandPanel({
   const top = Math.max(0, ...(stats?.funnel ?? []).map((f) => f.sessions));
   const hasData = top > 0;
   const maxRequested = Math.max(1, ...(stats?.topDates ?? []).map((d) => d.requested));
-  // The slip row is a side row: quick booking uploads no slip on the page, so it gets no
-  // drop-off of its own and "booked" is compared with the payment page instead.
-  const steps = (stats?.funnel ?? []).filter((f) => f.stage !== "slip_uploaded");
-  const quick = stats?.totals?.quickConversions ?? 0;
   const barWidth = (n: number) => `${top > 0 ? Math.max(1, (n / top) * 100) : 0}%`;
 
   return (
@@ -141,7 +170,6 @@ export function DemandPanel({
             <p className="text-xs text-earth-600">{labels.subtitle}</p>
           </div>
           <div className="flex items-center gap-2">
-            {filter}
             <div className="flex rounded-full bg-earth-100 p-0.5">
               {RANGES.map((r) => (
                 <button
@@ -196,41 +224,17 @@ export function DemandPanel({
             <div>
               <p className="mb-2 text-xs font-semibold text-earth-800">{labels.funnelTitle}</p>
               <div className="space-y-1.5">
-                {stats.funnel.map((row) => {
-                  const side = row.stage === "slip_uploaded";
-                  const i = steps.indexOf(row);
-                  const prev = side || i <= 0 ? null : steps[i - 1].sessions;
-                  // Drop-off against the previous stage, not against the top —
-                  // that is the number that says which screen loses people.
-                  const dropPct =
-                    prev && prev > 0 ? Math.round(((prev - row.sessions) / prev) * 100) : null;
-                  return (
-                    <React.Fragment key={row.stage}>
-                      <BarRow
-                        label={labels.stages[row.stage]}
-                        value={row.sessions.toLocaleString()}
-                        indent={side}
-                        trailing={
-                          dropPct !== null && dropPct > 0 ? (
-                            <span className="text-earth-600">{`-${dropPct}%`}</span>
-                          ) : null
-                        }
-                      >
-                        <div className="h-full rounded bg-brand/80" style={{ width: barWidth(row.sessions) }} />
-                      </BarRow>
-                      {row.stage === "booking_submitted" &&
-                        quick > 0 &&
-                        ([
-                          [labels.bookedStandard, row.sessions - quick],
-                          [labels.bookedQuick, quick],
-                        ] as const).map(([label, n]) => (
-                          <BarRow key={label} label={label} value={n.toLocaleString()} indent>
-                            <div className="h-full rounded bg-brand/80" style={{ width: barWidth(n) }} />
-                          </BarRow>
-                        ))}
-                    </React.Fragment>
-                  );
-                })}
+                {funnelRows(stats).map((row) => (
+                  <BarRow
+                    key={row.key}
+                    label={row.key === "bookedStandard" || row.key === "bookedQuick" ? labels[row.key] : labels.stages[row.key]}
+                    value={row.sessions.toLocaleString()}
+                    indent={row.side}
+                    trailing={row.dropPct !== null ? <span className="text-earth-600">{`-${row.dropPct}%`}</span> : null}
+                  >
+                    <div className="h-full rounded bg-brand/80" style={{ width: barWidth(row.sessions) }} />
+                  </BarRow>
+                ))}
               </div>
             </div>
 

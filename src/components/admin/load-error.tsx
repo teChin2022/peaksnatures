@@ -1,4 +1,4 @@
-import { CloudOff } from "lucide-react";
+import { CloudOff, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/admin/empty-state";
 
@@ -24,5 +24,15 @@ export function LoadError({ what, onRetry }: { what: string; onRetry: () => void
         </Button>
       }
     />
+  );
+}
+
+/** One dashboard section that failed to load, said in place of its figures: a zero there would read as real. */
+export function SectionLoadError({ what }: { what: string }) {
+  return (
+    <p role="alert" className="flex flex-1 items-center gap-2 px-4 py-7 text-sm text-red-700">
+      <TriangleAlert className="h-4 w-4 shrink-0" aria-hidden />
+      Couldn&apos;t load {what}. Reload to try again.
+    </p>
   );
 }

@@ -45,7 +45,7 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Operations",
     items: [
-      { key: "Overview", href: "/admin", icon: LayoutDashboard },
+      { key: "Dashboard", href: "/admin", icon: LayoutDashboard },
       { key: "Hosts", href: "/admin/hosts", icon: Users, count: "pendingHosts", countLabel: "waiting for approval" },
       { key: "Bookings", href: "/admin/bookings", icon: CalendarDays },
       { key: "Date changes", href: "/admin/bookings/date-changes", icon: CalendarClock, count: "staleDateChanges", countLabel: "waiting on hosts" },

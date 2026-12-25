@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { z } from "zod";
 import {
   createServerSupabaseClient,
   createServiceRoleClient,
@@ -6,6 +7,13 @@ import {
 import { isAdmin } from "@/lib/admin";
 import { logEvent, EventType } from "@/lib/history-log";
 import type { FixedRateTermTier, PlatformBillingConfig } from "@/types/database";
+
+/** Charged to every host without their own rate, so a blank, a string or an out-of-range number is refused. */
+const ratesSchema = z.object({
+  commission_pct: z.number().min(0).max(100).optional(),
+  quick_commission_pct: z.number().min(0).max(100).optional(),
+  fixed_rate_amount: z.number().int().min(0).optional(),
+});
 
 function validateTermTiers(
   tiers: unknown,
@@ -89,6 +97,13 @@ export async function PUT(req: NextRequest) {
       bank_account_name,
       payment_display,
     } = body;
+
+    if (!ratesSchema.safeParse(body).success) {
+      return NextResponse.json(
+        { error: "Commission must be from 0 to 100, and the monthly price a whole number of baht." },
+        { status: 400 },
+      );
+    }
 
     let tiersValue: FixedRateTermTier[] | undefined;
     if (fixed_rate_term_tiers !== undefined) {

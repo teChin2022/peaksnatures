@@ -33,10 +33,14 @@ type ServiceClient = ReturnType<typeof createServiceRoleClient>;
 
 // shortcut: sums in JS over paged reads (PostgREST caps one read at its row limit);
 // move to a SQL RPC when 12 months of wallet rows run into the tens of thousands.
-async function readAll<T>(read: (from: number, to: number) => PromiseLike<{ data: unknown }>): Promise<T[]> {
+/** Every row, page by page. A failed read throws: as an empty page it would pass for ฿0. */
+export async function readAll<T>(
+  read: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>,
+): Promise<T[]> {
   const rows: T[] = [];
   for (let from = 0; ; from += PAGE) {
-    const { data } = await read(from, from + PAGE - 1);
+    const { data, error } = await read(from, from + PAGE - 1);
+    if (error) throw error;
     const page = (data as T[] | null) ?? [];
     rows.push(...page);
     if (page.length < PAGE) return rows;
@@ -125,9 +129,11 @@ export async function getPlatformRevenue(now: Date = new Date()): Promise<Platfo
   };
 }
 
-const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric", timeZone: "UTC" });
-
-/** "2026-11" → "Nov 2026" */
-export function monthLabel(key: string): string {
-  return MONTH_LABEL.format(new Date(`${key}-01T00:00:00Z`));
+/** "2026-11" → "Nov 2026", or the month's name alone: "Nov" (short), "November" (long). */
+export function monthLabel(key: string, nameOnly?: "short" | "long"): string {
+  return new Date(`${key}-01T00:00:00Z`).toLocaleDateString("en-US", {
+    month: nameOnly ?? "short",
+    year: nameOnly ? undefined : "numeric",
+    timeZone: "UTC",
+  });
 }
