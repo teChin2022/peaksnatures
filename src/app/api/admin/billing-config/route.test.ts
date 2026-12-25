@@ -69,6 +69,33 @@ describe("PUT /api/admin/billing-config", () => {
     expect(h.logEvent).not.toHaveBeenCalled();
   });
 
+  // Every host without their own rate is charged these.
+  it.each([
+    [{ commission_pct: -1 }],
+    [{ commission_pct: 101 }],
+    [{ commission_pct: "" }],
+    [{ commission_pct: null }],
+    [{ quick_commission_pct: 100.01 }],
+    [{ quick_commission_pct: "7" }],
+    [{ fixed_rate_amount: -1 }],
+    [{ fixed_rate_amount: 99.5 }],
+    [{ fixed_rate_amount: null }],
+  ])("refuses the rate %j, writing and logging nothing", async (body) => {
+    const sc = withConfig([{ data: existing }]);
+    const res = await put(body);
+    expect(res.status).toBe(400);
+    expect(sc.calls).toHaveLength(0);
+    await runAfter();
+    expect(h.logEvent).not.toHaveBeenCalled();
+  });
+
+  it("accepts the edges: 0%, 100% and a free month", async () => {
+    const rates = { commission_pct: 0, quick_commission_pct: 100, fixed_rate_amount: 0 };
+    const sc = withConfig([{ data: existing }, { data: { ...existing, ...rates } }]);
+    expect((await put(rates)).status).toBe(200);
+    expect(sc.builderFor("platform_billing_config", 1).update).toHaveBeenCalledWith(rates);
+  });
+
   it("reports 404 when no config row exists", async () => {
     withConfig([{ data: null }]);
     await expect(readJson(await put({ commission_pct: 12 }))).resolves.toEqual({
