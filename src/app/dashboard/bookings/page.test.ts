@@ -254,3 +254,66 @@ describe("BookingsPage: loading", () => {
     expect(client.from).toHaveBeenCalledWith("hosts");
   });
 });
+
+// 2026-12-25: a quick booking can hold several houses; the host moves one without touching the rest.
+describe("BookingsPage: a booking with several houses", () => {
+  const HOUSES = [
+    { id: "room-a", name: "บ้านริมน้ำ", price_per_night: 1500, max_guests: 4, homestay_id: "hs-1" },
+    { id: "room-b", name: "บ้านสน", price_per_night: 1200, max_guests: 2, homestay_id: "hs-1" },
+  ];
+  const buttons = (text: string) =>
+    [...document.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent === text);
+
+  async function openGroup(over: Record<string, unknown>, second: Record<string, unknown> = {}) {
+    const house = (id: string, room_id: string) =>
+      ({ ...booking(id, "Group Guest", "confirmed", "2026-11-01T00:00:00Z"), room_id, group_id: "grp-1", ...over });
+    const rows = [house("g-1", "room-a"), { ...house("g-2", "room-b"), ...second }];
+    const saved = { ...TABLES };
+    Object.assign(TABLES, {
+      rooms: () => ({ data: HOUSES }),
+      date_change_requests: () => ({ data: [] }),
+      bookings: (calls: Call[]) =>
+        (calls.find(([m]) => m === "select")?.[1][1] as { head?: boolean } | undefined)?.head
+          ? { count: 0 }
+          : { data: rows, count: rows.length },
+    });
+    try {
+      await render();
+      await act(async () => buttons("viewDetails")[0].click());
+    } finally {
+      Object.assign(TABLES, saved);
+    }
+  }
+
+  it("offers to move each house of one the host recorded, and opens the change for that house", async () => {
+    await openGroup({ booking_source: "agoda" }, { total_price: 1234 });
+    const move = buttons("changeBookingButton");
+    expect(move.map((b) => b.getAttribute("aria-label"))).toEqual([
+      "changeBookingButton: บ้านริมน้ำ",
+      "changeBookingButton: บ้านสน",
+    ]);
+    await act(async () => move[1].click());
+    expect([...document.querySelectorAll("input")].map((i) => i.value)).toContain("1234");
+  });
+
+  it("offers it only for the houses still to arrive", async () => {
+    await openGroup({ booking_source: "agoda" }, { checked_in_at: "2026-12-20T08:00:00Z" });
+    expect(buttons("changeBookingButton").map((b) => b.getAttribute("aria-label"))).toEqual(["changeBookingButton: บ้านริมน้ำ"]);
+  });
+
+  it("leaves a guest's own cart to the guest", async () => {
+    await openGroup({ booking_source: "guest" });
+    expect(buttons("changeBookingButton")).toEqual([]);
+  });
+
+  it.each([
+    ["promises no email when the host entered none", "", ["groupCancelNoteNoEmail"], ["groupCancelNote", "cancelReasonHint"]],
+    ["says the guest is emailed when there is an address", "a@example.com", ["groupCancelNote", "cancelReasonHint"], ["groupCancelNoteNoEmail"]],
+  ])("cancelling %s", async (_label, guest_email, shown, hidden) => {
+    await openGroup({ booking_source: "agoda", guest_email });
+    await act(async () => buttons("cancel")[0].click());
+    const lines = [...document.querySelectorAll("[role=dialog] p")].map((p) => p.textContent);
+    expect(lines).toEqual(expect.arrayContaining(shown));
+    for (const key of hidden) expect(lines).not.toContain(key);
+  });
+});
