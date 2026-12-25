@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useTranslations, useLocale } from "next-intl";
@@ -9,8 +9,10 @@ import { th as thLocale } from "date-fns/locale";
 import { fmtDate } from "@/lib/format-date";
 import {
   CalendarIcon,
+  Check,
   Loader2,
-  Users,
+  Minus,
+  Plus,
   Info,
   ShieldAlert,
 } from "lucide-react";
@@ -27,13 +29,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
   Popover,
   PopoverContent,
   PopoverTrigger,
@@ -46,8 +41,6 @@ import { createClient } from "@/lib/supabase/client";
 import { billingTodayStr } from "@/lib/billing-dates";
 import {
   firstUnavailableNight,
-  freeUnitsForStay,
-  getStayNightKeys,
   makeStayDisabledMatcher,
   unavailableNightsForRoom,
 } from "@/lib/booking-dates";
@@ -67,10 +60,11 @@ interface QuickBookingDialogProps {
   onOpenChange: (open: boolean) => void;
   homestayId: string;
   rooms: Room[];
+  /** After the dialog closes with something saved: a refetch while it is open would reset the form. */
   onSuccess?: () => void;
   defaultCheckIn?: Date;
   defaultCheckOut?: Date;
-  /** Preselects a house, e.g. the one the calendar is filtered to. */
+  /** Ticks a house, e.g. the one the calendar is filtered to. */
   defaultRoomId?: string;
 }
 
@@ -119,6 +113,8 @@ const BOOKING_SOURCES = [
   { value: "other", labelKey: "sourceOther" },
 ] as const;
 
+const DEFAULT_GUESTS = 2;
+
 export function QuickBookingDialog({
   open,
   onOpenChange,
@@ -131,34 +127,41 @@ export function QuickBookingDialog({
 }: QuickBookingDialogProps) {
   const t = useTranslations("dashboard");
   const th = useTranslations("hostErrors");
+  const tc = useTranslations("common");
   const locale = useLocale();
   const router = useRouter();
   const pathname = usePathname();
 
-
   const [guestName, setGuestName] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [guestEmail, setGuestEmail] = useState("");
-  const [roomId, setRoomId] = useState("");
+  // Ticked houses: house id → its guests
+  const [houses, setHouses] = useState<Record<string, number>>({});
   const [checkIn, setCheckIn] = useState<Date | undefined>(defaultCheckIn);
   const [checkOut, setCheckOut] = useState<Date | undefined>(defaultCheckOut);
-  const [numGuests, setNumGuests] = useState("");
   const [totalPrice, setTotalPrice] = useState("");
   const [amountPaid, setAmountPaid] = useState("");
   const [paidTouched, setPaidTouched] = useState(false);
   const [bookingSource, setBookingSource] = useState("");
   const [notes, setNotes] = useState("");
-  const [saving, setSaving] = useState(false);
+  // Which button is saving
+  const [saving, setSaving] = useState<"close" | "more" | null>(null);
+  // Saved with "save and add another" since the dialog opened, newest first
+  const [saved, setSaved] = useState<{ name: string; house: string }[]>([]);
+  // The platform carried over from the last save: not something typed for this guest
+  const [carriedSource, setCarriedSource] = useState("");
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [checkOutOpen, setCheckOutOpen] = useState(false);
   // null while loading, "failed" when a read failed
   const [availability, setAvailability] = useState<Availability | "failed" | null>(null);
   const [phoneError, setPhoneError] = useState("");
   const [emailError, setEmailError] = useState("");
-  const [datesError, setDatesError] = useState<DatesError | null>(null);
+  // The house the server refused, and why
+  const [datesError, setDatesError] = useState<{ code: DatesError; houseId: string } | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
   // Set when a check-in pick should carry straight on to the check-out picker.
   const openCheckOutNext = useRef(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   const homestayOf = (id: string) => rooms.find((r) => r.id === id)?.homestay_id ?? homestayId;
   const roomIdsKey = rooms.map((r) => r.id).join(",");
@@ -192,27 +195,41 @@ export function QuickBookingDialog({
     };
   }, [open]);
 
+  // Everything typed for one guest; the platform is left to the caller. An only house stays ticked.
+  const clearGuest = useCallback(() => {
+    setGuestName("");
+    setGuestPhone("");
+    setGuestEmail("");
+    setHouses(rooms.length === 1 ? { [rooms[0].id]: DEFAULT_GUESTS } : {});
+    setCheckIn(undefined);
+    setCheckOut(undefined);
+    setTotalPrice("");
+    setAmountPaid("");
+    setPaidTouched(false);
+    setNotes("");
+    setPhoneError("");
+    setEmailError("");
+    setDatesError(null);
+    setDiscardOpen(false);
+  }, [rooms]);
+
   // Reset form when dialog opens
   useEffect(() => {
     if (open) {
-      setGuestName("");
-      setGuestPhone("");
-      setGuestEmail("");
-      setRoomId(defaultRoomId ?? (rooms.length === 1 ? rooms[0].id : ""));
+      clearGuest();
+      if (defaultRoomId) setHouses({ [defaultRoomId]: DEFAULT_GUESTS });
       setCheckIn(defaultCheckIn);
       setCheckOut(defaultCheckOut);
-      setNumGuests("2");
-      setTotalPrice("");
-      setAmountPaid("");
-      setPaidTouched(false);
       setBookingSource("");
-      setNotes("");
-      setPhoneError("");
-      setEmailError("");
-      setDatesError(null);
-      setDiscardOpen(false);
+      setCarriedSource("");
+      setSaved([]);
     }
-  }, [open, rooms, defaultCheckIn, defaultCheckOut, defaultRoomId]);
+  }, [open, rooms, defaultCheckIn, defaultCheckOut, defaultRoomId, clearGuest]);
+
+  // The save buttons stay on screen, so the host may be far below the house it names.
+  useEffect(() => {
+    if (datesError) document.getElementById("qb-dates-error")?.scrollIntoView({ block: "nearest" });
+  }, [datesError]);
 
   const nights =
     checkIn && checkOut
@@ -221,33 +238,39 @@ export function QuickBookingDialog({
 
   const avail = availability && availability !== "failed" ? availability : null;
   // A homestay-wide block closes only that homestay's houses.
-  const blockedFor = (id: string) => avail?.blocked.filter((b) => b.homestay_id === homestayOf(id)) ?? [];
-  const roomHomestay = roomId ? homestayOf(roomId) : homestayId;
-  // Nights the chosen house can't take: greyed in both pickers.
-  const unavailable = useMemo(
-    () =>
-      roomId && avail
-        ? unavailableNightsForRoom(
-            roomId,
-            avail.quantity[roomId] ?? 1,
-            avail.booked,
-            avail.blocked.filter((b) => b.homestay_id === roomHomestay),
-          )
-        : new Set<string>(),
-    [roomId, avail, roomHomestay],
-  );
-  const stayNights = checkIn && checkOut ? getStayNightKeys(checkIn, checkOut) : [];
-  const isFull = (id: string) =>
-    !!avail && stayNights.length > 0 &&
-    freeUnitsForStay(id, avail.quantity[id] ?? 1, stayNights, avail.booked, blockedFor(id)) === 0;
-  // A stay that runs over a taken night, e.g. dates carried in from the calendar.
-  const conflictNight = roomId && checkIn && checkOut ? firstUnavailableNight(unavailable, checkIn, checkOut) : null;
-  const room = rooms.find((r) => r.id === roomId);
-  const houseName = room?.name ?? "";
-  const guestsNum = parseInt(numGuests, 10);
-  const guestsInvalid = !(guestsNum >= 1);
-  const guestsOver = !!room && room.max_guests > 0 && guestsNum > room.max_guests;
+  const takenNights = (id: string) =>
+    avail
+      ? unavailableNightsForRoom(
+          id,
+          avail.quantity[id] ?? 1,
+          avail.booked,
+          avail.blocked.filter((b) => b.homestay_id === homestayOf(id)),
+        )
+      : new Set<string>();
+  // The first night a house can't take on the chosen dates, or null
+  const takenNight = (id: string) =>
+    checkIn && checkOut ? firstUnavailableNight(takenNights(id), checkIn, checkOut) : null;
+
+  const picked = rooms.filter((r) => houses[r.id]);
+  // Saved together, so they share one homestay
+  const pickedHomestay = picked[0] ? homestayOf(picked[0].id) : null;
+  const guests = picked.reduce((sum, r) => sum + houses[r.id], 0);
+  const usualPrice = picked.reduce((sum, r) => sum + r.price_per_night, 0) * nights;
+  const pickedLabel = (list: Room[]) => (list.length > 1 ? t("qbHouseCount", { count: list.length }) : (list[0]?.name ?? ""));
+
+  // Nights any ticked house can't take: greyed in both pickers.
+  const unavailable = new Set(picked.flatMap((r) => [...takenNights(r.id)]));
   const isTaken = (date: Date) => unavailable.has(format(date, "yyyy-MM-dd"));
+
+  // A ticked house that is not free, e.g. on dates carried in from the calendar or changed since.
+  const takenHouse = picked.find((r) => takenNight(r.id));
+  const clashId = datesError?.houseId ?? takenHouse?.id;
+  const clashHouse = picked.find((r) => r.id === clashId);
+
+  const toggleHouse = (id: string) => {
+    setHouses(({ [id]: guestsNow, ...rest }) => (guestsNow ? rest : { ...rest, [id]: DEFAULT_GUESTS }));
+    if (datesError?.houseId === id) setDatesError(null);
+  };
 
   const agreedNum = totalPrice ? parseInt(totalPrice, 10) || 0 : 0;
   const paidNum = amountPaid ? parseInt(amountPaid, 10) || 0 : 0;
@@ -276,31 +299,35 @@ export function QuickBookingDialog({
   const canSubmit =
     guestName.trim() &&
     guestPhone.trim() &&
-    roomId &&
+    picked.length > 0 &&
     checkIn &&
     checkOut &&
     nights > 0 &&
-    !conflictNight &&
-    !guestsInvalid &&
+    !takenHouse &&
     !paidOver;
   // Why the button is greyed, when it is only a field left empty.
   const missing = [
-    !roomId && t("selectRoomLabel"),
     !checkIn && t("checkInLabel"),
     !checkOut && t("checkOutLabel"),
+    !picked.length && t("selectRoomLabel"),
     !guestName.trim() && t("guestNameLabel"),
     !guestPhone.trim() && t("guestPhoneLabel"),
   ].filter((f): f is string => !!f);
 
   // Typed input a tap outside or Esc would throw away; carried-in house and dates don't count.
-  const dirty = !!(guestName.trim() || guestPhone || guestEmail.trim() || notes.trim() || totalPrice || bookingSource);
+  const dirty = !!(guestName.trim() || guestPhone || guestEmail.trim() || notes.trim() || totalPrice || bookingSource !== carriedSource);
+  const close = () => {
+    onOpenChange(false);
+    if (saved.length) onSuccess?.();
+  };
   const requestOpenChange = (next: boolean) => {
     if (!next && saving) return; // the booking may already be written: wait for the answer
-    if (!next && dirty) setDiscardOpen(true);
-    else onOpenChange(next);
+    if (next) onOpenChange(next);
+    else if (dirty) setDiscardOpen(true);
+    else close();
   };
 
-  const handleSubmit = async () => {
+  const handleSubmit = async (then: "close" | "more") => {
     if (!canSubmit || !checkIn || !checkOut) return;
     const badPhone = !isValidIntlPhone(guestPhone);
     const badEmail = !!guestEmail.trim() && !isValidEmail(guestEmail);
@@ -314,21 +341,22 @@ export function QuickBookingDialog({
       toast.error(t("errorPaidExceedsAgreed"), { id: "qb-error" });
       return;
     }
-    setSaving(true);
+    setSaving(then);
 
     try {
       const res = await fetch("/api/bookings/quick", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          homestay_id: homestayOf(roomId),
-          room_id: roomId,
+          homestay_id: homestayOf(picked[0].id),
+          ...(picked.length > 1
+            ? { rooms: picked.map((r) => ({ room_id: r.id, num_guests: houses[r.id] })) }
+            : { room_id: picked[0].id, num_guests: houses[picked[0].id] }),
           guest_name: guestName.trim(),
           guest_email: guestEmail.trim() || undefined,
           guest_phone: guestPhone.trim(),
           check_in: format(checkIn, "yyyy-MM-dd"),
           check_out: format(checkOut, "yyyy-MM-dd"),
-          num_guests: guestsNum,
           total_price: totalPrice ? parseInt(totalPrice, 10) : 0,
           amount_paid: amountPaid ? parseInt(amountPaid, 10) : 0,
           booking_source: bookingSource || "other",
@@ -339,22 +367,33 @@ export function QuickBookingDialog({
       if (!res.ok) {
         const err = await res.json();
         if (err.error === "DATES_UNAVAILABLE" || err.error === "DATES_BLOCKED" || err.error === "DATES_HELD") {
-          // Said under the dates, and the pickers catch up with what was taken.
-          setDatesError(err.error);
+          // Said under the houses, and the list catches up with what was taken.
+          setDatesError({ code: err.error, houseId: err.room_id ?? picked[0].id });
           void reloadAvailability();
         } else {
           // A host blocked for an unpaid bill learns why, not "could not create the booking".
           const hostKey = hostErrorKey(err);
           toast.error(hostKey ? th(hostKey) : t("quickBookingError"), { id: "qb-error" });
         }
-        setSaving(false);
         return;
       }
 
-      const saved = (await res.json().catch(() => null)) as { booking?: { id?: string } } | null;
-      const bookingId = saved?.booking?.id;
       toast.dismiss("qb-error");
-      toast.success(t("qbSaved", { name: guestName.trim(), house: houseName }), {
+      const name = guestName.trim();
+      const house = pickedLabel(picked);
+      if (then === "more") {
+        setSaved((list) => [{ name, house }, ...list]);
+        setCarriedSource(bookingSource);
+        clearGuest();
+        void reloadAvailability();
+        if (bodyRef.current) bodyRef.current.scrollTop = 0;
+        document.getElementById("qb-checkin")?.focus();
+        return;
+      }
+
+      const result = (await res.json().catch(() => null)) as { booking?: { id?: string } } | null;
+      const bookingId = result?.booking?.id;
+      toast.success(t("qbSaved", { name, house }), {
         // The bookings page reads ?booking= on mount only; there the new booking tops the refreshed list.
         action:
           bookingId && pathname !== "/dashboard/bookings"
@@ -366,44 +405,59 @@ export function QuickBookingDialog({
     } catch {
       toast.error(t("quickBookingError"), { id: "qb-error" });
     } finally {
-      setSaving(false);
+      setSaving(null);
     }
   };
 
-  const datesMessage = conflictNight
-    ? t("qbHouseNotFree", { house: houseName, date: fmtDate(parseISO(conflictNight), "d MMM yyyy", locale) })
-    : datesError === "DATES_UNAVAILABLE"
-      ? t("qbDatesTaken", { house: houseName })
-      : datesError === "DATES_BLOCKED"
-        ? t("qbDatesClosed", { house: houseName })
-        : datesError === "DATES_HELD"
-          ? t("qbDatesHeld", { house: houseName })
-          : "";
+  const clashNight = clashHouse ? takenNight(clashHouse.id) : null;
+  const clashMessage = !clashHouse
+    ? ""
+    : datesError?.code === "DATES_UNAVAILABLE"
+      ? t("qbDatesTaken", { house: clashHouse.name })
+      : datesError?.code === "DATES_BLOCKED"
+        ? t("qbDatesClosed", { house: clashHouse.name })
+        : datesError?.code === "DATES_HELD"
+          ? t("qbDatesHeld", { house: clashHouse.name })
+          : clashNight
+            ? t("qbHouseNotFree", { house: clashHouse.name, date: fmtDate(parseISO(clashNight), "d MMM yyyy", locale) })
+            : "";
 
-  const pickerLegend = (
+  // Why the buttons are greyed
+  const blocker = takenHouse ? (
+    rooms.length > 1 ? t("qbRemoveTaken") : clashMessage
+  ) : missing.length > 0 ? (
+    <>
+      {t("qbMissing")}{" "}
+      {/* Thai has no spaces: keep each field name whole when the line wraps */}
+      {missing.map((field, i) => (
+        <span key={field}>
+          {i > 0 && " · "}
+          <span className="whitespace-nowrap">{field}</span>
+        </span>
+      ))}
+    </>
+  ) : null;
+
+  const pickerLegend = picked.length > 0 && (
     <div className="border-t px-3 py-2">
-      {roomId ? (
-        <CalendarLegend
-          className="justify-start"
-          items={[{ swatch: LEGEND_SWATCH.full, label: t("qbLegendTaken") }]}
-        />
-      ) : (
-        <p className="text-xs text-earth-700">{t("qbPickHouseFirst")}</p>
-      )}
+      <CalendarLegend
+        className="justify-start"
+        items={[{ swatch: LEGEND_SWATCH.full, label: t("qbLegendTaken") }]}
+      />
     </div>
   );
 
   return (
     <>
     <Dialog open={open} onOpenChange={requestOpenChange}>
-      <DialogContent className="sm:max-w-md max-h-[90vh] overflow-y-auto">
-        <DialogHeader className="text-left">
+      <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-md">
+        <DialogHeader className="gap-1 px-6 pt-6 pr-12 pb-3 text-left">
           <DialogTitle>{t("quickBooking")}</DialogTitle>
           <DialogDescription>{t("quickBookingDesc")}</DialogDescription>
         </DialogHeader>
 
         {blocked ? (
-          <div id="qb-blocked" role="alert" className="flex items-start gap-3 rounded-xl bg-red-50 p-4">
+          <div id="qb-blocked" role="alert" className="mx-6 mb-6 flex items-start gap-3 rounded-xl bg-red-50 p-4">
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-red-600" aria-hidden="true" />
             <div className="space-y-1">
               <p className="text-sm font-medium text-red-800">{t("qbBlockedTitle")}</p>
@@ -411,32 +465,19 @@ export function QuickBookingDialog({
             </div>
           </div>
         ) : (
-        <div className="space-y-4 pt-2">
-          {/* House first: its taken nights then grey out in both date pickers */}
-          <div className="space-y-1.5">
-            <Label htmlFor="qb-room">{t("selectRoomLabel")}</Label>
-            <Select
-              value={roomId}
-              onValueChange={(v) => {
-                setRoomId(v);
-                setDatesError(null);
-              }}
-            >
-              <SelectTrigger id="qb-room" aria-required className="w-full data-[size=default]:h-11">
-                <SelectValue placeholder={t("selectRoomPlaceholder")} />
-              </SelectTrigger>
-              <SelectContent>
-                {rooms.map((r) => {
-                  const full = isFull(r.id);
-                  return (
-                    <SelectItem key={r.id} value={r.id} disabled={full && r.id !== roomId}>
-                      {r.name} — ฿{r.price_per_night.toLocaleString()}/{t("qbPerNight")}
-                      {full && ` · ${t("qbHouseFull")}`}
-                    </SelectItem>
-                  );
-                })}
-              </SelectContent>
-            </Select>
+        <>
+        <div ref={bodyRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 pt-1 pb-5">
+          {/* Always mounted, so a screen reader announces what fills it */}
+          <div role="status" className={saved.length ? "flex gap-2.5 rounded-lg bg-brand-50 p-3 text-sm text-brand-700" : "sr-only"}>
+            {saved.length > 0 && (
+              <>
+                <Check className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
+                <div>
+                  <p className="font-semibold">{t("qbSavedCount", { count: saved.length })}</p>
+                  <p>{t("qbSavedLast", saved[0])}</p>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Check-in / Check-out */}
@@ -450,9 +491,9 @@ export function QuickBookingDialog({
                     variant="outline"
                     aria-label={`${t("checkInLabel")}: ${checkIn ? fmtDate(checkIn, "d MMM yyyy", locale) : t("qbNotChosen")}`}
                     className="h-11 w-full justify-start border-input text-left font-normal"
-                    aria-describedby={datesMessage ? "qb-dates-error" : undefined}
+                    aria-describedby={clashMessage ? "qb-dates-error" : undefined}
                   >
-                    <CalendarIcon className="mr-2 h-4 w-4 text-earth-600" />
+                    <CalendarIcon className="h-4 w-4 text-earth-600" />
                     {checkIn ? fmtDate(checkIn, "d MMM yyyy", locale) : <span className="text-earth-600">—</span>}
                   </Button>
                 </PopoverTrigger>
@@ -499,9 +540,9 @@ export function QuickBookingDialog({
                     variant="outline"
                     aria-label={`${t("checkOutLabel")}: ${checkOut ? fmtDate(checkOut, "d MMM yyyy", locale) : t("qbNotChosen")}`}
                     className="h-11 w-full justify-start border-input text-left font-normal"
-                    aria-describedby={datesMessage ? "qb-dates-error" : undefined}
+                    aria-describedby={clashMessage ? "qb-dates-error" : undefined}
                   >
-                    <CalendarIcon className="mr-2 h-4 w-4 text-earth-600" />
+                    <CalendarIcon className="h-4 w-4 text-earth-600" />
                     {checkOut ? fmtDate(checkOut, "d MMM yyyy", locale) : <span className="text-earth-600">—</span>}
                   </Button>
                 </PopoverTrigger>
@@ -532,31 +573,105 @@ export function QuickBookingDialog({
               </Popover>
             </div>
           </div>
-          {nights > 0 && (
-            <p className="text-xs text-brand font-medium -mt-2">
-              {t("nightsCount", { count: nights })}
-            </p>
-          )}
-          {datesMessage && (
-            <p id="qb-dates-error" role="alert" className="-mt-2 text-xs font-medium text-destructive">
-              {datesMessage}
-              {datesError === "DATES_BLOCKED" && (
-                <>
-                  {" "}
-                  <Link
-                    href="/dashboard/calendar"
-                    className="underline underline-offset-2"
-                    onClick={() => onOpenChange(false)}
+          <p className="-mt-2 text-xs font-medium text-brand">
+            {nights > 0 ? t("nightsCount", { count: nights }) : t("qbPickDatesFirst")}
+          </p>
+
+          {/* Houses: tick one or more; a house full on these dates can't be ticked */}
+          <fieldset className="min-w-0">
+            <legend className="mb-1.5 text-sm font-medium leading-none">
+              {t("selectRoomLabel")}
+              {rooms.length > 1 && <span className="font-normal text-earth-700"> {t("qbPickSeveral")}</span>}
+            </legend>
+            <div className="divide-y divide-earth-200 overflow-hidden rounded-md border border-input">
+              {rooms.map((r) => {
+                const count = houses[r.id];
+                const full = !!takenNight(r.id);
+                const elsewhere = !!pickedHomestay && homestayOf(r.id) !== pickedHomestay;
+                const over = r.max_guests > 0 && count > r.max_guests;
+                const clash = !!clashMessage && r.id === clashId;
+                return (
+                  <div
+                    key={r.id}
+                    data-house={r.id}
+                    className={`flex min-h-[60px] items-center pr-0.5 ${clash ? "bg-red-50" : count ? "bg-brand-50" : ""}`}
                   >
-                    {t("qbOpenCalendar")}
-                  </Link>
-                </>
-              )}
-            </p>
-          )}
-          {availability === "failed" && (
-            <p className="-mt-2 text-xs text-earth-700">{t("qbAvailabilityFailed")}</p>
-          )}
+                    <label className={`flex min-w-0 flex-1 items-center gap-2.5 py-2 pr-0.5 pl-3 ${!count && (full || elsewhere) ? "text-earth-600" : "cursor-pointer text-foreground"}`}>
+                      <input
+                        type="checkbox"
+                        checked={!!count}
+                        disabled={!count && (full || elsewhere)}
+                        onChange={() => toggleHouse(r.id)}
+                        className="size-5 shrink-0 rounded accent-brand"
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-[15px] font-medium break-words">{r.name}</span>
+                        <span className={`block text-xs ${over ? "font-medium text-amber-800" : !count && full ? "" : "text-earth-700"}`}>
+                          {over
+                            ? t("qbGuestsOver", { max: r.max_guests })
+                            : t("qbHouseInfo", { price: r.price_per_night.toLocaleString(), max: r.max_guests })}
+                        </span>
+                      </span>
+                    </label>
+                    {count ? (
+                      <div role="group" aria-label={t("qbGuestsFor", { house: r.name })} className="flex shrink-0 items-center">
+                        <button
+                          type="button"
+                          aria-label={tc("decrease")}
+                          disabled={count <= 1}
+                          onClick={() => setHouses((h) => ({ ...h, [r.id]: count - 1 }))}
+                          className="flex h-11 w-10 cursor-pointer items-center justify-center rounded-md text-brand disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <Minus className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        <span aria-live="polite" className="min-w-11 text-center text-sm font-semibold whitespace-nowrap text-earth-900">
+                          {t("qbGuestCount", { count })}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={tc("increase")}
+                          onClick={() => setHouses((h) => ({ ...h, [r.id]: count + 1 }))}
+                          className="flex h-11 w-10 cursor-pointer items-center justify-center rounded-md text-brand"
+                        >
+                          <Plus className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    ) : full ? (
+                      <span className="shrink-0 pr-3.5 text-[13px] font-medium text-earth-600">{t("qbHouseFull")}</span>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+            {clashMessage && clashHouse && (
+              <div id="qb-dates-error" role="alert" className="mt-2 flex items-center gap-2.5 rounded-lg bg-red-50 px-3 py-2.5 text-[13px] text-red-800">
+                <p className="min-w-0 flex-1">
+                  <span className="font-semibold">{clashMessage}</span>
+                  {datesError?.code === "DATES_BLOCKED" && (
+                    <>
+                      {" "}
+                      <Link href="/dashboard/calendar" className="underline underline-offset-2" onClick={close}>
+                        {t("qbOpenCalendar")}
+                      </Link>
+                    </>
+                  )}
+                  {datesError && <span className="block">{t("qbNothingSaved")}</span>}
+                </p>
+                {/* An only house can't be swapped: the host picks other dates */}
+                {rooms.length > 1 && (
+                  <Button variant="outline" className="h-10 shrink-0 px-3 text-foreground" onClick={() => toggleHouse(clashHouse.id)}>
+                    {t("qbRemoveHouse")}
+                  </Button>
+                )}
+              </div>
+            )}
+            {pickedHomestay && rooms.some((r) => homestayOf(r.id) !== pickedHomestay) && (
+              <p className="mt-2 text-xs text-earth-700">{t("qbOneHomestay")}</p>
+            )}
+            {availability === "failed" && (
+              <p className="mt-2 text-xs text-earth-700">{t("qbAvailabilityFailed")}</p>
+            )}
+          </fieldset>
 
           {/* Platform: optional, one tap; tapping the chosen one clears it */}
           <div className="space-y-1.5">
@@ -642,43 +757,10 @@ export function QuickBookingDialog({
             )}
           </div>
 
-          {/* Guests: how many people in the house */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="qb-guests">{t("numGuestsLabel")}</Label>
-              <div className="relative">
-                <Users className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-earth-600 pointer-events-none" />
-                <Input
-                  id="qb-guests"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  value={numGuests}
-                  onChange={(e) => setNumGuests(e.target.value)}
-                  aria-required
-                  aria-invalid={guestsInvalid}
-                  aria-describedby="qb-guests-hint"
-                  className="h-11 pl-9"
-                />
-              </div>
-            </div>
-          </div>
-          {guestsInvalid ? (
-            <p id="qb-guests-hint" role="alert" className="-mt-2 text-xs font-medium text-destructive">
-              {t("qbGuestsMin")}
-            </p>
-          ) : room && room.max_guests > 0 ? (
-            <p id="qb-guests-hint" className={`-mt-2 text-xs ${guestsOver ? "font-medium text-amber-800" : "text-earth-700"}`}>
-              {guestsOver
-                ? t("qbGuestsOver", { max: room.max_guests })
-                : t("qbGuestsMax", { max: room.max_guests })}
-            </p>
-          ) : null}
-
           {/* Agreed Price + Amount Paid row — the balance rides under the paid field */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="qb-agreed">{t("agreedPriceLabel")}</Label>
+              <Label htmlFor="qb-agreed">{picked.length > 1 ? t("qbTotalPriceLabel") : t("agreedPriceLabel")}</Label>
               <div className="relative">
                 <span className="absolute left-3 top-1/2 -translate-y-1/2 text-earth-600 text-sm pointer-events-none">฿</span>
                 <Input
@@ -729,22 +811,19 @@ export function QuickBookingDialog({
             </div>
           </div>
 
-          {/* The house's usual price, one tap away; a blank price is saved at ฿0 */}
-          {(room && nights > 0) || agreedNum <= 0 ? (
+          {/* The houses' usual price, one tap away; a blank price is saved at ฿0 */}
+          {usualPrice > 0 || picked.length > 1 || agreedNum <= 0 ? (
             <div className="-mt-2 space-y-1 text-xs">
-              {room && nights > 0 && (
+              {usualPrice > 0 && (
                 <button
                   type="button"
-                  onClick={() => handleAgreedChange(String(room.price_per_night * nights))}
+                  onClick={() => handleAgreedChange(String(usualPrice))}
                   className="text-left font-medium text-brand underline underline-offset-2"
                 >
-                  {t("qbUseBasePrice", {
-                    total: (room.price_per_night * nights).toLocaleString(),
-                    rate: room.price_per_night.toLocaleString(),
-                    nights,
-                  })}
+                  {t("qbUseBasePrice", { total: usualPrice.toLocaleString(), houses: picked.length, nights })}
                 </button>
               )}
+              {picked.length > 1 && <p className="text-earth-700">{t("qbPriceSplit")}</p>}
               {agreedNum <= 0 && <p className="text-earth-700">{t("qbBlankPriceZero")}</p>}
             </div>
           ) : null}
@@ -766,35 +845,50 @@ export function QuickBookingDialog({
             {t("qbConfirmNote")}
           </p>
 
-          {/* Submit */}
-          <Button
-            className="h-12 w-full rounded-full"
-            onClick={handleSubmit}
-            disabled={!canSubmit || saving}
-            aria-describedby={missing.length ? "qb-missing" : undefined}
-          >
-            {saving ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                {t("creating")}
-              </>
-            ) : (
-              t("createBooking")
-            )}
-          </Button>
-          {missing.length > 0 && (
-            <p id="qb-missing" className="-mt-2 text-center text-xs text-earth-700">
-              {t("qbMissing")}{" "}
-              {/* Thai has no spaces: keep each field name whole when the line wraps */}
-              {missing.map((field, i) => (
-                <span key={field}>
-                  {i > 0 && " · "}
-                  <span className="whitespace-nowrap">{field}</span>
-                </span>
-              ))}
-            </p>
+        </div>
+
+        {/* Stays in view: what will be saved, and the two ways to save it */}
+        <div className="space-y-2.5 border-t border-earth-200 px-6 pt-3 pb-4">
+          <div className="flex justify-between gap-3 text-sm text-earth-800">
+            <span>
+              {picked.length
+                ? [
+                    t("qbHouseCount", { count: picked.length }),
+                    nights > 0 && t("nightsCount", { count: nights }),
+                    t("qbGuestCount", { count: guests }),
+                  ].filter(Boolean).join(" · ")
+                : t("qbNoHouseYet")}
+            </span>
+            {picked.length > 0 && <span className="font-semibold text-earth-900">฿{agreedNum.toLocaleString()}</span>}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {(["more", "close"] as const).map((then) => (
+              <Button
+                key={then}
+                variant={then === "more" ? "outline" : "default"}
+                className={`h-12 rounded-full px-2 ${then === "more" ? "border-brand text-brand hover:text-brand" : "font-semibold"}`}
+                onClick={() => handleSubmit(then)}
+                disabled={!canSubmit || !!saving}
+                aria-describedby={blocker ? "qb-missing" : undefined}
+              >
+                {saving === then ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    {t("qbSaving")}
+                  </>
+                ) : then === "more" ? (
+                  t("qbSaveMore")
+                ) : (
+                  t("qbSave", { count: picked.length })
+                )}
+              </Button>
+            ))}
+          </div>
+          {blocker && (
+            <p id="qb-missing" className="text-center text-xs text-earth-700">{blocker}</p>
           )}
         </div>
+        </>
         )}
       </DialogContent>
     </Dialog>
@@ -811,7 +905,7 @@ export function QuickBookingDialog({
             variant="outline"
             onClick={() => {
               setDiscardOpen(false);
-              onOpenChange(false);
+              close();
             }}
           >
             {t("qbDiscardConfirm")}

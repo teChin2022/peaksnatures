@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn(), toastDismiss: vi.fn(), createClient: vi.fn(), onOpenChange: vi.fn(), push: vi.fn(), pathname: "/dashboard" }));
+const h = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn(), toastDismiss: vi.fn(), createClient: vi.fn(), onOpenChange: vi.fn(), onSuccess: vi.fn(), push: vi.fn(), pathname: "/dashboard" }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }), usePathname: () => h.pathname }));
 vi.mock("next-intl", () => ({
   useTranslations: (ns?: string) => (key: string) => (ns === "hostErrors" ? `hostErrors.${key}` : key),
@@ -59,6 +59,7 @@ async function render(
         onOpenChange: h.onOpenChange,
         homestayId: "hs-1",
         rooms,
+        onSuccess: h.onSuccess,
         defaultCheckIn: dates.checkIn,
         defaultCheckOut: dates.checkOut,
       }),
@@ -66,7 +67,7 @@ async function render(
   );
 }
 
-const createButton = () => [...document.querySelectorAll("button")].find((b) => b.textContent?.includes("createBooking"))!;
+const createButton = () => [...document.querySelectorAll("button")].find((b) => b.textContent === "qbSave")!;
 const datesError = () => document.getElementById("qb-dates-error");
 
 async function submitAndGet(response: { status: number; body: unknown }, phone = "0812345678") {
@@ -85,6 +86,7 @@ beforeEach(() => {
   h.toastSuccess.mockReset();
   h.toastDismiss.mockReset();
   h.onOpenChange.mockReset();
+  h.onSuccess.mockReset();
   h.push.mockReset();
   h.pathname = "/dashboard";
   h.createClient.mockReset();
@@ -117,9 +119,9 @@ describe("QuickBookingDialog: a refused booking", () => {
   });
 
   // Critique 2026-12-16 F6: the toast covered the dialog's X and named no house.
-  it("names the taken house under the dates, not in a toast, and reloads what is taken", async () => {
+  it("names the taken house under the houses, says nothing was saved, and reloads what is taken", async () => {
     await submitAndGet({ status: 409, body: { error: "DATES_UNAVAILABLE" } });
-    expect(datesError()?.textContent).toBe("qbDatesTaken");
+    expect(datesError()?.textContent).toBe("qbDatesTakenqbNothingSaved");
     expect(document.getElementById("qb-checkin")?.getAttribute("aria-describedby")).toBe("qb-dates-error");
     expect(h.toastError).not.toHaveBeenCalled();
     expect(h.createClient).toHaveBeenCalledTimes(2);
@@ -214,14 +216,14 @@ describe("QuickBookingDialog: what is recorded", () => {
   it("sends 2 guests unless changed, refuses fewer than 1, and only warns above the house's maximum (F16)", async () => {
     await render();
     await fill();
-    expect(document.getElementById("qb-guests-hint")?.textContent).toBe("qbGuestsMax");
-    type("qb-guests", "0");
-    expect(document.getElementById("qb-guests-hint")?.textContent).toBe("qbGuestsMin");
-    expect(createButton().disabled).toBe(true);
-    type("qb-guests", "6");
-    expect(document.getElementById("qb-guests-hint")?.textContent).toBe("qbGuestsOver");
+    const step = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    expect(document.body.textContent).toContain("qbHouseInfo");
+    act(() => step("decrease").click());
+    expect(step("decrease").disabled).toBe(true);
+    for (let i = 0; i < 5; i++) act(() => step("increase").click());
+    expect(document.body.textContent).toContain("qbGuestsOver");
     expect(createButton().disabled).toBe(false);
-    type("qb-guests", "2");
+    for (let i = 0; i < 4; i++) act(() => step("decrease").click());
     await act(async () => createButton().click());
     expect(sent().num_guests).toBe(2);
   });
@@ -387,5 +389,152 @@ describe("QuickBookingDialog: blocked host", () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     await render();
     expect(document.getElementById("qb-name")).not.toBeNull();
+  });
+});
+
+// 2026-12-25: a guest taking three houses meant filling this form three times, reopening it each time.
+describe("QuickBookingDialog: several houses, several bookings", () => {
+  const HOUSES = [
+    { id: "room-a", name: "บ้านริมน้ำ", price_per_night: 1500, max_guests: 4 },
+    { id: "room-b", name: "บ้านสน", price_per_night: 1200, max_guests: 2 },
+    { id: "room-c", name: "บ้านดิน", price_per_night: 900, max_guests: 2, homestay_id: "hs-2" },
+  ];
+  const box = (id: string) => document.querySelector<HTMLInputElement>(`[data-house="${id}"] input`)!;
+  const tick = (id: string) => act(() => box(id).click());
+  const button = (text: string) => [...document.querySelectorAll("button")].find((b) => b.textContent === text)!;
+  const answer = (status: number, body: unknown = {}) =>
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: status < 400, status, json: async () => body }));
+  const sent = () => JSON.parse((vi.mocked(fetch).mock.calls[0][1] as { body: string }).body);
+  const guest = () => {
+    type("qb-name", "Jane Doe");
+    type("qb-phone", "0812345678");
+  };
+
+  it("sends every ticked house with its own guests in one request", async () => {
+    await render(undefined, HOUSES);
+    tick("room-a");
+    tick("room-b");
+    act(() => document.querySelector<HTMLButtonElement>('[data-house="room-b"] button[aria-label="increase"]')!.click());
+    guest();
+    await act(async () => button("qbUseBasePrice").click());
+    answer(201);
+    await act(async () => createButton().click());
+
+    expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+    // (1500 + 1200) x 2 nights
+    expect(sent()).toMatchObject({
+      homestay_id: "hs-1",
+      rooms: [{ room_id: "room-a", num_guests: 2 }, { room_id: "room-b", num_guests: 3 }],
+      total_price: 5400,
+      amount_paid: 5400,
+    });
+    expect(sent()).not.toHaveProperty("room_id");
+  });
+
+  it("still sends one house the way it always has", async () => {
+    await render(undefined, HOUSES);
+    tick("room-b");
+    guest();
+    answer(201);
+    await act(async () => createButton().click());
+    expect(sent()).toMatchObject({ room_id: "room-b", num_guests: 2 });
+    expect(sent()).not.toHaveProperty("rooms");
+  });
+
+  it("does not let a house full on the dates be ticked", async () => {
+    await render({ checkIn: new Date(2027, 2, 10), checkOut: new Date(2027, 2, 11) }, HOUSES);
+    expect(box("room-a").disabled).toBe(true);
+    expect(document.querySelector('[data-house="room-a"]')?.textContent).toContain("qbHouseFull");
+    expect(box("room-b").disabled).toBe(false);
+  });
+
+  it("keeps one booking to one homestay, as it is saved under one", async () => {
+    await render(undefined, HOUSES);
+    expect(box("room-c").disabled).toBe(false);
+    tick("room-a");
+    expect(box("room-c").disabled).toBe(true);
+    expect(document.body.textContent).toContain("qbOneHomestay");
+    tick("room-a");
+    expect(box("room-c").disabled).toBe(false);
+  });
+
+  it("marks the house the server names, and removing it lets the rest be saved", async () => {
+    await render(undefined, HOUSES);
+    tick("room-a");
+    tick("room-b");
+    guest();
+    answer(409, { error: "DATES_UNAVAILABLE", room_id: "room-b" });
+    await act(async () => createButton().click());
+    expect(datesError()?.textContent).toContain("qbNothingSaved");
+    expect(document.querySelector('[data-house="room-b"]')?.className).toContain("bg-red-50");
+    expect(document.querySelector('[data-house="room-a"]')?.className).not.toContain("bg-red-50");
+
+    await act(async () => button("qbRemoveHouse").click());
+    expect(datesError()).toBeNull();
+    expect(box("room-b").checked).toBe(false);
+    answer(201);
+    await act(async () => createButton().click());
+    expect(sent()).toMatchObject({ room_id: "room-a" });
+  });
+
+  it("saves and stays open for the next guest, keeping only the platform", async () => {
+    await render(undefined, HOUSES);
+    await act(async () => button("sourceAgoda").click());
+    tick("room-a");
+    guest();
+    type("qb-agreed", "3000");
+    answer(201);
+    await act(async () => button("qbSaveMore").click());
+
+    expect(h.onOpenChange).not.toHaveBeenCalled();
+    expect(document.querySelector('[role="status"]')?.textContent).toContain("qbSavedCount");
+    expect((document.getElementById("qb-name") as HTMLInputElement).value).toBe("");
+    expect((document.getElementById("qb-agreed") as HTMLInputElement).value).toBe("");
+    expect(box("room-a").checked).toBe(false);
+    expect(document.getElementById("qb-checkin")!.getAttribute("aria-label")).toBe("checkInLabel: qbNotChosen");
+    expect(button("sourceAgoda").getAttribute("aria-pressed")).toBe("true");
+    // The taken nights are read again, so the house just saved shows as full.
+    expect(h.createClient).toHaveBeenCalledTimes(2);
+  });
+
+  // A refetch by the page behind hands the dialog new props, which resets the form.
+  it("refreshes the page behind only once it closes, and the kept platform is not unsaved typing", async () => {
+    await render(undefined, HOUSES);
+    await act(async () => button("sourceAgoda").click());
+    tick("room-a");
+    guest();
+    answer(201);
+    await act(async () => button("qbSaveMore").click());
+    expect(h.onSuccess).not.toHaveBeenCalled();
+
+    act(() => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(document.body.textContent).not.toContain("qbDiscardTitle");
+    expect(h.onOpenChange).toHaveBeenCalledWith(false);
+    expect(h.onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not refresh the page behind when nothing was saved", async () => {
+    await render(undefined, HOUSES);
+    act(() => {
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(h.onOpenChange).toHaveBeenCalledWith(false);
+    expect(h.onSuccess).not.toHaveBeenCalled();
+  });
+
+  it("keeps an only house ticked for the next guest, and never offers to remove it", async () => {
+    await render();
+    guest();
+    answer(201);
+    await act(async () => button("qbSaveMore").click());
+    expect(box("room-a").checked).toBe(true);
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    await render({ checkIn: new Date(2027, 2, 9), checkOut: new Date(2027, 2, 11) });
+    expect(button("qbRemoveHouse")).toBeUndefined();
+    expect(document.getElementById("qb-missing")?.textContent).toBe("qbHouseNotFree");
   });
 });

@@ -1,11 +1,12 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { HOST_STATE, T, openDashboard, requireHost, startHostSession, type HostSession } from "./host-support";
 
 /**
- * จองด่วน from the 2026-12-16 critique (F1, F6, F8): the chosen house's taken
- * nights are greyed in the date picker, a clash is named under the dates, and
- * nights selected on the calendar carry into the dialog. Reads the test host's
- * real houses; the taken nights and the booking write are stubbed.
+ * จองด่วน from the 2026-12-16 critique (F1, F6, F8): the ticked house's taken
+ * nights are greyed in the date picker, a clash is named under the houses, and
+ * nights selected on the calendar carry into the dialog. 2026-12-25: several
+ * houses in one booking, several bookings in a row. Reads the test host's real
+ * houses; the taken nights and the booking write are stubbed.
  *
  *   E2E_HOST_STATE=e2e/.auth/host.json npx playwright test host-quick-booking --workers=1
  */
@@ -30,7 +31,18 @@ const D = T.dashboard;
 const bangkokDay = (offset = 0) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date(Date.now() + offset * 86_400_000));
 
-test("quick booking: the house's taken night is greyed, and a clash is named under the dates", async ({ page }) => {
+// The save button: "บันทึก" for one house, "บันทึก 3 หลัง" for three; never "บันทึกแล้วเพิ่มอีก".
+const SAVE = /^บันทึก( \d+ หลัง)?$/;
+
+/** Picks the first free check-in and check-out (the check-out picker opens by itself, critique F21). */
+async function pickFreeStay(page: Page, dialog: Locator) {
+  await dialog.locator("#qb-checkin").click();
+  for (let i = 0; i < 2; i++) {
+    await page.locator("[data-radix-popper-content-wrapper]").last().locator("[data-day] button:not([disabled])").first().click();
+  }
+}
+
+test("quick booking: the house's taken night is greyed, and a clash is named under the houses", async ({ page }) => {
   const today = bangkokDay();
   // The dialog's own read of taken nights: tonight is booked in the first house.
   await page.route(/\/rest\/v1\/bookings\?select=room_id%2Ccheck_in%2Ccheck_out/, (route) => {
@@ -46,12 +58,9 @@ test("quick booking: the house's taken night is greyed, and a clash is named und
   await page.getByRole("button", { name: D.quickBooking }).first().click();
   const dialog = page.getByRole("dialog");
 
-  // House first: pick the first one (preselected when the host has only one).
-  const house = dialog.locator("#qb-room");
-  if (!(await house.textContent())?.includes("฿")) {
-    await house.click();
-    await page.getByRole("option").first().click();
-  }
+  // House first: tick the first one (already ticked when the host has only one).
+  const firstHouse = await dialog.locator("[data-house]").first().getAttribute("data-house");
+  await dialog.getByRole("checkbox").first().check();
 
   await dialog.locator("#qb-checkin").click();
   const picker = page.locator("[data-radix-popper-content-wrapper]").last();
@@ -67,12 +76,16 @@ test("quick booking: the house's taken night is greyed, and a clash is named und
 
   await dialog.locator("#qb-name").fill("E2E ทดสอบ");
   await dialog.locator("#qb-phone").fill("0812345678");
-  await dialog.getByRole("button", { name: D.createBooking }).click();
+  // The save button stays in reach at the end of the form, where the clash above would be out of sight.
+  await dialog.locator("#qb-notes").scrollIntoViewIfNeeded();
+  await dialog.getByRole("button", { name: SAVE }).click();
 
   const error = dialog.locator("#qb-dates-error");
+  await expect(error).toBeInViewport({ ratio: 1 });
   await expect(error).toContainText(D.qbDatesClosed.split("{house} ")[1]);
   await expect(error.getByRole("link", { name: D.qbOpenCalendar })).toHaveAttribute("href", "/dashboard/calendar");
-  expect(session!.writes.map((w) => w.key)).toEqual(["POST /api/bookings/quick"]);
+  // One house is sent as it always was.
+  expect(session!.writes).toMatchObject([{ key: "POST /api/bookings/quick", body: { room_id: firstHouse, num_guests: 2 } }]);
 });
 
 test("quick booking: dates picked first mark a house with no room left as full", async ({ page }) => {
@@ -87,7 +100,8 @@ test("quick booking: dates picked first mark a house with no room left as full",
   await openDashboard(page, "/dashboard/bookings");
   await page.getByRole("button", { name: D.quickBooking }).first().click();
   const dialog = page.getByRole("dialog");
-  test.skip((await dialog.locator("#qb-room").textContent())?.includes("฿") ?? false, "one house only: it is preselected");
+  await expect(dialog.locator("[data-house]").first()).toBeVisible();
+  test.skip((await dialog.locator("[data-house]").count()) < 2, "one house only: it is ticked already");
 
   // The check-out picker opens by itself after a check-in pick (critique F21).
   const pick = async (trigger: string, day: string) => {
@@ -100,11 +114,54 @@ test("quick booking: dates picked first mark a house with no room left as full",
   await pick("#qb-checkin", bangkokDay(2));
   await pick("#qb-checkout", bangkokDay(3));
 
-  await dialog.locator("#qb-room").click();
-  const first = page.getByRole("option").first();
+  const first = dialog.locator("[data-house]").first();
   await expect(first).toContainText(D.qbHouseFull);
-  await expect(first).toHaveAttribute("aria-disabled", "true");
-  await expect(page.getByRole("option").nth(1)).not.toContainText(D.qbHouseFull);
+  await expect(first.getByRole("checkbox")).toBeDisabled();
+  await expect(dialog.locator("[data-house]").nth(1)).not.toContainText(D.qbHouseFull);
+});
+
+test("quick booking: two houses go in one save, then the form is ready for the next guest", async ({ page }) => {
+  // Nothing taken, so the first two houses are free.
+  await page.route(/\/rest\/v1\/bookings\?select=room_id%2Ccheck_in%2Ccheck_out/, (route) =>
+    route.fulfill({ contentType: "application/json", body: "[]" }));
+  await page.route(/\/rest\/v1\/blocked_dates/, (route) => route.fulfill({ contentType: "application/json", body: "[]" }));
+  await session!.stubWrite("POST", /\/api\/bookings\/quick$/, () => ({ status: 201, body: { booking: { id: "e2e" } } }));
+
+  await openDashboard(page, "/dashboard/bookings");
+  await page.getByRole("button", { name: D.quickBooking }).first().click();
+  const dialog = page.getByRole("dialog");
+  const houses = dialog.locator("[data-house]");
+  await expect(houses.first()).toBeVisible();
+  test.skip((await houses.count()) < 2, "The test host has one house only.");
+
+  await pickFreeStay(page, dialog);
+  await houses.nth(0).getByRole("checkbox").check();
+  // Houses of a second homestay can't join the same booking.
+  const second = dialog.locator("[data-house]:not(:has(input:disabled)):not(:has(input:checked))").first();
+  test.skip((await second.count()) === 0, "The test host's homestays have one house each.");
+  const ids = [await houses.nth(0).getAttribute("data-house"), await second.getAttribute("data-house")];
+  await dialog.locator(`[data-house="${ids[1]}"]`).getByRole("checkbox").check();
+  await dialog.locator(`[data-house="${ids[1]}"]`).getByRole("button", { name: T.common.increase }).click();
+  await dialog.locator("#qb-name").fill("E2E ทดสอบ");
+  await dialog.locator("#qb-phone").fill("0812345678");
+
+  // The buttons stay on screen however far the form is scrolled.
+  await expect(dialog.getByRole("button", { name: "บันทึก 2 หลัง" })).toBeInViewport({ ratio: 1 });
+  await dialog.getByRole("button", { name: D.qbSaveMore }).click();
+
+  await expect(dialog.getByRole("status")).toContainText("E2E ทดสอบ · 2 หลัง");
+  await expect(dialog.locator("#qb-name")).toHaveValue("");
+  await expect(dialog.getByRole("checkbox", { checked: true })).toHaveCount(0);
+  expect(session!.writes).toMatchObject([
+    {
+      key: "POST /api/bookings/quick",
+      body: { rooms: [{ room_id: ids[0], num_guests: 2 }, { room_id: ids[1], num_guests: 3 }] },
+    },
+  ]);
+
+  // Nothing typed since the save: Esc closes without asking.
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
 });
 
 test("calendar: nights selected there open the quick booking with those dates", async ({ page }) => {
@@ -192,5 +249,5 @@ test("quick booking: a blocked host is told on opening, with no form to fill", a
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("alert")).toContainText(D.qbBlockedTitle);
   await expect(dialog.locator("#qb-name")).toHaveCount(0);
-  await expect(dialog.getByRole("button", { name: D.createBooking })).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: SAVE })).toHaveCount(0);
 });

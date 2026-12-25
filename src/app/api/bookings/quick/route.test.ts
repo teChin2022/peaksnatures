@@ -28,7 +28,10 @@ vi.mock("@/lib/billing", () => ({
   getHostBlockState: h.getHostBlockState,
 }));
 vi.mock("@/lib/plan-expiry", () => ({ isHostBlocked: h.isHostBlocked }));
-vi.mock("@/lib/booking-pricing", () => ({ computeRoomRateTotal: h.computeRoomRateTotal }));
+vi.mock("@/lib/booking-pricing", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/booking-pricing")>()),
+  computeRoomRateTotal: h.computeRoomRateTotal,
+}));
 
 const uuid = (n: number) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
 const HOMESTAY_ID = uuid(1);
@@ -442,5 +445,149 @@ describe("POST /api/bookings/quick: staff", () => {
 
     expect(supabase.builderFor("homestays").eq).toHaveBeenCalledWith("host_id", "host-2");
     expect(supabase.builderFor("homestays").eq).not.toHaveBeenCalledWith("host_id", "host-1");
+  });
+});
+
+// 2026-12-25: one guest, several houses. The host used to fill the whole form once per house.
+describe("POST /api/bookings/quick: several houses", () => {
+  const GROUP_ID = "group-created";
+  const [A, B, C] = [uuid(3), uuid(4), uuid(5)];
+  const RATES: Record<string, number> = { [A]: 2400, [B]: 3000, [C]: 1800 };
+  const ownHouse = { data: { homestay_id: HOMESTAY_ID, quantity: 1 } };
+  const members = [{ id: "bk-c", room_id: C }, { id: "bk-a", room_id: A }, { id: "bk-b", room_id: B }];
+
+  const groupBody = (over: Record<string, unknown> = {}) => ({
+    ...body({ room_id: undefined, num_guests: undefined, total_price: 6500, amount_paid: 2000 }),
+    rooms: [
+      { room_id: A, num_guests: 4 },
+      { room_id: B, num_guests: 3 },
+      { room_id: C, num_guests: 2 },
+    ],
+    ...over,
+  });
+
+  const groupClient = (options: Partial<SupabaseMockOptions> = {}, over: Parameters<typeof tables>[0] = {}) =>
+    mockClient({
+      tables: tables({
+        rooms: ownHouse,
+        bookings: [{ data: members }, {}, {}, {}, { data: { id: "bk-c", group_id: GROUP_ID } }],
+        ...over,
+      }),
+      rpc: { create_booking_group_atomic: { data: GROUP_ID } },
+      ...options,
+    });
+
+  const items = (supabase: ReturnType<typeof mockClient>) =>
+    (supabase.rpc.mock.calls[0][1] as { p_items: { room_id: string; total_price: number; amount_paid: number }[] }).p_items;
+
+  beforeEach(() => {
+    h.computeRoomRateTotal.mockImplementation(async (_client: unknown, roomId: string) => RATES[roomId]);
+  });
+
+  it("saves them in one call as one confirmed group, with each house's own guests", async () => {
+    const supabase = groupClient();
+
+    const { status, body: result } = await readJson(await post(groupBody({ booking_source: "agoda", notes: "AGD-1" })));
+
+    expect(status).toBe(201);
+    expect(result).toMatchObject({ booking: { id: "bk-c", group_id: GROUP_ID } });
+    expect(supabase.rpc).toHaveBeenCalledTimes(1);
+    expect(supabase.rpc).toHaveBeenCalledWith(
+      "create_booking_group_atomic",
+      expect.objectContaining({
+        p_status: "confirmed",
+        p_easyslip_verified: true,
+        p_created_by: "Somchai",
+        p_booking_source: "agoda",
+        p_notes: "AGD-1",
+        p_guest_email: "",
+        p_total_price: 6500,
+        p_amount_paid: 2000,
+        p_payment_type: "deposit",
+      }),
+    );
+    expect(items(supabase)).toMatchObject([
+      { room_id: A, check_in: "2026-06-01", check_out: "2026-06-03", num_guests: 4 },
+      { room_id: B, check_in: "2026-06-01", check_out: "2026-06-03", num_guests: 3 },
+      { room_id: C, check_in: "2026-06-01", check_out: "2026-06-03", num_guests: 2 },
+    ]);
+    expect(h.revalidateTag).toHaveBeenCalledWith(`booking-availability:${HOMESTAY_ID}`, { expire: 0 });
+  });
+
+  it("splits the price and the payment by each house's own rate, to the baht", async () => {
+    const supabase = groupClient();
+    await post(groupBody());
+    expect(items(supabase).map((i) => i.total_price)).toEqual([2167, 2708, 1625]);
+    expect(items(supabase).reduce((sum, i) => sum + i.amount_paid, 0)).toBe(2000);
+  });
+
+  // Splitting ฿40 of ฿41 by the rates gave the last house ฿5 paid on a ฿4 price.
+  it("never records a house as paid above its own price", async () => {
+    const D = uuid(6);
+    const rates: Record<string, number> = { [A]: 2400, [B]: 3100, [C]: 1700, [D]: 900 };
+    h.computeRoomRateTotal.mockImplementation(async (_client: unknown, roomId: string) => rates[roomId]);
+    const supabase = groupClient();
+    await post(groupBody({ rooms: [A, B, C, D].map((room_id) => ({ room_id, num_guests: 2 })), total_price: 41, amount_paid: 40 }));
+    expect(items(supabase).map((i) => [i.total_price, i.amount_paid])).toEqual([[12, 12], [16, 15], [9, 9], [4, 4]]);
+  });
+
+  it("charges commission house by house, each on its own rate, whatever order they are read back in", async () => {
+    const supabase = groupClient();
+    await post(groupBody({ total_price: 0, amount_paid: 0 }));
+    expect(supabase.builderFor("bookings", 0).eq).toHaveBeenCalledWith("group_id", GROUP_ID);
+    expect(supabase.builderFor("bookings", 1).update).toHaveBeenCalledWith({ commission_base: 1800 });
+    expect(h.deductCommission.mock.calls).toEqual([["bk-c", 1800], ["bk-a", 2400], ["bk-b", 3000]]);
+  });
+
+  it("logs one event for the group, naming its houses", async () => {
+    groupClient();
+    await post(groupBody());
+    expect(h.logEvent).toHaveBeenCalledTimes(1);
+    expect(h.logEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        entityId: GROUP_ID,
+        data: expect.objectContaining({ quick_booking: true, room_count: 3, room_ids: [A, B, C] }),
+      }),
+    );
+  });
+
+  it("says so in the log when the saved houses cannot be read back to charge", async () => {
+    groupClient({}, { bookings: [{ error: { message: "timeout" } }] });
+    expect((await post(groupBody())).status).toBe(201);
+    expect(h.deductCommission).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining("commission was not charged"), GROUP_ID, expect.anything());
+  });
+
+  it.each(["DATES_UNAVAILABLE", "DATES_BLOCKED"])("names the house that failed on %s, and charges nothing", async (code) => {
+    groupClient({ rpc: { create_booking_group_atomic: { data: null, error: { message: `${code}:${B}` } } } });
+    await expect(readJson(await post(groupBody()))).resolves.toEqual({ status: 409, body: { error: code, room_id: B } });
+    expect(h.deductCommission).not.toHaveBeenCalled();
+    expect(h.revalidateTag).not.toHaveBeenCalled();
+  });
+
+  it("names the house a guest is holding at checkout, before writing anything", async () => {
+    const supabase = groupClient({}, { booking_holds: [{ count: 0 }, { count: 1 }, { count: 0 }], bookings: [{ count: 0 }] });
+    const { status, body: result } = await readJson(await post(groupBody()));
+    expect(status).toBe(409);
+    expect(result).toMatchObject({ error: "DATES_HELD", room_id: B });
+    expect(supabase.rpc).not.toHaveBeenCalled();
+  });
+
+  it("refuses the whole booking when one house belongs to another homestay", async () => {
+    const supabase = groupClient({}, { rooms: [ownHouse, { data: { homestay_id: uuid(9), quantity: 1 } }, ownHouse] });
+    const { status, body: result } = await readJson(await post(groupBody()));
+    expect(status).toBe(404);
+    expect(result).toMatchObject({ error: "ROOM_NOT_FOUND" });
+    expect(supabase.rpc).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the same house twice", { rooms: [{ room_id: A, num_guests: 2 }, { room_id: A, num_guests: 2 }] }],
+    ["a house with no guests", { rooms: [{ room_id: A, num_guests: 2 }, { room_id: B, num_guests: 0 }] }],
+    ["an empty list", { rooms: [] }],
+  ])("refuses %s", async (_label, over) => {
+    const supabase = groupClient();
+    expect((await post(groupBody(over))).status).toBe(400);
+    expect(supabase.rpc).not.toHaveBeenCalled();
   });
 });

@@ -76,8 +76,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Guest bookings keep the guest's own request flow; a cart member moves with its cart.
-    if (!booking.booking_source || booking.booking_source === "guest" || booking.group_id) {
+    // Guest bookings keep the guest's own request flow. One house of a booking the
+    // host recorded moves on its own: the RPC re-sums its group.
+    if (!booking.booking_source || booking.booking_source === "guest") {
       return NextResponse.json({ error: "NOT_QUICK_BOOKING" }, { status: 400 });
     }
     if (booking.status !== "confirmed") {

@@ -1023,17 +1023,26 @@ export default function BookingsPage() {
   const detailPerHouse = housesDiffer(detailTarget ?? []);
   const detailMoney = cartMoney(detailTarget ?? []);
   const { pending: detailPending, completable: detailCompletable } = cartActionTargets(detailTarget ?? [], new Date());
-  // Host-entered bookings often have no guest email, so the host moves them (the route checks the same).
-  const detailChangeable =
-    detail &&
-    !detailIsGroup &&
-    detail.booking_source &&
-    detail.booking_source !== "guest" &&
-    detail.status === "confirmed" &&
-    !detail.checked_in_at &&
-    !dateChangeRequests[detail.id]
-      ? detail
-      : null;
+  // Host-entered bookings often have no guest email, so the host moves them, house by house (the route checks the same).
+  const isChangeable = (b: DisplayBooking) =>
+    !!b.booking_source &&
+    b.booking_source !== "guest" &&
+    b.status === "confirmed" &&
+    !b.checked_in_at &&
+    !dateChangeRequests[b.id];
+  const renderChangeButton = (b: DisplayBooking) => (
+    <Button
+      variant="outline"
+      aria-label={detailIsGroup ? `${t("changeBookingButton")}: ${b.room_name}` : undefined}
+      onClick={() => {
+        setDetailDialogOpen(false);
+        setChangeTarget(b);
+      }}
+    >
+      <CalendarDays className="mr-1 h-4 w-4" />
+      {t("changeBookingButton")}
+    </Button>
+  );
 
   // Filter choices. Host-entered sources are the quick booking dialog's platforms.
   const sourceOptions: [SourceFilter, string][] = [
@@ -1809,6 +1818,7 @@ export default function BookingsPage() {
                           </div>
                         </div>
                       )}
+                      {detailIsGroup && isChangeable(b) && renderChangeButton(b)}
                     </div>
                   ))}
                   {/* Cart totals: a cart's deposit is split across its houses by
@@ -1882,19 +1892,8 @@ export default function BookingsPage() {
                   </Button>
                 </DialogFooter>
               )}
-              {detailChangeable && (
-                <DialogFooter>
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setDetailDialogOpen(false);
-                      setChangeTarget(detailChangeable);
-                    }}
-                  >
-                    <CalendarDays className="mr-1 h-4 w-4" />
-                    {t("changeBookingButton")}
-                  </Button>
-                </DialogFooter>
+              {!detailIsGroup && isChangeable(detail) && (
+                <DialogFooter>{renderChangeButton(detail)}</DialogFooter>
               )}
             </div>
           )}
@@ -2007,7 +2006,7 @@ export default function BookingsPage() {
           )}
           {cancelTarget?.group_id && (
             <div className="rounded-lg border border-earth-200 bg-earth-50 px-3 py-2.5">
-              <p className="text-xs text-earth-900">{t("groupCancelNote")}</p>
+              <p className="text-xs text-earth-900">{t(cancelTarget.guest_email ? "groupCancelNote" : "groupCancelNoteNoEmail")}</p>
             </div>
           )}
           <div>
@@ -2020,7 +2019,9 @@ export default function BookingsPage() {
               rows={2}
               className="mt-1"
             />
-            <p className="mt-1 text-xs text-earth-600">{t("cancelReasonHint")}</p>
+            {cancelTarget?.guest_email && (
+              <p className="mt-1 text-xs text-earth-600">{t("cancelReasonHint")}</p>
+            )}
           </div>
           <DialogFooter className="flex gap-2 sm:justify-end">
             <Button

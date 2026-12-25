@@ -150,6 +150,18 @@ describe("POST /api/bookings/change-dates/host", () => {
     );
   });
 
+  // 2026-12-25: a quick booking can hold several houses; approve_date_change_atomic (061) re-sums the group.
+  it("moves one house of a booking the host recorded with several", async () => {
+    const supabase = mockClient({ booking: { group_id: "grp-1" } });
+    expect((await change()).status).toBe(200);
+    expect(supabase.builderFor("date_change_requests", 2).insert).toHaveBeenCalledWith(
+      expect.objectContaining({ booking_id: BOOKING_ID, new_room_id: ROOM_B }),
+    );
+    expect(supabase.rpc).toHaveBeenCalledTimes(1);
+    expect(h.deductCommission).toHaveBeenCalledTimes(1);
+    expect(h.deductCommission).toHaveBeenCalledWith(BOOKING_ID);
+  });
+
   it.each(["fixed_rate", "free"])("leaves the fee alone for a host on %s", async (plan_type) => {
     mockClient({ plan_type });
     expect((await change()).status).toBe(200);
@@ -183,7 +195,7 @@ describe("POST /api/bookings/change-dates/host", () => {
 
   it.each([
     ["a guest's own booking", { booking_source: "guest" }, 400, "NOT_QUICK_BOOKING"],
-    ["one house of a cart", { group_id: "grp-1" }, 400, "NOT_QUICK_BOOKING"],
+    ["one house of a guest's cart", { booking_source: "guest", group_id: "grp-1" }, 400, "NOT_QUICK_BOOKING"],
     ["a cancelled booking", { status: "cancelled" }, 400, "INVALID_STATUS"],
     ["a guest already checked in", { checked_in_at: "2026-12-01T08:00:00Z" }, 400, "ALREADY_CHECKED_IN"],
   ])("refuses %s", async (_name, booking, status, error) => {
