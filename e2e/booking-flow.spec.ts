@@ -798,6 +798,7 @@ test.describe("Back with a viewer or dialog open", () => {
     test.skip((await photos.count()) === 0, "The quoted review has no photos.");
     await photos.first().click();
     await expect(dialogs).toHaveCount(2);
+    await expectPhotoUncovered(dialogs.last());
 
     await page.goBack();
     await expect(dialogs).toHaveCount(1);

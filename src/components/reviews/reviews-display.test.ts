@@ -231,8 +231,14 @@ describe("ReviewsDisplay quoted guest's photos", () => {
     render([review({ photos: ["/p1.jpg", "/p2.jpg", "/p3.jpg", "/p4.jpg", "/p5.jpg"] })]);
     act(() => thumbs()[1].closest("button")!.click());
     expect(dialogs()).toHaveLength(1);
-    expect(dialogs()[0].querySelector("img")!.getAttribute("src")).toBe("/p2.jpg");
+    expect(dialogs()[0].querySelector("img")!.getAttribute("src")).toContain("p2.jpg");
     expect(dialogs()[0].textContent).toContain("2 / 5");
+
+    // Owner, 2026-12-25: the same viewer as the homestay's photos, with a strip of thumbnails to jump by.
+    const strip = () => [...dialogs()[0].querySelectorAll<HTMLButtonElement>("button[aria-current]")];
+    expect(strip()).toHaveLength(5);
+    act(() => strip()[4].click());
+    expect(dialogs()[0].textContent).toContain("5 / 5");
   });
 });
 

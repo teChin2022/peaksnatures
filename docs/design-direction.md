@@ -295,12 +295,12 @@ From earlier sessions with the owner:
     white frame on the current one); the arrows are beside it from sm and in a
     row with the count below it on phones, where the photo is full width. A
     phone on its side drops the strip. One viewer (`PhotoViewer`) for the
-    homestay's photos, a house's photos, and `/book`'s house details, where it
-    must not take phone Back: closing it would set off the page's leave
-    warning. Under the phone's carousel, three tiles show photos 2 to 4 and the
-    last counts the rest ("+22 รูป"); with fewer than four photos the row is
-    left out. A side panel (B) and a grid of all photos first (C) were not
-    chosen.
+    homestay's photos, a house's photos, a guest's review photos, and
+    `/book`'s house details, where it must not take phone Back: closing it
+    would set off the page's leave warning. Under the phone's carousel, three
+    tiles show photos 2 to 4 and the last counts the rest ("+22 รูป"); with
+    fewer than four photos the row is left out. A side panel (B) and a grid of
+    all photos first (C) were not chosen.
   - Copy that had to move: the host's check-in text card is now
     "รายละเอียดการเช็คอิน" / "Check-in details" (it shared
     "ข้อมูลสำคัญก่อนเข้าพัก" with the comp's card); the footer's policies
