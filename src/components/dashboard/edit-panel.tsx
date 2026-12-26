@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, type ComponentProps, type ReactNode } from "react";
-import { ArrowLeft, Loader2, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, Loader2, X, type LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -91,6 +91,23 @@ export function PillChoice<T extends number | string>({ id, label, hint, options
   );
 }
 
+/** One of a few choices. */
+export function RadioCard({ name, value, checked, onPick, children }: { name: string; value: string | number; checked: boolean; onPick: () => void; children: ReactNode }) {
+  return (
+    <label className={cn("flex cursor-pointer items-start gap-3 rounded-[14px] border p-3.5 transition-colors", checked ? "border-brand bg-brand-50" : "border-earth-300 hover:border-earth-500")}>
+      <input
+        type="radio"
+        name={name}
+        value={value}
+        checked={checked}
+        onChange={onPick}
+        className="mt-px h-5 w-5 shrink-0 cursor-pointer appearance-none rounded-full border border-earth-500 bg-white checked:border-[6px] checked:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+      />
+      <span className="min-w-0 flex-1 tabular-nums">{children}</span>
+    </label>
+  );
+}
+
 /** The gallery's delete badge: a 26px circle in a 44px target. */
 export function RemovePhoto({ label, onClick }: { label: string; onClick: () => void }) {
   return (
@@ -156,11 +173,45 @@ export function AskDialog({ open, title, description, note, children, stay, go, 
   );
 }
 
+/** One line of the topic list: what it is, and what is set now. `missing` turns the second line amber. */
+export function TopicRow({ id, icon: Icon, label, text, missing, current, trailing: Trailing = ChevronRight, className, onOpen }: {
+  id: string;
+  icon: LucideIcon;
+  label: string;
+  text: ReactNode;
+  missing?: boolean;
+  current: boolean;
+  trailing?: LucideIcon;
+  className?: string;
+  onOpen: () => void;
+}) {
+  return (
+    <button
+      id={id}
+      type="button"
+      aria-current={current ? "true" : undefined}
+      onClick={onOpen}
+      className={cn(
+        "grid min-h-[60px] w-full cursor-pointer grid-cols-[20px_minmax(0,1fr)_16px] items-center gap-3 py-2 pr-3.5 pl-4 text-left text-sm transition-colors hover:bg-earth-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand lg:min-h-[49px] lg:py-1",
+        current && "lg:bg-brand-50 lg:hover:bg-brand-50",
+        className,
+      )}
+    >
+      <Icon className={cn("h-[18px] w-[18px] text-earth-600", current && "lg:text-brand")} aria-hidden />
+      <span className="min-w-0">
+        <span className={cn("block font-medium text-earth-900", current && "lg:text-brand")}>{label}</span>
+        <span className={cn("block truncate text-xs", missing ? "font-medium text-amber-800" : "text-earth-600")}>{text}</span>
+      </span>
+      <Trailing className="h-4 w-4 text-earth-600" aria-hidden />
+    </button>
+  );
+}
+
 /**
  * The open topic, with the one save bar the host's edit pages share. From lg it is a card beside the list;
  * on phones it takes the list's place while `open`, and the page around it hides the rest.
  */
-export function EditPanel({ title, open, session, dirty, saving, uploading, labels, closable = false, action, onBack, onCancel, onSubmit, children }: {
+export function EditPanel({ title, open, session, dirty, saving, uploading, labels, closable = false, action, bar, onBack, onCancel, onSubmit, children }: {
   title: string;
   /** Phones: this panel is what the screen shows. */
   open: boolean;
@@ -174,6 +225,8 @@ export function EditPanel({ title, open, session, dirty, saving, uploading, labe
   closable?: boolean;
   /** Beside the title: deleting the item, where it can be. */
   action?: ReactNode;
+  /** In place of the save bar's buttons; null for no bar at all. */
+  bar?: ReactNode;
   onBack: () => void;
   onCancel: () => void;
   onSubmit: () => void;
@@ -207,16 +260,22 @@ export function EditPanel({ title, open, session, dirty, saving, uploading, labe
       <div key={session} inert={saving} className="@container pt-3 pb-6 lg:overflow-y-auto lg:px-6 lg:pt-1.5 lg:pb-7">
         <div className="grid gap-5 [&>*]:min-w-0">{children}</div>
       </div>
-      <div className="sticky bottom-0 z-10 mt-auto flex items-center justify-end gap-2 border-t border-earth-200 bg-white py-3 max-lg:-mx-4 max-lg:px-4 max-lg:pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-lg:sm:-mx-6 max-lg:sm:px-6 lg:px-6">
-        <p role="status" className="min-w-0 flex-1 text-xs leading-[1.4] font-medium text-earth-800 lg:text-sm">{dirty && labels.unsaved}</p>
-        {(dirty || closable) && (
-          <Button type="button" variant="outline" disabled={saving || uploading} onClick={onCancel} className={PILL_BUTTON}>{labels.cancel}</Button>
-        )}
-        <Button type="submit" disabled={!dirty || saving || uploading} className={PRIMARY}>
-          {saving && <Loader2 className="animate-spin" aria-hidden />}
-          {labels.save}
-        </Button>
-      </div>
+      {bar !== null && (
+        <div className="sticky bottom-0 z-10 mt-auto flex items-center justify-end gap-2 border-t border-earth-200 bg-white py-3 max-lg:-mx-4 max-lg:px-4 max-lg:pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-lg:sm:-mx-6 max-lg:sm:px-6 lg:px-6">
+          {bar ?? (
+            <>
+              <p role="status" className="min-w-0 flex-1 text-xs leading-[1.4] font-medium text-earth-800 lg:text-sm">{dirty && labels.unsaved}</p>
+              {(dirty || closable) && (
+                <Button type="button" variant="outline" disabled={saving || uploading} onClick={onCancel} className={PILL_BUTTON}>{labels.cancel}</Button>
+              )}
+              <Button type="submit" disabled={!dirty || saving || uploading} className={PRIMARY}>
+                {saving && <Loader2 className="animate-spin" aria-hidden />}
+                {labels.save}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
     </form>
   );
 }

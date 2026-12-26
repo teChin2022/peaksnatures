@@ -7,7 +7,7 @@ import { ArrowLeft, Copy, ImageUp, Loader2, Smartphone } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 import { toast } from "sonner";
 import { StatusBadge } from "@/components/admin/status-badge";
-import { PRIMARY } from "@/components/dashboard/edit-panel";
+import { PRIMARY, RadioCard } from "@/components/dashboard/edit-panel";
 import { PromptPayQr } from "@/components/dashboard/promptpay-qr";
 import { Button } from "@/components/ui/button";
 import { useFilePreview, useSlipFromPhone } from "@/hooks/use-slip-file";
@@ -54,23 +54,6 @@ export function Step({ title, wide, busy, onBack, children }: { title: string; w
       </div>
       <div className={cn("mt-2 lg:mt-4 lg:rounded-[18px] lg:border lg:border-earth-200 lg:bg-white", wide ? "lg:max-w-[816px]" : "pb-6 lg:max-w-[592px] lg:px-6 lg:pt-[22px]")}>{children}</div>
     </>
-  );
-}
-
-/** One of a few choices. */
-export function RadioCard({ name, value, checked, onPick, children }: { name: string; value: number; checked: boolean; onPick: () => void; children: ReactNode }) {
-  return (
-    <label className={cn("flex cursor-pointer items-start gap-3 rounded-[14px] border p-3.5 transition-colors", checked ? "border-brand bg-brand-50" : "border-earth-300 hover:border-earth-500")}>
-      <input
-        type="radio"
-        name={name}
-        value={value}
-        checked={checked}
-        onChange={onPick}
-        className="mt-px h-5 w-5 shrink-0 cursor-pointer appearance-none rounded-full border border-earth-500 bg-white checked:border-[6px] checked:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-      />
-      <span className="min-w-0 flex-1 tabular-nums">{children}</span>
-    </label>
   );
 }
 

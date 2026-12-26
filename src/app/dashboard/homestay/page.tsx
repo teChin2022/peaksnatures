@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import {
-  CalendarX, ChevronRight, CircleHelp, Clock, CreditCard, ExternalLink, Home, ImageIcon, Info,
+  CalendarX, CircleHelp, Clock, CreditCard, ExternalLink, Home, ImageIcon, Info,
   Loader2, MapPin, Share2, ShieldAlert, Tag, Zap, type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -19,7 +19,7 @@ import { useBackToClose } from "@/hooks/use-back-to-close";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { AskDialog, CARD, EditPanel, PHONE_SCREEN, PRIMARY } from "@/components/dashboard/edit-panel";
+import { AskDialog, CARD, EditPanel, PHONE_SCREEN, PRIMARY, TopicRow } from "@/components/dashboard/edit-panel";
 import { ErrorView } from "@/components/error-view";
 import { LocationField, MAX_GALLERY, NameField, SlugField, TopicForm, type FieldErrors, type PhotoSlot } from "./topic-forms";
 import { TOPIC_GROUPS, cleaned, columnsFor, fieldsFrom, isSlug, newHomestayColumns, slugFrom, type Fields, type Topic } from "./topics";
@@ -463,26 +463,9 @@ export default function HomestayPage() {
                 {group.topics.map((key) => {
                   const [label, Icon] = TOPICS[key];
                   const { text, missing } = summary(key, saved, t);
-                  const current = key === topic;
                   return (
                     <li key={key}>
-                      <button
-                        id={`topic-${key}`}
-                        type="button"
-                        aria-current={current ? "true" : undefined}
-                        onClick={() => go(key)}
-                        className={cn(
-                          "grid min-h-[60px] w-full cursor-pointer grid-cols-[20px_minmax(0,1fr)_16px] items-center gap-3 py-2 pr-3.5 pl-4 text-left text-sm transition-colors hover:bg-earth-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand lg:min-h-[49px] lg:py-1",
-                          current && "lg:bg-brand-50 lg:hover:bg-brand-50",
-                        )}
-                      >
-                        <Icon className={cn("h-[18px] w-[18px] text-earth-600", current && "lg:text-brand")} aria-hidden />
-                        <span className="min-w-0">
-                          <span className={cn("block font-medium text-earth-900", current && "lg:text-brand")}>{t(label)}</span>
-                          <span className={cn("block truncate text-xs", missing ? "font-medium text-amber-800" : "text-earth-600")}>{text}</span>
-                        </span>
-                        <ChevronRight className="h-4 w-4 text-earth-600" aria-hidden />
-                      </button>
+                      <TopicRow id={`topic-${key}`} icon={Icon} label={t(label)} text={text} missing={missing} current={key === topic} onOpen={() => go(key)} />
                     </li>
                   );
                 })}

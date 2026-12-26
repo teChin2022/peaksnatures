@@ -11,6 +11,7 @@ vi.mock("@/lib/redis", () => ({ getReadyRedis, getCacheEnvPrefix }));
 type Limiter = {
   check: (req: NextRequest) => Promise<Response | null>;
   checkKey: (bucket: string) => Promise<Response | null>;
+  refundKey: (bucket: string) => Promise<void>;
 };
 type LimiterOptions = Parameters<typeof import("@/lib/rate-limit").createRateLimiter>[0];
 
@@ -29,7 +30,7 @@ const req = (ip = "1.2.3.4") => makeRequest("/api/thing", { ip });
 /** A pipeline whose exec() reports `count` hits and `ttl` ms remaining. */
 function redisClient(exec: () => Promise<unknown>) {
   const pipeline: Record<string, unknown> = {};
-  for (const m of ["incr", "pexpire", "pttl"]) pipeline[m] = vi.fn(() => pipeline);
+  for (const m of ["incr", "decr", "pexpire", "pttl"]) pipeline[m] = vi.fn(() => pipeline);
   pipeline.exec = vi.fn(exec);
   return { client: { pipeline: vi.fn(() => pipeline) }, pipeline };
 }
@@ -165,6 +166,39 @@ describe("in-memory limiter (no REDIS_URL)", () => {
     await limiter.check(req("2.2.2.2")); // triggers the sweep
 
     expect(await limiter.check(req("1.1.1.1"))).toBeNull();
+  });
+});
+
+describe("giving a counted hit back", () => {
+  it("frees one place in memory, and never more than were used", async () => {
+    const limiter = await freshLimiter({ limit: 2, windowMs: 60_000 });
+
+    await limiter.refundKey("a"); // nothing counted yet
+    expect(await limiter.checkKey("a")).toBeNull();
+    expect(await limiter.checkKey("a")).toBeNull();
+    await limiter.refundKey("a");
+    expect(await limiter.checkKey("a")).toBeNull();
+    expect((await limiter.checkKey("a"))?.status).toBe(429);
+  });
+
+  it("does it in Redis, and leaves no key without a lifetime", async () => {
+    vi.stubEnv("REDIS_URL", "redis://test");
+    const { client, pipeline } = redisClient(okExec(1));
+    getReadyRedis.mockResolvedValue(client);
+    const limiter = await freshLimiter({ limit: 2, windowMs: 60_000, name: "pin" });
+
+    await limiter.refundKey("a");
+
+    expect(pipeline.decr).toHaveBeenCalledWith("rl:test:pin:a");
+    expect(pipeline.pexpire).toHaveBeenCalledWith("rl:test:pin:a", 60_000, "NX");
+  });
+
+  it("never fails the request when Redis does", async () => {
+    vi.stubEnv("REDIS_URL", "redis://test");
+    getReadyRedis.mockRejectedValue(new Error("down"));
+    const limiter = await freshLimiter({ limit: 2, windowMs: 60_000 });
+
+    await expect(limiter.refundKey("a")).resolves.toBeUndefined();
   });
 });
 

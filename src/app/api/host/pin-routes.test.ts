@@ -3,13 +3,14 @@ import bcrypt from "bcryptjs";
 import { POST as reveal } from "./reveal-sensitive/route";
 import { POST as update } from "./update-sensitive/route";
 import { PUT as changePin } from "./security-pin/route";
+import { DELETE as deleteAccount } from "../auth/delete-account/route";
 import { createSupabaseMock } from "../../../../test/helpers/supabase";
 import { makeRequest, readJson } from "../../../../test/helpers/request";
 
 /**
- * The three routes that check the host's security PIN share one per-host
+ * The four routes that check the host's security PIN share one per-host
  * limit (src/lib/security-pin.ts, audit F-13): a 4-digit PIN with no limit
- * could be guessed by anyone holding the host's session.
+ * could be guessed by anyone holding the host's session. Only wrong tries count.
  */
 
 const h = vi.hoisted(() => ({
@@ -67,6 +68,8 @@ describe("security PIN routes: tries per host", () => {
     ["reveal-sensitive", () => call(reveal, "/api/host/reveal-sensitive", { pin: "0000" })],
     ["update-sensitive", () => call(update, "/api/host/update-sensitive", { pin: "0000", phone: "0899999999" })],
     ["security-pin PUT", () => call(changePin, "/api/host/security-pin", { currentPin: "0000", newPin: "5678" }, "PUT")],
+    // 2026-12-26: this one had no limit. With a booking still to come, a right guess answered 409 and deleted nothing.
+    ["delete-account", () => call(deleteAccount, "/api/auth/delete-account", { pin: "0000" }, "DELETE")],
   ])("%s stops a sixth try within 15 minutes", async (_, attempt) => {
     signedInHost();
 
@@ -76,7 +79,35 @@ describe("security PIN routes: tries per host", () => {
     expect((await attempt()).status).toBe(429);
   });
 
-  it("counts tries across the three routes together", async () => {
+  // A host who unlocks, saves four topics and unlocks again used to be locked out by right PINs.
+  it("does not count a right PIN", async () => {
+    signedInHost();
+
+    for (let i = 0; i < 8; i++) {
+      expect((await call(reveal, "/api/host/reveal-sensitive", { pin: "1234" })).status).toBe(200);
+    }
+  });
+
+  it("does not let a right PIN wipe out earlier wrong ones", async () => {
+    signedInHost();
+    const wrong = () => call(reveal, "/api/host/reveal-sensitive", { pin: "0000" });
+
+    for (let i = 0; i < 4; i++) await wrong();
+    expect((await call(reveal, "/api/host/reveal-sensitive", { pin: "1234" })).status).toBe(200);
+    expect((await wrong()).status).toBe(403);
+    expect((await wrong()).status).toBe(429);
+  });
+
+  it("holds when many guesses arrive at once", async () => {
+    signedInHost();
+
+    const replies = await Promise.all(Array.from({ length: 12 }, () => call(reveal, "/api/host/reveal-sensitive", { pin: "0000" })));
+
+    expect(replies.filter((r) => r.status === 403)).toHaveLength(5);
+    expect(replies.filter((r) => r.status === 429)).toHaveLength(7);
+  });
+
+  it("counts tries across the routes together", async () => {
     signedInHost();
 
     for (let i = 0; i < 3; i++) await call(reveal, "/api/host/reveal-sensitive", { pin: "0000" });
@@ -106,12 +137,11 @@ describe("update-sensitive: the OTP switch", () => {
     );
   });
 
-  it("ignores a require_otp that is not a boolean", async () => {
+  it("refuses a require_otp that is not a boolean", async () => {
     const sc = signedInHost();
 
-    await call(update, "/api/host/update-sensitive", { pin: "1234", require_otp: "no", phone: "0899999999" });
-
-    expect(sc.builderFor("hosts", 1).update).toHaveBeenCalledWith(expect.not.objectContaining({ require_otp: expect.anything() }));
+    expect((await call(update, "/api/host/update-sensitive", { pin: "1234", require_otp: "no", phone: "0899999999" })).status).toBe(400);
+    expect(sc.calls).toHaveLength(0);
   });
 
   it("does not save it with the wrong PIN", async () => {

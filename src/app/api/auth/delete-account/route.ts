@@ -3,7 +3,7 @@ import {
   createServerSupabaseClient,
   createServiceRoleClient,
 } from "@/lib/supabase/server";
-import bcrypt from "bcryptjs";
+import { refusePin } from "@/lib/security-pin";
 import { deleteStaffLogins } from "@/lib/host-access";
 import { billingTodayStr } from "@/lib/billing-dates";
 
@@ -60,19 +60,14 @@ export async function DELETE(req: Request) {
 
       // If host has a PIN set, verify it before proceeding
       if (hostRow.security_pin_hash) {
-        if (!pin) {
+        if (!pin || typeof pin !== "string") {
           return NextResponse.json(
             { error: "PIN is required to delete your account" },
             { status: 403 }
           );
         }
-        const isValid = await bcrypt.compare(pin, hostRow.security_pin_hash);
-        if (!isValid) {
-          return NextResponse.json(
-            { error: "Incorrect PIN" },
-            { status: 403 }
-          );
-        }
+        const refused = await refusePin(user.id, pin, hostRow.security_pin_hash);
+        if (refused) return refused;
       }
 
       // Look up homestay

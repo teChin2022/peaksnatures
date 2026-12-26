@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { ChevronRight } from "lucide-react";
-import { CARD, PILL_BUTTON, PRIMARY } from "@/components/dashboard/edit-panel";
+import { CARD, PILL_BUTTON, PRIMARY, RadioCard } from "@/components/dashboard/edit-panel";
 import { Button } from "@/components/ui/button";
 import { fmtNetTHB, fmtTHB } from "@/lib/format-currency";
 import type { InvoiceRow } from "@/lib/invoice";
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
 import { AMOUNT, BillAlert, HEADING, LINK, PAD, SECTION, WalletAlert } from "../billing/plan-cards";
 import type { BillingData } from "../billing/plan-view";
-import { RadioCard, Step } from "../billing/steps";
+import { Step } from "../billing/steps";
 
 /** The smallest top-up that brings the wallet back to where hosts stop being warned, or the largest there is. */
 export const usualTopUp = (balance: number): number => TOPUP_AMOUNTS.find((amount) => balance + amount >= LOW_WALLET_THRESHOLD) ?? TOPUP_AMOUNTS[TOPUP_AMOUNTS.length - 1];

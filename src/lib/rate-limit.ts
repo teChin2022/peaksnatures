@@ -179,9 +179,25 @@ export function createRateLimiter({
     return checkInMemory(bucket);
   }
 
+  /** Take back one counted hit, for a caller that only limits failures. Never throws: at worst the hit stays counted. */
+  async function refundKey(bucket: string): Promise<void> {
+    const entry = map.get(bucket);
+    if (entry && entry.count > 0) entry.count--;
+
+    if (!process.env.REDIS_URL || redisProcessDisabled) return;
+    try {
+      const client = await getReadyRedis();
+      const redisKey = `rl:${getCacheEnvPrefix()}:${name}:${bucket}`;
+      // NX: only if the window ended meanwhile does the key need a lifetime of its own.
+      await client?.pipeline().decr(redisKey).pexpire(redisKey, windowMs, "NX").exec();
+    } catch (err) {
+      logFallback("refund failed", err);
+    }
+  }
+
   async function check(req: NextRequest): Promise<NextResponse | null> {
     return checkKey(await Promise.resolve((key ?? defaultKey)(req)));
   }
 
-  return { check, checkKey };
+  return { check, checkKey, refundKey };
 }
