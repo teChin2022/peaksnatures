@@ -124,6 +124,8 @@ describe("BillingPage: Commission", () => {
   it("says how much is missing when the wallet runs low", async () => {
     await open(billing({ wallet_balance: 120 }));
     expect(text()).toContain("walletLowHint ฿180 ฿300 7");
+    // Straight to the amounts, not to a page with another button.
+    expect(container.querySelector('a[href="/dashboard/wallet?topup=1"]')).not.toBeNull();
   });
 
   it("names the day guests may be refused, while they are still let in", async () => {
@@ -351,6 +353,7 @@ describe("BillingPage: paying an invoice", () => {
     [{ status: 400, body: { message: "Amount mismatch: expected ฿590, got ฿59" } }, "slip_amount", true],
     [{ status: 409, body: { error: "This payment slip has already been used.", duplicate: true } }, "slip_duplicate", true],
     [{ status: 500, body: { error: "Something went wrong" } }, "slip_failed", false],
+    [{ body: { verified: false, message: "Bangkok Bank slips need a few minutes. Please try again shortly." } }, "slip_pending", false],
     [{ body: new Error("offline") }, "slip_network", false],
   ])("says why a slip was refused, and what next (%#)", async (answer, reason, needsAnother) => {
     await pay(answer);

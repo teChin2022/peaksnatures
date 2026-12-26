@@ -141,5 +141,5 @@ test("billing: 'see all' opens the invoices, not the wallet's other list", async
   await openBilling(page);
   await page.getByRole("link", { name: B.seeAll }).click();
   await expect(page).toHaveURL(/\/dashboard\/wallet\?tab=invoices$/);
-  await expect(page.getByRole("button", { name: T.walletPage.overdue, exact: true })).toBeVisible();
+  await expect(page.getByRole("tab", { name: T.walletPage.bills })).toHaveAttribute("aria-selected", "true");
 });

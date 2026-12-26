@@ -1,9 +1,9 @@
 import { cronBillingDates } from "@/app/api/cron/billing/dates";
-import type { InvoiceRow } from "@/components/dashboard/invoice-summary";
-import type { PlatformPayment } from "@/components/dashboard/slip-payment-fields";
 import { computeImmediateFixedRateInvoice, fixedRateStartDate, renewalTermMonths } from "@/lib/billing-calc";
 import { billingToday, billingTodayStr } from "@/lib/billing-dates";
+import type { InvoiceRow } from "@/lib/invoice";
 import { getPlanExpiryInfo, GRACE_PERIOD_DAYS } from "@/lib/plan-expiry";
+import type { PlatformPayment } from "@/lib/platform-payment";
 import type { FixedRateTermTier } from "@/types/database";
 
 // What the host's billing page says, worked out with the rules the routes and the cron charge by.

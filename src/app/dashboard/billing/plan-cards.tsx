@@ -5,11 +5,11 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronRight } from "lucide-react";
 import { CARD, FOCUS, PILL_BUTTON, PRIMARY } from "@/components/dashboard/edit-panel";
-import { invoiceStatus, type InvoiceRow } from "@/components/dashboard/invoice-summary";
 import { Button } from "@/components/ui/button";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { fmtNetTHB, fmtTHB } from "@/lib/format-currency";
 import { fmtDateStr, fmtRange } from "@/lib/format-date";
+import { invoiceStatus, type InvoiceRow } from "@/lib/invoice";
 import { GRACE_PERIOD_DAYS, walletBlockFrom } from "@/lib/plan-expiry";
 import { cn } from "@/lib/utils";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
@@ -19,9 +19,11 @@ export const PLAN_NAME = { free: "freePlan", commission: "commissionPlan", fixed
 export const SECTION = "border-t border-earth-200 py-4";
 export const HEADING = "text-sm font-semibold text-earth-900";
 export const LINK = cn("cursor-pointer rounded-sm text-sm font-medium text-brand underline-offset-4 hover:underline", FOCUS);
-const PAD = "px-4 lg:px-6";
+export const PAD = "px-4 lg:px-6";
 const NOTE = "mt-2 text-xs leading-[1.6] text-pretty text-earth-700";
-const AMOUNT = "text-[32px] leading-tight font-semibold text-earth-900 tabular-nums";
+export const AMOUNT = "text-[32px] leading-tight font-semibold text-earth-900 tabular-nums";
+/** The wallet page, with the top-up already open. */
+export const TOP_UP = "/dashboard/wallet?topup=1";
 /** Days before the paid term ends when paying ahead becomes the page's main button. */
 const SOON = 14;
 
@@ -56,7 +58,8 @@ export function Rates({ data }: { data: BillingData }) {
 }
 
 /** Something to act on, edge to edge in its card: amber while there is time, red once guests are refused. */
-function Alert({ closed, title, amount, line, hint, children }: {
+function Alert({ as: Heading = "h3", closed, title, amount, line, hint, children }: {
+  as?: "h2" | "h3";
   closed: boolean;
   title: string;
   amount?: string;
@@ -67,7 +70,7 @@ function Alert({ closed, title, amount, line, hint, children }: {
   const t = useTranslations("billing");
   return (
     <section className={cn("-mx-4 border-t p-4 last:pb-[18px] lg:-mx-6 lg:px-6 lg:py-[18px] [&+section]:border-transparent", closed ? "border-red-200 bg-red-50" : "border-amber-200 bg-amber-50")}>
-      <h3 className={cn("text-sm font-semibold", closed ? "text-red-700" : "text-amber-800")}>{title}</h3>
+      <Heading className={cn("text-sm font-semibold", closed ? "text-red-700" : "text-amber-800")}>{title}</Heading>
       {amount && <p className={AMOUNT}>{amount}</p>}
       {line && <p className="text-sm text-earth-800 tabular-nums">{line}</p>}
       <p className="mt-2 text-sm leading-[1.55] text-pretty text-earth-800 tabular-nums">{hint}</p>
@@ -81,16 +84,16 @@ const TopUp = ({ main }: { main?: boolean }) => {
   const t = useTranslations("billing");
   return (
     <Button asChild variant="outline" className={main ? cn(PRIMARY, "mt-3.5 max-lg:w-full") : PILL_BUTTON}>
-      <Link href="/dashboard/wallet">{t("topUp")}</Link>
+      <Link href={TOP_UP}>{t("topUp")}</Link>
     </Button>
   );
 };
 
-function Wallet({ data, closed }: { data: BillingData; closed: boolean }) {
+/** A Commission wallet that is low or below zero, with the way to top it up. */
+export function WalletAlert({ as, data, closed, children }: { as?: "h2"; data: BillingData; closed: boolean; children: ReactNode }) {
   const t = useTranslations("billing");
   const locale = useLocale();
   const { wallet_balance: balance, wallet_negative_since: since } = data;
-  const min = fmtTHB(LOW_WALLET_THRESHOLD);
 
   if (balance < 0) {
     const from = since ? dayOf(walletBlockFrom(since)) : null;
@@ -98,17 +101,38 @@ function Wallet({ data, closed }: { data: BillingData; closed: boolean }) {
       ? t("walletClosedHint", { date: nearDay(dayOf(since), locale) })
       // Past that day and still open: the host is within their credit limit.
       : from && from > billingTodayStr() ? t("walletNegativeHint", { date: nearDay(from, locale) }) : t("walletNegativePlain");
-    return <Alert closed={closed} title={t(closed ? "closedTitle" : "walletNegative")} amount={fmtNetTHB(balance)} hint={hint}><TopUp main /></Alert>;
-  }
-  if (balance < LOW_WALLET_THRESHOLD) {
-    return (
-      <Alert closed={false} title={t("walletLow")} amount={fmtTHB(balance)} hint={t("walletLowHint", { short: fmtTHB(LOW_WALLET_THRESHOLD - balance), min, days: GRACE_PERIOD_DAYS })}>
-        <TopUp main />
-      </Alert>
-    );
+    return <Alert as={as} closed={closed} title={t(closed ? "closedTitle" : "walletNegative")} amount={fmtNetTHB(balance)} hint={hint}>{children}</Alert>;
   }
   return (
-    <Row title={t("wallet")} amount={fmtTHB(balance)} hint={t("walletWarnsAt", { min })}><TopUp /></Row>
+    <Alert as={as} closed={false} title={t("walletLow")} amount={fmtTHB(balance)} hint={t("walletLowHint", { short: fmtTHB(LOW_WALLET_THRESHOLD - balance), min: fmtTHB(LOW_WALLET_THRESHOLD), days: GRACE_PERIOD_DAYS })}>
+      {children}
+    </Alert>
+  );
+}
+
+function Wallet({ data, closed }: { data: BillingData; closed: boolean }) {
+  const t = useTranslations("billing");
+  if (data.wallet_balance < LOW_WALLET_THRESHOLD) return <WalletAlert data={data} closed={closed}><TopUp main /></WalletAlert>;
+  return <Row title={t("wallet")} amount={fmtTHB(data.wallet_balance)} hint={t("walletWarnsAt", { min: fmtTHB(LOW_WALLET_THRESHOLD) })}><TopUp /></Row>;
+}
+
+/** An unpaid invoice. Past its due date it closes bookings, on Fixed Rate only (hostBlockStateFrom). */
+export function BillAlert({ as, bill, planType, title, onPay }: { as?: "h2"; bill: InvoiceRow; planType: BillingData["plan_type"]; title: string; onPay: () => void }) {
+  const t = useTranslations("billing");
+  const locale = useLocale();
+  const late = invoiceStatus(bill) === "overdue";
+  const closes = planType === "fixed_rate";
+  return (
+    <Alert
+      as={as}
+      closed={late && closes}
+      title={late && closes ? t("closedTitle") : title}
+      amount={fmtTHB(bill.amount)}
+      line={t("billPeriod", { period: fmtRange(bill.period_start, bill.period_end, locale) })}
+      hint={t(late ? (closes ? "billOverdue" : "billWasDue") : closes ? "billPayBy" : "billDueOn", { date: longDay(bill.due_date, locale) })}
+    >
+      <Button id="go-pay" onClick={onPay} className={cn(PRIMARY, "mt-3.5 max-lg:w-full")}>{t("payBill")}</Button>
+    </Alert>
   );
 }
 
@@ -157,20 +181,7 @@ export function MyPlan({ data, walletClosed, onTerm, onPay }: {
 
   const fixedRate = () => {
     const bill = openBill(data.invoices);
-    if (bill) {
-      const late = invoiceStatus(bill) === "overdue";
-      return (
-        <Alert
-          closed={late}
-          title={t(late ? "closedTitle" : "billDue")}
-          amount={fmtTHB(bill.amount)}
-          line={t("billPeriod", { period: fmtRange(bill.period_start, bill.period_end, locale) })}
-          hint={t(late ? "billOverdue" : "billPayBy", { date: longDay(bill.due_date, locale) })}
-        >
-          <Button id="go-pay" onClick={() => onPay(bill)} className={cn(PRIMARY, "mt-3.5 max-lg:w-full")}>{t("payBill")}</Button>
-        </Alert>
-      );
-    }
+    if (bill) return <BillAlert bill={bill} planType="fixed_rate" title={t("billDue")} onPay={() => onPay(bill)} />;
     const term = paidTerm(data);
     const canPay = !data.plan_pending_type && data.fixed_rate_term_tiers.length > 0;
     if (!term) {
@@ -291,15 +302,30 @@ export function OtherPlans({ data, onTerm, onCommission, onCancelPending }: {
   );
 }
 
-export function PaidBills({ invoices }: { invoices: InvoiceRow[] }) {
+/** One paid invoice. `full` adds the discount and how it was paid. */
+export function PaidBill({ row, full }: { row: InvoiceRow; full?: boolean }) {
   const t = useTranslations("billing");
   const locale = useLocale();
+  const { term_months: months, period_start: from, period_end: to } = row;
+  // The rest of a month was sold as "1 month".
+  const length = months === 1 && !from.endsWith("-01") ? t("nDays", { n: (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 }) : t("nMonths", { n: months });
+  // No verified slip means an admin marked it paid (Set Plan or Mark Paid).
+  const how = row.slip_trans_ref ? t("transferRef", { ref: row.slip_trans_ref }) : !row.easyslip_verified && t("confirmedByTeam");
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 py-[11px]">
+      <span className="font-medium text-earth-900">{fmtRange(from, to, locale)}</span>
+      <span className="text-right font-medium text-earth-900">{fmtTHB(row.amount)}</span>
+      <span className="text-xs text-earth-700">{length}{full && row.discount_pct > 0 && ` ${t("discount", { pct: row.discount_pct })}`}</span>
+      <span className="text-right text-xs text-earth-700">{row.paid_at && t("paidOn", { date: longDay(dayOf(row.paid_at), locale) })}</span>
+      {full && how && <span className="col-span-2 text-xs [overflow-wrap:anywhere] text-earth-700">{how}</span>}
+    </li>
+  );
+}
+
+export function PaidBills({ invoices }: { invoices: InvoiceRow[] }) {
+  const t = useTranslations("billing");
   const paid = paidBills(invoices);
   if (paid.length === 0) return null;
-
-  /** The rest of a month was sold as "1 month". */
-  const length = ({ term_months: months, period_start: from, period_end: to }: InvoiceRow) =>
-    months === 1 && !from.endsWith("-01") ? t("nDays", { n: (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 }) : t("nMonths", { n: months });
 
   return (
     <section className={cn(CARD, PAD, "min-w-0")}>
@@ -307,14 +333,7 @@ export function PaidBills({ invoices }: { invoices: InvoiceRow[] }) {
         <Link href="/dashboard/wallet?tab=invoices" className={cn(LINK, "-my-2.5 inline-flex min-h-11 items-center")}>{t("seeAll")}</Link>
       </CardHead>
       <ul className="divide-y divide-earth-100 border-t border-earth-200 text-sm tabular-nums">
-        {paid.map((row) => (
-          <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 py-[11px]">
-            <span className="font-medium text-earth-900">{fmtRange(row.period_start, row.period_end, locale)}</span>
-            <span className="text-right font-medium text-earth-900">{fmtTHB(row.amount)}</span>
-            <span className="text-xs text-earth-700">{length(row)}</span>
-            <span className="text-right text-xs text-earth-700">{row.paid_at && t("paidOn", { date: longDay(dayOf(row.paid_at), locale) })}</span>
-          </li>
-        ))}
+        {paid.map((row) => <PaidBill key={row.id} row={row} />)}
       </ul>
     </section>
   );

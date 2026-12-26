@@ -1,5 +1,5 @@
-/** Why the platform refused a host's payment slip, as a `slipErrors` message key. */
-export type SlipErrorKey = "duplicate" | "tooOld" | "receiver" | "amount" | "failed";
+/** Why the platform refused a host's payment slip: `slip_<key>` in the `billing` messages. */
+export type SlipErrorKey = "duplicate" | "tooOld" | "receiver" | "amount" | "pending" | "failed";
 
 /**
  * The invoice-pay, plan-activate and wallet-topup routes refuse a slip with a
@@ -14,5 +14,7 @@ export function slipErrorKey(body: { duplicate?: boolean; error?: string; messag
   if (/too old/i.test(text)) return "tooOld";
   if (/receiver does not match/i.test(text)) return "receiver";
   if (/amount mismatch/i.test(text)) return "amount";
+  // SLIP_PENDING: nothing is wrong with the slip, and the same one goes through a few minutes later.
+  if (/need a few minutes/i.test(text)) return "pending";
   return "failed";
 }

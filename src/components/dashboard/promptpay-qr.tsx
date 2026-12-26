@@ -21,7 +21,7 @@ interface PromptPayQrProps {
 /**
  * The platform's PromptPay QR with a "save image" button, so a host paying on
  * the same phone that shows the QR can open the image in their banking app.
- * Shared by SlipPaymentFields, the Billing page and the Wallet top-up.
+ * Used by the pay step of the Billing and Wallet pages.
  */
 export function PromptPayQr({ promptpayId, amount, children }: PromptPayQrProps) {
   const t = useTranslations("invoicePay");

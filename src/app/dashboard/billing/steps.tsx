@@ -9,16 +9,17 @@ import { toast } from "sonner";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { PRIMARY } from "@/components/dashboard/edit-panel";
 import { PromptPayQr } from "@/components/dashboard/promptpay-qr";
-import { payMethod } from "@/components/dashboard/slip-payment-fields";
 import { Button } from "@/components/ui/button";
 import { useFilePreview, useSlipFromPhone } from "@/hooks/use-slip-file";
 import { fmtTHB } from "@/lib/format-currency";
 import { fmtRange } from "@/lib/format-date";
+import type { InvoiceRow } from "@/lib/invoice";
+import { payMethod } from "@/lib/platform-payment";
 import type { SlipErrorKey } from "@/lib/slip-error";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { cn } from "@/lib/utils";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
-import { HEADING, LINK, Line, longDay, Rates, SECTION } from "./plan-cards";
+import { HEADING, LINK, Line, longDay, Rates, SECTION, TOP_UP } from "./plan-cards";
 import { addDays, freePlan, nextBill, paidTerm, quoteTerm, type BillingData } from "./plan-view";
 
 /** What the host is paying for: an invoice they owe, or a term not yet bought. */
@@ -28,10 +29,14 @@ export interface Bill {
   period?: { from: string; to: string };
   invoiceId?: string;
   months?: number;
+  /** Money for the wallet. */
+  topUp?: true;
 }
 
+export const billOf = (row: InvoiceRow): Bill => ({ amount: row.amount, period: { from: row.period_start, to: row.period_end }, invoiceId: row.id });
+
 /** A step takes the page's place, with the way back beside its title. On phones it is the whole screen. */
-function Step({ title, wide, busy, onBack, children }: { title: string; wide?: boolean; busy: boolean; onBack: () => void; children: ReactNode }) {
+export function Step({ title, wide, busy, onBack, children }: { title: string; wide?: boolean; busy: boolean; onBack: () => void; children: ReactNode }) {
   const t = useTranslations("billing");
   return (
     <>
@@ -52,6 +57,23 @@ function Step({ title, wide, busy, onBack, children }: { title: string; wide?: b
   );
 }
 
+/** One of a few choices. */
+export function RadioCard({ name, value, checked, onPick, children }: { name: string; value: number; checked: boolean; onPick: () => void; children: ReactNode }) {
+  return (
+    <label className={cn("flex cursor-pointer items-start gap-3 rounded-[14px] border p-3.5 transition-colors", checked ? "border-brand bg-brand-50" : "border-earth-300 hover:border-earth-500")}>
+      <input
+        type="radio"
+        name={name}
+        value={value}
+        checked={checked}
+        onChange={onPick}
+        className="mt-px h-5 w-5 shrink-0 cursor-pointer appearance-none rounded-full border border-earth-500 bg-white checked:border-[6px] checked:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+      />
+      <span className="min-w-0 flex-1 tabular-nums">{children}</span>
+    </label>
+  );
+}
+
 const Warning = ({ children }: { children: ReactNode }) => (
   <p className="mb-4 rounded-xl bg-amber-50 px-3.5 py-3 text-sm leading-[1.55] text-earth-800 tabular-nums">{children}</p>
 );
@@ -63,7 +85,7 @@ function TopUpFirst({ children }: { children: ReactNode }) {
     <section className="rounded-[14px] bg-amber-50 p-4 lg:px-6 lg:py-[18px]">
       <h2 className="text-sm font-semibold text-amber-800">{t("topUpFirst")}</h2>
       <p className="mt-2 text-sm leading-[1.55] text-pretty text-earth-800 tabular-nums">{children}</p>
-      <Button asChild variant="outline" className={cn(PRIMARY, "mt-3.5 max-lg:w-full")}><Link href="/dashboard/wallet">{t("topUp")}</Link></Button>
+      <Button asChild variant="outline" className={cn(PRIMARY, "mt-3.5 max-lg:w-full")}><Link href={TOP_UP}>{t("topUp")}</Link></Button>
     </section>
   );
 }
@@ -107,35 +129,21 @@ export function ChooseTerm({ data, months, busy, onChange, onBack, onNext }: {
         <div className="space-y-2">
           {data.fixed_rate_term_tiers.map((tier) => {
             const price = quoteTerm(data, tier.months);
-            const selected = tier.months === months;
             return (
-              <label
-                key={tier.months}
-                className={cn("flex cursor-pointer items-start gap-3 rounded-[14px] border p-3.5 transition-colors", selected ? "border-brand bg-brand-50" : "border-earth-300 hover:border-earth-500")}
-              >
-                <input
-                  type="radio"
-                  name="term"
-                  value={tier.months}
-                  checked={selected}
-                  onChange={() => onChange(tier.months)}
-                  className="mt-px h-5 w-5 shrink-0 cursor-pointer appearance-none rounded-full border border-earth-500 bg-white checked:border-[6px] checked:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
-                />
-                <span className="min-w-0 flex-1 tabular-nums">
-                  <span className="flex flex-wrap items-center justify-between gap-x-3 text-sm font-semibold text-earth-900">
-                    <span className="flex items-center gap-2">
-                      {t("nMonths", { n: tier.months })}
-                      {price.discount_pct > 0 && <StatusBadge status="active" label={t("discount", { pct: price.discount_pct })} />}
-                    </span>
-                    <span className="text-base">{fmtTHB(price.amount)}</span>
+              <RadioCard key={tier.months} name="term" value={tier.months} checked={tier.months === months} onPick={() => onChange(tier.months)}>
+                <span className="flex flex-wrap items-center justify-between gap-x-3 text-sm font-semibold text-earth-900">
+                  <span className="flex items-center gap-2">
+                    {t("nMonths", { n: tier.months })}
+                    {price.discount_pct > 0 && <StatusBadge status="active" label={t("discount", { pct: price.discount_pct })} />}
                   </span>
-                  <span className="mt-0.5 block text-xs leading-[1.55] text-earth-700">
-                    {tier.months === 1 && price.stub_amount > 0
-                      ? t("restOfMonth", { days: price.prorated_days, rate: fmtTHB(rate) })
-                      : [t("until", { date: longDay(price.period_end, locale) }), price.discount_pct > 0 && t("perMonth", { amount: fmtTHB(Math.round(price.term_amount / tier.months)) })].filter(Boolean).join(" ")}
-                  </span>
+                  <span className="text-base">{fmtTHB(price.amount)}</span>
                 </span>
-              </label>
+                <span className="mt-0.5 block text-xs leading-[1.55] text-earth-700">
+                  {tier.months === 1 && price.stub_amount > 0
+                    ? t("restOfMonth", { days: price.prorated_days, rate: fmtTHB(rate) })
+                    : [t("until", { date: longDay(price.period_end, locale) }), price.discount_pct > 0 && t("perMonth", { amount: fmtTHB(Math.round(price.term_amount / tier.months)) })].filter(Boolean).join(" ")}
+                </span>
+              </RadioCard>
             );
           })}
         </div>
@@ -199,13 +207,16 @@ export function ToCommission({ data, busy, onBack, onSwitch }: { data: BillingDa
   );
 }
 
+/** What the same slip can still go through after: a lost connection, a check that failed, a bank that is slow to report. */
+const CAN_RESEND = ["network", "failed", "pending"];
+
 /** Why the slip was refused, and what to do with money already sent. */
 function Refused({ reason }: { reason: SlipErrorKey | "network" }) {
   const t = useTranslations("billing");
   const email = useTranslations("home")("contactEmailValue");
   return (
-    <div role="alert" className="mt-3 rounded-xl bg-red-50 px-3.5 py-3 text-sm leading-[1.55] text-earth-800">
-      <p className="font-semibold text-red-700">{t(`slip_${reason}`)}</p>
+    <div role="alert" className={cn("mt-3 rounded-xl px-3.5 py-3 text-sm leading-[1.55] text-earth-800", reason === "pending" ? "bg-amber-50" : "bg-red-50")}>
+      <p className={cn("font-semibold", reason === "pending" ? "text-amber-800" : "text-red-700")}>{t(`slip_${reason}`)}</p>
       <p>
         {t.rich(`slip_${reason}_next`, {
           mail: () => <a href={`mailto:${email}`} className="font-medium text-brand underline underline-offset-4">{email}</a>,
@@ -250,6 +261,7 @@ export function PayStep({ bill, data, file, refused, sending, onFile, onBack, on
       <div className="lg:grid lg:grid-cols-2 lg:divide-x lg:divide-earth-200">
         <section className="border-t border-earth-200 py-4 lg:border-t-0 lg:px-6 lg:pt-[22px] lg:pb-[26px]">
           <h2 className={cn(HEADING, "mb-1")}>{t("payStep1")}</h2>
+          {bill.topUp && <p className="text-sm text-earth-700">{t("billTopUp")}</p>}
           {bill.period && <p className="text-sm text-earth-700 tabular-nums">{t("billPeriod", { period: fmtRange(bill.period.from, bill.period.to, locale) })}</p>}
           {method === "bank" ? (
             <>
@@ -321,7 +333,7 @@ export function PayStep({ bill, data, file, refused, sending, onFile, onBack, on
             </>
           )}
           {refused && <Refused reason={refused} />}
-          <Button disabled={!file || sending || (refused !== null && refused !== "network" && refused !== "failed")} onClick={onSend} className={cn(PRIMARY, "mt-4 w-full")}>
+          <Button disabled={!file || sending || (refused !== null && !CAN_RESEND.includes(refused))} onClick={onSend} className={cn(PRIMARY, "mt-4 w-full")}>
             {sending && <Loader2 className="animate-spin" aria-hidden />}
             {t("sendSlip")}
           </Button>

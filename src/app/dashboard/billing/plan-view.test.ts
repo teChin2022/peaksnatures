@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { lapsedTermInvoice } from "@/app/api/cron/billing/lapsed";
 import { cronBillingDates } from "@/app/api/cron/billing/dates";
-import type { InvoiceRow } from "@/components/dashboard/invoice-summary";
+import type { InvoiceRow } from "@/lib/invoice";
 import type { PlatformBillingConfig } from "@/types/database";
 import { freePlan, nextBill, openBill, paidBills, paidTerm, quoteTerm, type BillingData } from "./plan-view";
 
