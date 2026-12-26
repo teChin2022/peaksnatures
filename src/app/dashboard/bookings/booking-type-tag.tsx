@@ -2,7 +2,7 @@ import { useTranslations } from "next-intl";
 import { Globe, PenLine, Zap } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { bookingType, type BookingRow } from "./bookings";
+import { bookingType, type BookingOrigin } from "./bookings";
 
 const LOOK = {
   web: [Globe, "bg-earth-100 text-earth-800"],
@@ -11,7 +11,7 @@ const LOOK = {
 } as const;
 
 /** How a booking came in. Filled, with an icon, so it never reads as a status. `full` says who recorded it. */
-export function BookingTypeTag({ booking, full }: { booking: BookingRow; full?: boolean }) {
+export function BookingTypeTag({ booking, full }: { booking: BookingOrigin; full?: boolean }) {
   const t = useTranslations("dashboard");
   const type = bookingType(booking);
   const [Icon, look] = LOOK[type];

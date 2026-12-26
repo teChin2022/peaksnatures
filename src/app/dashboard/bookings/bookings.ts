@@ -75,11 +75,14 @@ export const cartId = (cart: { id: string; group_id: string | null }[]) => cart[
 /** True for a booking the host typed in; a guest's own has "guest", or nothing on old rows. */
 export const isHostEntered = (b: { booking_source: string | null }) => !!b.booking_source && b.booking_source !== "guest";
 
+/** What tells how a booking came in. */
+export type BookingOrigin = Pick<BookingRow, "booking_source" | "easyslip_verified" | "payment_slip_hash" | "payment_slip_url">;
+
 /**
  * How a booking came in: on the site with a slip, as a quick booking with the slip in chat, or typed in by the host.
  * A quick booking never has a slip's address; rows older than the slip hash (2026-02-14) may have the address alone.
  */
-export function bookingType(b: BookingRow): "web" | "quick" | "recorded" {
+export function bookingType(b: BookingOrigin): "web" | "quick" | "recorded" {
   if (isHostEntered(b)) return "recorded";
   return isGuestQuick(b) && !b.payment_slip_url ? "quick" : "web";
 }
