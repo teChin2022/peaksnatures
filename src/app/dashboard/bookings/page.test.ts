@@ -3,7 +3,7 @@ import { StrictMode, act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ createClient: vi.fn() }));
+const h = vi.hoisted(() => ({ createClient: vi.fn(), logClientEvent: vi.fn() }));
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
@@ -12,7 +12,7 @@ vi.mock("next-intl", () => ({
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/bookings", useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("next/image", () => ({ default: () => null }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: h.createClient }));
-vi.mock("@/lib/history-log-client", () => ({ logClientEvent: vi.fn() }));
+vi.mock("@/lib/history-log-client", () => ({ logClientEvent: h.logClientEvent }));
 
 import { createSupabaseMock } from "../../../../test/helpers/supabase";
 import BookingsPage from "./page";
@@ -452,7 +452,8 @@ describe("BookingsPage: the open booking", () => {
     expect(panelText()).not.toContain("Old Pending Guest");
   });
 
-  it("approves a date change through its route", async () => {
+  // Both routes log the decision themselves; logging it here too showed it twice in the admin Logs.
+  it("approves a date change through its route, which logs it", async () => {
     screenIs(true);
     answerWith(true, { success: true });
     await render();
@@ -460,6 +461,7 @@ describe("BookingsPage: the open booking", () => {
     await press("dateChangeApprove");
     await act(async () => [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((b) => b.textContent === "dateChangeApprove")!.click());
     expect(posts("/api/bookings/change-dates/approve")).toEqual([{ request_id: "dcr-1" }]);
+    expect(h.logClientEvent).not.toHaveBeenCalled();
     expect(tabText("pending")).toBe("pending1");
   });
 
@@ -471,6 +473,7 @@ describe("BookingsPage: the open booking", () => {
     await press("dateChangeReject");
     await act(async () => [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((b) => b.textContent === "dateChangeReject")!.click());
     expect(posts("/api/bookings/change-dates/reject")).toEqual([{ request_id: "dcr-1" }]);
+    expect(h.logClientEvent).not.toHaveBeenCalled();
     expect(container.querySelector("article")?.textContent).not.toContain("dateChangeRequest");
   });
 

@@ -10,7 +10,6 @@ import { cn } from "@/lib/utils";
 import { fmtTHB } from "@/lib/format-currency";
 import { fmtDateStr } from "@/lib/format-date";
 import { completeStay } from "@/lib/complete-stay";
-import { logClientEvent } from "@/lib/history-log-client";
 import { countAttachmentsByBooking } from "@/lib/booking-attachments";
 import { cartActionTargets, cartMoney, groupIntoCarts, mergeById } from "@/lib/booking-carts";
 import { slipStoragePath } from "@/lib/slip-path";
@@ -753,13 +752,6 @@ export default function BookingsPage() {
       rows.map((b) => (b.id === dcr.booking_id ? { ...b, check_in: dcr.new_check_in, check_out: dcr.new_check_out, total_price: dcr.new_total_price } : b)),
     );
     dropRequests([dcr.booking_id]);
-    logClientEvent({
-      homestay_id: findLoaded(dcr.booking_id)?.homestay_id,
-      entity_type: "booking",
-      entity_id: dcr.booking_id,
-      event_type: "BOOKING_DATE_CHANGE_APPROVED",
-      data: { request_id: dcr.id },
-    });
     void reloadCart(dcr.booking_id);
     return true;
   };
@@ -780,13 +772,6 @@ export default function BookingsPage() {
       return false;
     }
     dropRequests([dcr.booking_id]);
-    logClientEvent({
-      homestay_id: findLoaded(dcr.booking_id)?.homestay_id,
-      entity_type: "booking",
-      entity_id: dcr.booking_id,
-      event_type: "BOOKING_DATE_CHANGE_REJECTED",
-      data: { request_id: dcr.id, reason: why },
-    });
     return true;
   };
 

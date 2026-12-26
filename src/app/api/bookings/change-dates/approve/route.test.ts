@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   getHostBlockState: vi.fn(),
   isHostBlocked: vi.fn(),
   revalidateTag: vi.fn(),
+  logEvent: vi.fn(),
   afterCallbacks: [] as Array<() => unknown>,
 }));
 
@@ -30,7 +31,7 @@ vi.mock("@/lib/notifications", () => ({ sendDateChangeEmailToGuest: vi.fn() }));
 vi.mock("@/lib/booking-pricing", () => ({ computeRoomRateTotal: vi.fn() }));
 vi.mock("@/lib/history-log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/history-log")>()),
-  logEvent: vi.fn(),
+  logEvent: h.logEvent,
 }));
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
@@ -108,6 +109,19 @@ describe("POST /api/bookings/change-dates/approve — commission", () => {
     mockClient("commission");
     await approve();
     expect(h.revalidateTag).toHaveBeenCalledWith("booking-availability:hs-1", { expire: 0 });
+  });
+
+  // The only record of the decision: the dashboard does not log it.
+  it("logs the approval once, with both stays and who approved it", async () => {
+    mockClient("commission");
+    await approve();
+    expect(h.logEvent).toHaveBeenCalledTimes(1);
+    expect(h.logEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventType: "BOOKING_DATE_CHANGE_APPROVED", entityId: "bk-1", homestayId: "hs-1", actorType: "host", actorId: "user-1",
+        data: expect.objectContaining({ old_check_in: "2026-11-01", new_check_in: "2026-11-05", price_difference: 1500 }),
+      }),
+    );
   });
 
   it("leaves the cache alone when the dates are taken", async () => {
