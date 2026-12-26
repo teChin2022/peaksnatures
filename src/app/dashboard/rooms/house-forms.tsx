@@ -3,15 +3,13 @@
 import { useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { useLocale, useTranslations } from "next-intl";
-import { format, parseISO } from "date-fns";
-import { th as thLocale } from "date-fns/locale";
-import { CalendarDays, Loader2, Upload, X } from "lucide-react";
+import { Loader2, Upload, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtTHB } from "@/lib/format-currency";
-import { fmtDate, fmtDateStr, fmtRange } from "@/lib/format-date";
+import { fmtDateStr, fmtRange } from "@/lib/format-date";
 import { seasonOn } from "@/lib/room-rates";
 import { ADD_TILE, EDITOR, FOCUS, HINT, LABEL, NUMBER, PillChoice, RemovePhoto, TextField } from "@/components/dashboard/edit-panel";
-import { Calendar } from "@/components/ui/calendar";
+import { DateButton, MonthCalendar } from "@/components/dashboard/month-calendar";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { clashingSeason, pickDay, type Draft, type House, type Problems, type Target } from "./houses";
 
@@ -122,46 +120,8 @@ function PhotosForm({ draft: { images }, set, uploading, onUpload, onRemove }: F
   );
 }
 
-/** One month, in the form itself. `picked` days are solid, the ones `between` them tinted. */
-function MonthCalendar({ from, today, picked, between, onPick }: {
-  /** The day whose month it opens on. */
-  from: string;
-  today: string;
-  picked: (day: string) => boolean;
-  between?: (day: string) => boolean;
-  onPick: (day: string) => void;
-}) {
-  const t = useTranslations("dashboardRooms");
-  const locale = useLocale();
-  const key = (d: Date) => format(d, "yyyy-MM-dd");
-  const monthName = (d: Date) => fmtDate(d, "MMMM yyyy", locale);
-  return (
-    <Calendar
-      defaultMonth={parseISO(from || today)}
-      today={parseISO(today)}
-      showOutsideDays={false}
-      locale={locale === "th" ? thLocale : undefined}
-      formatters={{ formatCaption: monthName }}
-      labels={{
-        labelGrid: monthName,
-        labelPrevious: () => t("prevMonth"),
-        labelNext: () => t("nextMonth"),
-        labelDayButton: (d, modifiers) => `${fmtDate(d, "d MMMM yyyy", locale)}${modifiers.selected ? `, ${t("picked")}` : ""}`,
-      }}
-      modifiers={{ selected: (d) => picked(key(d)), range_middle: (d) => between?.(key(d)) ?? false }}
-      onDayClick={(d) => onPick(key(d))}
-      classNames={{
-        today: "[&_.day-btn]:font-bold [&_.day-btn]:underline [&_.day-btn]:underline-offset-4",
-        range_middle: "bg-brand-50 [&_.day-btn]:text-brand-700 [&_.day-btn]:hover:bg-brand-100",
-      }}
-      className="max-w-84 rounded-[14px] border border-earth-200 bg-white px-2 pt-2 pb-2.5 [&_.day-btn]:rounded-[10px] lg:[&_.day-btn]:size-[38px]"
-    />
-  );
-}
-
 /** Two days picked in one calendar, which opens under them. */
 function RangeField({ labels, empty, today, draft, set, error }: FormProps & { labels: Record<"start" | "end", string>; empty: string; today: string }) {
-  const locale = useLocale();
   const [picking, setPicking] = useState<{ field: "start" | "end"; from: string } | null>(null);
   const { start, end } = draft;
   const problem = error("start");
@@ -171,21 +131,16 @@ function RangeField({ labels, empty, today, draft, set, error }: FormProps & { l
         {(["start", "end"] as const).map((field) => (
           <div key={field}>
             <p id={`house-${field}-label`} className={LABEL}>{labels[field]}</p>
-            <button
+            <DateButton
               id={`house-${field}`}
-              type="button"
               aria-labelledby={`house-${field}-label house-${field}`}
               aria-expanded={picking?.field === field}
               aria-describedby={problem ? "house-start-note" : undefined}
               onClick={() => setPicking(picking?.field === field ? null : { field, from: draft[field] || start })}
-              className={cn(
-                "flex h-11 w-full cursor-pointer items-center gap-2 rounded-lg border border-input bg-white px-3 text-left text-base whitespace-nowrap tabular-nums outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:border-brand aria-expanded:ring-[3px] aria-expanded:ring-brand/25 lg:h-10 lg:text-sm",
-                problem && "border-destructive",
-              )}
-            >
-              <CalendarDays className="h-4 w-4 shrink-0 text-earth-600" aria-hidden />
-              {draft[field] ? fmtDateStr(draft[field], "d MMM yyyy", locale) : <span className="text-earth-600">{empty}</span>}
-            </button>
+              day={draft[field]}
+              empty={empty}
+              invalid={!!problem}
+            />
           </div>
         ))}
       </div>

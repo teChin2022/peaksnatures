@@ -4,11 +4,12 @@ import { billingToday, billingTodayStr, blockingInvoiceFilter } from "@/lib/bill
 import { getCronHealth, type CronHealth } from "@/lib/cron-health";
 import { EventType } from "@/lib/history-event-types";
 import { blockedHostIds } from "@/lib/host-blocked";
+import { readAll } from "@/lib/read-all";
 import { ATTENTION_WINDOW_DAYS, attentionItems, type AttentionItem } from "./attention";
 import { countUnsettledRejected } from "./billing/rejected/data";
 import { countStaleDateChanges } from "./bookings/date-changes/data";
 import { countGuestAiRequested } from "./guest-ai/data";
-import { monthLabel, readAll } from "./revenue/data";
+import { monthLabel } from "./revenue/data";
 
 /** A failed read throws: as a zero it would tell the admin "All clear". A failed head count can come back as null with no error. */
 function countOf({ count, error }: { count: number | null; error: unknown }): number {

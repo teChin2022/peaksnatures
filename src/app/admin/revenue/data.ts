@@ -1,8 +1,8 @@
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { billingTodayStr } from "@/lib/billing-dates";
+import { readAll } from "@/lib/read-all";
 
 export const REVENUE_MONTHS = 12;
-const PAGE = 1000;
 
 export interface RevenueMonth {
   /** YYYY-MM, a Bangkok calendar month */
@@ -31,22 +31,6 @@ export interface PlatformRevenue {
 
 type ServiceClient = ReturnType<typeof createServiceRoleClient>;
 
-// shortcut: sums in JS over paged reads (PostgREST caps one read at its row limit);
-// move to a SQL RPC when 12 months of wallet rows run into the tens of thousands.
-/** Every row, page by page. A failed read throws: as an empty page it would pass for ฿0. */
-export async function readAll<T>(
-  read: (from: number, to: number) => PromiseLike<{ data: unknown; error: unknown }>,
-): Promise<T[]> {
-  const rows: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await read(from, from + PAGE - 1);
-    if (error) throw error;
-    const page = (data as T[] | null) ?? [];
-    rows.push(...page);
-    if (page.length < PAGE) return rows;
-  }
-}
-
 /** The last REVENUE_MONTHS Bangkok months, oldest first, ending with the current one. */
 export function revenueMonthKeys(now: Date = new Date()): string[] {
   const [y, m] = billingTodayStr(now).split("-").map(Number);
@@ -58,6 +42,8 @@ export function revenueMonthKeys(now: Date = new Date()): string[] {
 
 const monthOf = (iso: string) => billingTodayStr(new Date(iso)).slice(0, 7);
 
+// shortcut: sums in JS over paged reads (PostgREST caps one read at its row limit);
+// move to a SQL RPC when 12 months of wallet rows run into the tens of thousands.
 /**
  * Platform income by Bangkok month: commission net of refunds, plus Fixed Rate
  * invoices paid. Wallet top-ups are host money held, not income.

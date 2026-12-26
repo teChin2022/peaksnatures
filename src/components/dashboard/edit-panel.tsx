@@ -20,27 +20,32 @@ export const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visi
 export const PILL_BUTTON = "h-11 rounded-full border-earth-200 bg-white px-[18px] text-earth-800 shadow-none hover:bg-earth-50 lg:h-10";
 export const PRIMARY = "h-11 rounded-full bg-brand px-[18px] text-white hover:bg-brand-hover hover:text-white lg:h-10";
 export const CARD = "overflow-hidden rounded-[18px] border border-earth-200 bg-white";
+/** The switch at finger size: 44 × 26, with a grey that shows on white when it is off. */
+export const SWITCH = "cursor-pointer px-0.5 data-[size=default]:h-[26px] data-[size=default]:w-11 data-[state=unchecked]:bg-earth-500 [&>span]:size-5! [&>span]:data-[state=checked]:translate-x-[18px]!";
 /** A phone's edit screen fills what is under the top bar (56px), so its save bar sits at the bottom. */
 export const PHONE_SCREEN = "max-lg:-mt-4 max-lg:-mb-4 max-lg:flex max-lg:min-h-[calc(100dvh-56px)] max-lg:flex-col max-lg:sm:-mt-6 max-lg:sm:-mb-6";
 
-export function TextField({ id, label, hint, error, warning, prefix, className, ...input }: {
+export function TextField({ id, label, hint, error, warning, prefix, suffix, className, ...input }: {
   id: string;
   label: ReactNode;
-  hint?: string;
+  hint?: ReactNode;
   error?: string;
   warning?: string;
   /** Shown inside the box, before what is typed. */
   prefix?: string;
+  /** The same, after it. */
+  suffix?: string;
 } & Omit<ComponentProps<"input">, "prefix">) {
   const note = error ?? warning;
   const props = { id, "aria-invalid": error ? true : undefined, "aria-describedby": note ? `${id}-note` : undefined, ...input };
   return (
     <div>
       <label htmlFor={id} className={LABEL}>{label}</label>
-      {prefix ? (
+      {prefix || suffix ? (
         <div className={cn("flex items-center rounded-lg border border-input bg-white transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50", error && "border-destructive")}>
-          <span className="pl-3 text-sm whitespace-nowrap text-earth-600" aria-hidden>{prefix}</span>
-          <Input {...props} className={cn(INPUT, "h-[42px] border-0 pl-0.5 shadow-none focus-visible:ring-0 lg:h-[38px]", className)} />
+          {prefix && <span className="pl-3 text-sm whitespace-nowrap text-earth-600" aria-hidden>{prefix}</span>}
+          <Input {...props} className={cn(INPUT, "h-[42px] border-0 shadow-none focus-visible:ring-0 lg:h-[38px]", prefix && "pl-0.5", className)} />
+          {suffix && <span className="pr-3 text-sm text-earth-600" aria-hidden>{suffix}</span>}
         </div>
       ) : (
         <Input {...props} className={cn(INPUT, className)} />
@@ -155,7 +160,7 @@ export function AskDialog({ open, title, description, note, children, stay, go, 
  * The open topic, with the one save bar the host's edit pages share. From lg it is a card beside the list;
  * on phones it takes the list's place while `open`, and the page around it hides the rest.
  */
-export function EditPanel({ title, open, session, dirty, saving, uploading, labels, action, onBack, onCancel, onSubmit, children }: {
+export function EditPanel({ title, open, session, dirty, saving, uploading, labels, closable = false, action, onBack, onCancel, onSubmit, children }: {
   title: string;
   /** Phones: this panel is what the screen shows. */
   open: boolean;
@@ -165,6 +170,8 @@ export function EditPanel({ title, open, session, dirty, saving, uploading, labe
   saving: boolean;
   uploading: boolean;
   labels: { back: string; unsaved: string; save: string; cancel: string };
+  /** Cancel closes the form, so it is there before anything is typed. */
+  closable?: boolean;
   /** Beside the title: deleting the item, where it can be. */
   action?: ReactNode;
   onBack: () => void;
@@ -202,7 +209,7 @@ export function EditPanel({ title, open, session, dirty, saving, uploading, labe
       </div>
       <div className="sticky bottom-0 z-10 mt-auto flex items-center justify-end gap-2 border-t border-earth-200 bg-white py-3 max-lg:-mx-4 max-lg:px-4 max-lg:pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-lg:sm:-mx-6 max-lg:sm:px-6 lg:px-6">
         <p role="status" className="min-w-0 flex-1 text-xs leading-[1.4] font-medium text-earth-800 lg:text-sm">{dirty && labels.unsaved}</p>
-        {dirty && (
+        {(dirty || closable) && (
           <Button type="button" variant="outline" disabled={saving || uploading} onClick={onCancel} className={PILL_BUTTON}>{labels.cancel}</Button>
         )}
         <Button type="submit" disabled={!dirty || saving || uploading} className={PRIMARY}>

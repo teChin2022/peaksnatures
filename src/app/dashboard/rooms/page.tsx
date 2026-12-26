@@ -19,7 +19,7 @@ import { cardPrice, seasonOn } from "@/lib/room-rates";
 import { createClient } from "@/lib/supabase/client";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
-import { AskDialog, CARD, EditPanel, PHONE_SCREEN, PILL_BUTTON, PRIMARY } from "@/components/dashboard/edit-panel";
+import { AskDialog, CARD, EditPanel, PHONE_SCREEN, PILL_BUTTON, PRIMARY, SWITCH } from "@/components/dashboard/edit-panel";
 import { ErrorView } from "@/components/error-view";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -66,7 +66,7 @@ function OpenSwitch({ house, inline, onChange }: { house: House; inline?: boolea
         checked={house.is_active}
         onCheckedChange={onChange}
         aria-label={`${t("openForBooking")}: ${house.name}`}
-        className="cursor-pointer px-0.5 data-[size=default]:h-[26px] data-[size=default]:w-11 data-[state=unchecked]:bg-earth-500 [&>span]:size-5! [&>span]:data-[state=checked]:translate-x-[18px]!"
+        className={SWITCH}
       />
       {t(house.is_active ? "openForBooking" : "closedForBooking")}
     </label>
