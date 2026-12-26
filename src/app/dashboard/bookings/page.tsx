@@ -9,6 +9,7 @@ import type { BookingStatus } from "@/types/database";
 import { cn } from "@/lib/utils";
 import { fmtTHB } from "@/lib/format-currency";
 import { fmtDateStr } from "@/lib/format-date";
+import { completeStay } from "@/lib/complete-stay";
 import { logClientEvent } from "@/lib/history-log-client";
 import { countAttachmentsByBooking } from "@/lib/booking-attachments";
 import { cartActionTargets, cartMoney, groupIntoCarts, mergeById } from "@/lib/booking-carts";
@@ -456,8 +457,8 @@ export default function BookingsPage() {
     if (activeTab !== "all") void loadTab(activeTab, 0, statusMap);
 
     /**
-     * ?booking=<id> opens that booking — the landing spot for the attachment
-     * badge on /dashboard/checkins, which has no details of its own. Handled
+     * ?booking=<id> opens that booking — the landing spot for a guest's name
+     * on /dashboard/checkins, which has no details of its own. Handled
      * here rather than in its own effect so the open happens after this
      * function's awaits, alongside every other setState it makes.
      *
@@ -717,28 +718,12 @@ export default function BookingsPage() {
   };
 
   /** Several houses when a cart's are completed together. */
-  const completeStay = async (houses: DisplayBooking[]) => {
-    const supabase = createClient();
-    const ids = houses.map((b) => b.id);
-    const { error } = await supabase
-      .from("bookings")
-      .update({ status: "completed", updated_by: hostName || userId } as never)
-      .in("id", ids);
-    if (error) {
+  const endStay = async (houses: DisplayBooking[]) => {
+    if (!(await completeStay(houses, hostName || userId))) {
       toast.error(t("errorUpdate"));
-      console.error("Update booking error:", error);
       return false;
     }
-    for (const house of houses) {
-      logClientEvent({
-        homestay_id: house.homestay_id,
-        entity_type: "booking",
-        entity_id: house.id,
-        event_type: "CHECKOUT",
-        data: { previous_status: house.status, new_status: "completed" },
-      });
-    }
-    applyStatus(ids, "completed");
+    applyStatus(houses.map((b) => b.id), "completed");
     return true;
   };
 
@@ -823,7 +808,7 @@ export default function BookingsPage() {
         return ids.length > 1 ? t("groupCancelled", { count: ids.length }) : t("cancelBookingDone");
       }
       case "complete":
-        return (await completeStay(q.houses)) ? t("completeBookingDone") : null;
+        return (await endStay(q.houses)) ? t("completeBookingDone") : null;
       case "approve":
         return (await approveDateChange(q.request)) ? t("dateChangeApproved") : null;
       case "reject":
