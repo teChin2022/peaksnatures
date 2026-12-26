@@ -30,6 +30,12 @@ export function fmtStay(checkIn: string, checkOut: string, locale: string): stri
   return `${fmtDateStr(checkIn, sameMonth ? "d" : "d MMM", locale)}–${fmtDateStr(checkOut, "d MMM", locale)}`;
 }
 
+/** A date range with its year, naming the month and year once when both ends share them: "1 Jun – 30 Sep 2027". */
+export function fmtRange(start: string, end: string, locale: string): string {
+  const pattern = start.slice(0, 4) !== end.slice(0, 4) ? "d MMM yyyy" : start.slice(0, 7) !== end.slice(0, 7) ? "d MMM" : "d";
+  return `${fmtDateStr(start, pattern, locale)} – ${fmtDateStr(end, "d MMM yyyy", locale)}`;
+}
+
 const BANGKOK_TIME = new Intl.DateTimeFormat("en-US", {
   timeZone: "Asia/Bangkok",
   month: "short",

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { ArrowDown, ArrowUp, ChevronDown, ImageIcon, Loader2, Plus, Trash2, Upload, X } from "lucide-react";
@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
 import { Textarea } from "@/components/ui/textarea";
 import { LIST_ICONS, ListIcon } from "@/components/booking/list-icon";
+import { ADD_TILE, EDITOR, FOCUS, HINT, INPUT, LABEL, NUMBER, PILL_BUTTON, PillChoice, RemovePhoto, TextField } from "@/components/dashboard/edit-panel";
 import { GuestBookingModeField } from "@/components/dashboard/guest-booking-mode-field";
 import type { Fields, Topic } from "./topics";
 
@@ -24,45 +25,7 @@ interface FormProps {
   set: (patch: Partial<Fields>) => void;
 }
 
-const LABEL = "mb-1.5 block text-sm font-semibold text-earth-900";
-const HINT = "mt-1.5 text-xs leading-[1.55] text-earth-600";
-const INPUT = "h-11 rounded-lg bg-white lg:h-10";
-/** Number boxes without the browser's arrows: they push the figure off centre. */
-const NUMBER = "[appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
-/** The shared editor, with the page's box and finger-sized buttons. */
-const EDITOR = "overflow-hidden rounded-lg bg-white [&_button]:h-10 [&_button]:w-10";
-const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2";
-export const PILL_BUTTON = "h-11 rounded-full border-earth-200 bg-white px-[18px] text-earth-800 shadow-none hover:bg-earth-50 lg:h-10";
-
 const money = (value: string) => Math.max(0, parseInt(value) || 0);
-
-function TextField({ id, label, hint, error, warning, prefix, className, ...input }: {
-  id: string;
-  label: string;
-  hint?: string;
-  error?: string;
-  warning?: string;
-  /** Shown inside the box, before what is typed. */
-  prefix?: string;
-} & Omit<ComponentProps<"input">, "prefix">) {
-  const note = error ?? warning;
-  const props = { id, "aria-invalid": error ? true : undefined, "aria-describedby": note ? `${id}-note` : undefined, ...input };
-  return (
-    <div>
-      <label htmlFor={id} className={LABEL}>{label}</label>
-      {prefix ? (
-        <div className={cn("flex items-center rounded-lg border border-input bg-white transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50", error && "border-destructive")}>
-          <span className="pl-3 text-sm whitespace-nowrap text-earth-600" aria-hidden>{prefix}</span>
-          <Input {...props} className={cn(INPUT, "h-[42px] border-0 pl-0.5 shadow-none focus-visible:ring-0 lg:h-[38px]", className)} />
-        </div>
-      ) : (
-        <Input {...props} className={cn(INPUT, className)} />
-      )}
-      {note && <p id={`${id}-note`} className={cn("mt-1.5 text-xs", error ? "text-red-700" : "text-amber-800")}>{note}</p>}
-      {hint && <p className={HINT}>{hint}</p>}
-    </div>
-  );
-}
 
 export function NameField({ draft, set, errors }: FormProps & { errors: FieldErrors }) {
   const t = useTranslations("dashboardHomestay");
@@ -89,57 +52,6 @@ export function LocationField({ draft, set, errors }: FormProps & { errors: Fiel
   const t = useTranslations("dashboardHomestay");
   return <TextField id="homestay-location" label={t("location")} value={draft.location} onChange={(e) => set({ location: e.target.value })} placeholder={t("locationPlaceholder")} error={errors.location} />;
 }
-
-/** One choice out of a few, as pills. */
-function PillChoice<T extends number>({ id, label, hint, options, value, name, onChange }: {
-  id: string;
-  label: string;
-  hint: string;
-  options: readonly T[];
-  value: number;
-  name: (option: T) => string;
-  onChange: (option: T) => void;
-}) {
-  return (
-    <div>
-      <p id={id} className={LABEL}>{label}</p>
-      <div role="group" aria-labelledby={id} className="flex flex-wrap gap-2">
-        {options.map((option) => (
-          <button
-            key={option}
-            type="button"
-            aria-pressed={value === option}
-            onClick={() => onChange(option)}
-            className={cn(
-              "min-h-10 cursor-pointer rounded-full border px-4 text-sm font-medium transition-colors",
-              FOCUS,
-              value === option ? "border-brand bg-brand-50 text-brand" : "border-earth-300 bg-white text-earth-800 hover:border-earth-500",
-            )}
-          >
-            {name(option)}
-          </button>
-        ))}
-      </div>
-      <p className={HINT}>{hint}</p>
-    </div>
-  );
-}
-
-/** The gallery's delete badge: a 26px circle in a 44px target. */
-function RemovePhoto({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button type="button" aria-label={label} onClick={onClick} className="group absolute top-0 right-0 flex h-11 w-11 cursor-pointer items-start justify-end p-1.5 focus-visible:outline-none">
-      <span className="grid h-[26px] w-[26px] place-items-center rounded-full bg-black/65 text-white group-focus-visible:ring-2 group-focus-visible:ring-white">
-        <X className="h-3.5 w-3.5" aria-hidden />
-      </span>
-    </button>
-  );
-}
-
-const ADD_TILE = cn(
-  "flex w-full cursor-pointer flex-col items-center justify-center gap-1 border-[1.5px] border-dashed border-earth-500 bg-white text-xs font-medium text-earth-700 transition-colors hover:bg-earth-50 disabled:cursor-wait",
-  FOCUS,
-);
 
 export interface PhotoActions {
   uploading: PhotoSlot | null;

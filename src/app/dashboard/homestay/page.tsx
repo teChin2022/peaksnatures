@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
 import { toast } from "sonner";
 import {
-  ArrowLeft, CalendarX, ChevronRight, CircleHelp, Clock, CreditCard, ExternalLink, Home, ImageIcon, Info,
+  CalendarX, ChevronRight, CircleHelp, Clock, CreditCard, ExternalLink, Home, ImageIcon, Info,
   Loader2, MapPin, Share2, ShieldAlert, Tag, Zap, type LucideIcon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -18,10 +18,10 @@ import { refreshGuestPages } from "@/lib/refresh-guest-pages";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { AskDialog, CARD, EditPanel, PHONE_SCREEN, PRIMARY } from "@/components/dashboard/edit-panel";
 import { ErrorView } from "@/components/error-view";
-import { LocationField, MAX_GALLERY, NameField, PILL_BUTTON, SlugField, TopicForm, type FieldErrors, type PhotoSlot } from "./topic-forms";
+import { LocationField, MAX_GALLERY, NameField, SlugField, TopicForm, type FieldErrors, type PhotoSlot } from "./topic-forms";
 import { TOPIC_GROUPS, cleaned, columnsFor, fieldsFrom, isSlug, newHomestayColumns, slugFrom, type Fields, type Topic } from "./topics";
 
 const TOPICS = {
@@ -38,9 +38,6 @@ const TOPICS = {
   cancellation: ["cancellationTopic", CalendarX],
   mode: ["modeTopic", Zap],
 } as const satisfies Record<Topic, readonly [string, LucideIcon]>;
-
-const PRIMARY = "h-11 rounded-full bg-brand px-[18px] text-white hover:bg-brand-hover lg:h-10";
-const CARD = "overflow-hidden rounded-[18px] border border-earth-200 bg-white";
 
 /** From lg the list and the open topic sit side by side; below it a topic takes the list's place. */
 const isSplit = () => window.matchMedia("(min-width: 1024px)").matches;
@@ -89,36 +86,6 @@ function summary(topic: Topic, f: Fields, t: T): { text: string; missing?: boole
   }
 }
 
-/** Two equal buttons under one question. The first keeps things as they are. */
-function AskDialog({ open, title, description, note, stay, go, tone, onStay, onGo }: {
-  open: boolean;
-  title: string;
-  description: string;
-  note?: ReactNode;
-  stay: string;
-  go: string;
-  /** Which answer stands out: staying, going ahead, or a delete. */
-  tone: "stay" | "go" | "delete";
-  onStay: () => void;
-  onGo: () => void;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={(next) => !next && onStay()}>
-      <DialogContent showCloseButton={false} className="rounded-[18px] sm:max-w-[400px]">
-        <DialogHeader className="text-left">
-          <DialogTitle className="leading-[1.4]">{title}</DialogTitle>
-          <DialogDescription className="text-sm text-earth-700">{description}</DialogDescription>
-        </DialogHeader>
-        {note && <p className="rounded-[10px] bg-amber-50 px-3 py-2.5 text-sm [overflow-wrap:anywhere] text-amber-800">{note}</p>}
-        <DialogFooter className="grid grid-cols-2 gap-2">
-          <Button variant="outline" onClick={onStay} className={tone === "stay" ? PRIMARY : PILL_BUTTON}>{stay}</Button>
-          <Button variant="outline" onClick={onGo} className={tone === "go" ? PRIMARY : cn(PILL_BUTTON, tone === "delete" && "border-transparent bg-red-700 text-white hover:bg-red-800 hover:text-white")}>{go}</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 interface Account {
   hostId: string;
   /** Who a save is signed with. */
@@ -152,7 +119,6 @@ export default function HomestayPage() {
   const [session, setSession] = useState(0);
   const sessionRef = useRef(0);
   const focusNext = useRef<"heading" | "row" | null>(null);
-  const headingRef = useRef<HTMLHeadingElement>(null);
   /** The first refused field: focused once the form is unlocked again. */
   const refusedField = useRef<string | null>(null);
 
@@ -192,7 +158,7 @@ export default function HomestayPage() {
     focusNext.current = null;
     if (next === "heading") {
       if (phoneOpen) window.scrollTo(0, 0);
-      headingRef.current?.focus({ preventScroll: true });
+      document.getElementById("edit-heading")?.focus({ preventScroll: true });
     } else if (next === "row") {
       document.getElementById(`topic-${topic}`)?.focus();
     }
@@ -361,8 +327,7 @@ export default function HomestayPage() {
     }
   };
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = () => {
     if (dirty || isNew) save();
   };
 
@@ -400,7 +365,6 @@ export default function HomestayPage() {
     );
   }
 
-  const spinner = saving && <Loader2 className="animate-spin" aria-hidden />;
   const dialogs = (
     <>
       <AskDialog
@@ -449,7 +413,7 @@ export default function HomestayPage() {
       <div className="mx-auto max-w-[560px]">
         <h1 className="text-xl leading-[1.35] font-bold text-earth-900">{t("createTitle")}</h1>
         <p className="mt-1 text-sm text-earth-600">{t("createHint")}</p>
-        <form noValidate onSubmit={submit} className={cn(CARD, "mt-4 grid gap-5 px-4 py-5 lg:p-6")}>
+        <form noValidate onSubmit={(e) => { e.preventDefault(); submit(); }} className={cn(CARD, "mt-4 grid gap-5 px-4 py-5 lg:p-6")}>
           <div inert={saving} className="grid gap-5">
             <NameField
               draft={draft}
@@ -461,7 +425,7 @@ export default function HomestayPage() {
             <LocationField draft={draft} set={set} errors={errors} />
           </div>
           <Button type="submit" disabled={saving} className={PRIMARY}>
-            {spinner}
+            {saving && <Loader2 className="animate-spin" aria-hidden />}
             {t("create")}
           </Button>
         </form>
@@ -471,8 +435,7 @@ export default function HomestayPage() {
   }
 
   return (
-    // Phones: an open topic fills the screen under the top bar (56px), so its save bar sits at the bottom.
-    <div className={cn(phoneOpen && "max-lg:-mt-4 max-lg:-mb-4 max-lg:flex max-lg:min-h-[calc(100dvh-56px)] max-lg:flex-col max-lg:sm:-mt-6 max-lg:sm:-mb-6")}>
+    <div className={cn(phoneOpen && PHONE_SCREEN)}>
       <div className={cn("flex items-center gap-3", phoneOpen && "max-lg:hidden")}>
         <div className="relative grid h-[54px] w-[72px] shrink-0 place-items-center overflow-hidden rounded-[10px] bg-earth-100 text-earth-600">
           {saved.hero_image_url ? <Image src={saved.hero_image_url} alt="" fill sizes="72px" className="object-cover" /> : <ImageIcon className="h-5 w-5" aria-hidden />}
@@ -528,53 +491,23 @@ export default function HomestayPage() {
           ))}
         </nav>
 
-        <form
-          noValidate
+        <EditPanel
+          title={t(TOPICS[topic][0])}
+          open={phoneOpen}
+          session={session}
+          dirty={dirty}
+          saving={saving}
+          uploading={uploading !== null}
+          labels={{ back: t("backToSections"), unsaved: t("unsavedChanges"), save: t("save"), cancel: tc("cancel") }}
+          onBack={() => go(null)}
+          onCancel={() => {
+            startDraft(saved);
+            focusNext.current = "heading";
+          }}
           onSubmit={submit}
-          className={cn(
-            "flex min-w-0 flex-col max-lg:flex-1 lg:sticky lg:top-8 lg:max-h-[calc(100dvh-140px)] lg:min-h-[320px] lg:overflow-hidden lg:rounded-[18px] lg:border lg:border-earth-200 lg:bg-white",
-            !phoneOpen && "max-lg:hidden",
-          )}
         >
-          <div className="flex items-center gap-1 max-lg:pt-1 lg:px-6 lg:pt-[18px]">
-            <button
-              type="button"
-              aria-label={t("backToSections")}
-              onClick={() => go(null)}
-              className="-ml-3 grid h-11 w-11 cursor-pointer place-items-center rounded-full text-earth-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:hidden"
-            >
-              <ArrowLeft className="h-5 w-5" aria-hidden />
-            </button>
-            <h2 ref={headingRef} tabIndex={-1} className="text-base font-semibold text-earth-900 outline-none">{t(TOPICS[topic][0])}</h2>
-          </div>
-          {/* Nothing typed while a save is on its way can be lost to it. */}
-          <div key={session} inert={saving} className="@container pt-3 pb-6 lg:overflow-y-auto lg:px-6 lg:pt-3.5 lg:pb-7">
-            <div className="grid gap-5 [&>*]:min-w-0">
-              <TopicForm topic={topic} draft={draft} set={set} errors={errors} photos={{ uploading, onUpload: upload, onRemove: (run) => setRemoving({ run }) }} />
-            </div>
-          </div>
-          <div className="sticky bottom-0 z-10 mt-auto flex items-center justify-end gap-2 border-t border-earth-200 bg-white py-3 max-lg:-mx-4 max-lg:px-4 max-lg:pb-[calc(0.75rem+env(safe-area-inset-bottom))] max-lg:sm:-mx-6 max-lg:sm:px-6 lg:px-6">
-            <p role="status" className="min-w-0 flex-1 text-xs leading-[1.4] font-medium text-earth-800 lg:text-sm">{dirty && t("unsavedChanges")}</p>
-            {dirty && (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={saving || uploading !== null}
-                onClick={() => {
-                  startDraft(saved);
-                  focusNext.current = "heading";
-                }}
-                className={PILL_BUTTON}
-              >
-                {tc("cancel")}
-              </Button>
-            )}
-            <Button type="submit" disabled={!dirty || saving || uploading !== null} className={PRIMARY}>
-              {spinner}
-              {t("save")}
-            </Button>
-          </div>
-        </form>
+          <TopicForm topic={topic} draft={draft} set={set} errors={errors} photos={{ uploading, onUpload: upload, onRemove: (run) => setRemoving({ run }) }} />
+        </EditPanel>
       </div>
       {dialogs}
     </div>

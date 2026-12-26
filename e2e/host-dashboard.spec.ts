@@ -83,16 +83,22 @@ test("homestay: leaving with unsaved edits asks first, by link and by Back", asy
 test("houses: a blank price is refused in place, with nothing written", async ({ page }) => {
   await openDashboard(page, "/dashboard/rooms");
   await page.getByRole("button", { name: T.dashboardRooms.addRoom }).first().click();
-  await page.locator("#rooms-roomName").fill("e2e house");
+  await page.locator("#house-name").fill("e2e house");
   await page.getByRole("button", { name: T.dashboardRooms.createRoom }).click();
 
   await expect(page.getByText(T.dashboardRooms.errorPrice)).toBeVisible();
-  await expect(page.locator("#room-price")).toBeFocused();
-  await expect(page.locator("#room-price")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#house-price")).toBeFocused();
+  await expect(page.locator("#house-price")).toHaveAttribute("aria-invalid", "true");
 
-  // Closing with the typed name asks before dropping it.
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: T.dashboardRooms.discardTitle })).toBeVisible();
+  // Back with the typed name asks before dropping it; staying keeps it, and the next Back asks again.
+  await page.goBack();
+  await expect(page.getByRole("dialog", { name: T.dashboardRooms.leaveTitle })).toBeVisible();
+  await page.getByRole("button", { name: T.dashboardRooms.leaveStay }).click();
+  await expect(page.locator("#house-name")).toHaveValue("e2e house");
+  await page.goBack();
+  await page.getByRole("button", { name: T.dashboardRooms.leaveConfirm }).click();
+  await expect(page.locator("#house-name")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/dashboard\/rooms$/);
 });
 
 /**
@@ -225,16 +231,38 @@ for (const [name, path] of [
   });
 }
 
-test("houses: a season typed but not added stops Save and says so", async ({ page }) => {
+/** Opens the test host's first house; skips when it has none. */
+async function openFirstHouse(page: Page) {
   await openDashboard(page, "/dashboard/rooms");
-  await page.getByRole("button", { name: T.dashboardRooms.addRoom }).first().click();
-  await page.locator("#rooms-roomName").fill("e2e house");
-  await page.locator("#room-price").fill("1500");
-  await page.locator("#rooms-seasonPrice").fill("2500"); // never pressed "เพิ่มช่วงราคา"
-  await page.getByRole("button", { name: T.dashboardRooms.createRoom }).click();
+  const first = page.locator("li button[id^=house-]").first();
+  await first.waitFor({ timeout: 20_000 }).catch(() => {});
+  test.skip((await first.count()) === 0, "The test host has no house.");
+  await first.click();
+  await expect(page.locator("#house-heading")).toBeVisible();
+}
 
-  await expect(page.getByRole("alert").filter({ hasText: T.dashboardRooms.seasonalPricing })).toBeVisible();
-  await expect(page.getByRole("dialog", { name: T.dashboardRooms.addRoom })).toBeVisible(); // not closed, nothing written
+test("houses: a season is refused until it has its days, and leaving it unsaved asks first", async ({ page }) => {
+  const R = T.dashboardRooms;
+  await openFirstHouse(page);
+  await page.locator("#row-season-new").click();
+  await page.locator("#house-name").fill("e2e season");
+  await page.locator("#house-price").fill("2500");
+  await page.getByRole("button", { name: T.common.save, exact: true }).click();
+  await expect(page.getByText(R.errorSeasonDates)).toBeVisible();
+
+  // Two taps in the one calendar: the first day, then the last, which closes it.
+  await page.locator("#house-start").click();
+  const day = (n: number) => page.getByRole("gridcell").getByRole("button").nth(n);
+  await day(9).click();
+  await day(11).click();
+  await expect(page.getByRole("grid")).toHaveCount(0);
+  await expect(page.getByText(R.errorSeasonDates)).toHaveCount(0);
+
+  await page.goBack();
+  await expect(page.getByRole("dialog", { name: R.leaveTitle })).toBeVisible();
+  await page.getByRole("button", { name: R.leaveConfirm }).click();
+  await expect(page.locator("#house-price")).toHaveCount(0);
+  expect(session!.blockedWrites).toEqual([]);
 });
 
 test("bookings: search finds a booking by its code, and filters run on the server", async ({ page }) => {
@@ -300,16 +328,14 @@ test("houses: a house with bookings still to come cannot be deleted, and nothing
       ? route.fulfill({ status: 200, headers: { "content-range": "*/2", "access-control-expose-headers": "content-range" } })
       : route.fallback(),
   );
-  await openDashboard(page, "/dashboard/rooms");
-  const deletes = page.getByRole("button", { name: new RegExp(`^${T.common.delete} `) });
-  await deletes.first().waitFor({ timeout: 20_000 }).catch(() => {});
-  test.skip((await deletes.count()) === 0, "The test host has no house.");
-
-  await deletes.first().click();
-  const blocked = page.getByRole("dialog", { name: R.deleteBlockedTitle });
+  await openFirstHouse(page);
+  const name = (await page.locator("#house-heading").textContent())!;
+  await page.getByRole("button", { name: R.deleteHouse }).click();
+  const blocked = page.getByRole("dialog", { name: R.deleteBlockedTitle.replace("{name}", name) });
   await expect(blocked).toBeVisible();
-  await expect(blocked).toContainText(R.deleteBlockedDesc.replace("{count}", "2").slice(0, 30));
+  await expect(blocked).toContainText("2");
   await expect(blocked.getByRole("button", { name: T.common.delete })).toHaveCount(0);
-  await blocked.getByRole("button", { name: T.common.close }).click();
+  await blocked.getByRole("button", { name: R.goBack, exact: true }).click();
+  await expect(blocked).toHaveCount(0);
   expect(session!.blockedWrites).toEqual([]);
 });
