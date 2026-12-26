@@ -31,12 +31,12 @@ interface InvoicePayDialogProps {
 }
 
 /**
- * Shared invoice payment dialog used by both the Wallet ("ใบแจ้งหนี้") and Billing
- * ("การเรียกเก็บเงิน", fixed-rate) pages so the two can never diverge again.
+ * Pays an invoice from the Wallet page ("ใบแจ้งหนี้"). The Billing page pays the
+ * same invoices in its own step (billing/steps.tsx).
  *
- * The payment body itself lives in SlipPaymentFields, shared in turn with
- * PlanActivationDialog. This component owns only the invoice-specific parts:
- * the copy and the POST to /api/host/invoices/{id}/pay.
+ * The payment body itself lives in SlipPaymentFields. This component owns only
+ * the invoice-specific parts: the copy and the POST to
+ * /api/host/invoices/{id}/pay.
  */
 export function InvoicePayDialog({
   open,

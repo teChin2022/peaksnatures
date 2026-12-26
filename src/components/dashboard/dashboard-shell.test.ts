@@ -135,6 +135,25 @@ describe("DashboardShell: a Fixed Rate invoice past its due date", () => {
   });
 });
 
+// The billing page says the same itself, and the banner's button led back to the page it was on.
+describe("DashboardShell: on the billing page", () => {
+  it.each([
+    ["an expired free plan", {}, {}],
+    ["a free plan in its last days", { plan_free_expires_at: new Date(Date.now() - 2 * 86_400_000).toISOString() }, {}],
+    ["an overdue invoice", FIXED_RATE, { invoices: OVERDUE }],
+    ["a wallet too long below zero", { plan_type: "commission", plan_free_expires_at: null }, {}],
+  ])("leaves out the banner for %s, and shows it elsewhere", async (_, host, tables) => {
+    const banner = () => /blockedTitle|graceTitle/.test(container.textContent ?? "");
+    await render("owner-1", host, tables);
+    expect(banner()).toBe(true);
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    h.pathname = "/dashboard/billing";
+    await render("owner-1", host, tables);
+    expect(banner()).toBe(false);
+  });
+});
+
 describe("DashboardShell: what else stops while bookings are paused", () => {
   it("is on the expired Free plan's banner", async () => {
     await render("owner-1");

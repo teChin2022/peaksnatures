@@ -27,8 +27,10 @@ import WalletPage from "./page";
 let container: HTMLDivElement;
 let root: Root;
 
-async function render(balance: number) {
+/** `drawn` runs once the page has first drawn, when it starts loading. */
+async function render(balance: number, drawn?: () => void) {
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    drawn?.();
     const body = url.startsWith("/api/host/billing")
       ? { plan_type: "commission", wallet_balance: balance, effective_commission_pct: 3, effective_quick_commission_pct: 1, platform_payment: { promptpay_id: "0812345678", bank_account_name: "Peaksnature", payment_display: "qr" }, invoices: [] }
       : url.startsWith("/api/host/wallet/transactions") ? { transactions: [], total: 0 }
@@ -73,6 +75,26 @@ describe("WalletPage: top-up", () => {
   it("does not mention several top-ups when one is enough", async () => {
     await render(141);
     expect(container.textContent).not.toContain("threshold_multiple");
+  });
+});
+
+// The billing page's "see all" links to ?tab=invoices.
+describe("WalletPage: the tab it opens on", () => {
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it.each([["/dashboard/wallet", "transactions"], ["/dashboard/wallet?tab=invoices", "invoices"]])("%s opens %s", async (url, tab) => {
+    window.history.replaceState(null, "", url);
+    await render(500);
+    expect(container.textContent).toContain(tab === "invoices" ? "noInvoices" : "noTransactions");
+    expect(container.textContent).not.toContain(tab === "invoices" ? "noTransactions" : "noInvoices");
+  });
+
+  // Next changes the address after the page has first drawn; read then, the link opened the other tab.
+  it("opens the linked tab when the address arrives after the first draw, and still switches", async () => {
+    await render(500, () => window.history.replaceState(null, "", "/dashboard/wallet?tab=invoices"));
+    expect(container.textContent).toContain("noInvoices");
+    await act(async () => [...container.querySelectorAll("button")].find((b) => b.textContent === "transactions")!.click());
+    expect(container.textContent).toContain("noTransactions");
   });
 });
 

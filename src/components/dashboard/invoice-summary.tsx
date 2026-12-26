@@ -58,9 +58,7 @@ interface InvoiceSummaryProps {
 
 /**
  * One invoice: what it's for, amount, period, status, and how it was paid or
- * how late it is. Shared by the Wallet ("ใบแจ้งหนี้") and Billing
- * ("การเรียกเก็บเงิน") pages, which each supply their own container, so the
- * two lists can't drift apart again.
+ * how late it is, on the Wallet page ("ใบแจ้งหนี้").
  */
 export function InvoiceSummary({ invoice: inv, planType, onPay }: InvoiceSummaryProps) {
   const t = useTranslations("walletPage");

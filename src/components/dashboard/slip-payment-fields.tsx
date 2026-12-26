@@ -1,11 +1,10 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
-import type { ReactNode } from "react";
+import { useRef } from "react";
 import { useTranslations } from "next-intl";
-import { toast } from "sonner";
 import { QRCodeSVG } from "qrcode.react";
 import { Loader2, ImageIcon } from "lucide-react";
+import { useFilePreview, useSlipFromPhone } from "@/hooks/use-slip-file";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -19,6 +18,12 @@ export interface PlatformPayment {
   payment_display: string;
 }
 
+/** How hosts pay the platform: to its bank account, by PromptPay QR, or neither while it is not set up. */
+export function payMethod(payment: PlatformPayment | null): "bank" | "qr" | null {
+  if (payment?.payment_display === "bank" && payment.bank_name && payment.bank_account_number) return "bank";
+  return payment?.promptpay_id ? "qr" : null;
+}
+
 interface SlipPaymentFieldsProps {
   /** Drives the phone-handoff poller and resets the slip when the host backs out. */
   open: boolean;
@@ -27,19 +32,18 @@ interface SlipPaymentFieldsProps {
   platformPayment: PlatformPayment | null;
   file: File | null;
   onFileChange: (file: File | null) => void;
-  /** Optional detail rendered directly above the total, e.g. a price breakdown. */
-  breakdown?: ReactNode;
 }
 
 /**
- * The "transfer this much, then show me the slip" body shared by every host
+ * The "transfer this much, then show me the slip" body of the Wallet page's
  * payment dialog: PromptPay QR or bank details, the total, the slip picker and
- * the desktop "upload from your phone" handoff.
+ * the desktop "upload from your phone" handoff. The Billing page has its own
+ * (billing/steps.tsx), on the same hooks and payMethod.
  *
  * Extracted so a second payment flow can never drift from the first — the same
  * reason InvoicePayDialog was originally shared between Wallet and Billing.
- * Owns the preview object-URL and the polling; the parent owns the file so it
- * can gate its own submit button on it.
+ * The preview and the polling are in use-slip-file.ts; the parent owns the file
+ * so it can gate its own submit button on it.
  */
 export function SlipPaymentFields({
   open,
@@ -47,66 +51,18 @@ export function SlipPaymentFields({
   platformPayment,
   file,
   onFileChange,
-  breakdown,
 }: SlipPaymentFieldsProps) {
   const t = useTranslations("invoicePay");
   const isMobile = useIsMobile();
 
-  const [preview, setPreview] = useState<string | null>(null);
+  const preview = useFilePreview(file);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Desktop only: a phone picks the slip from its own gallery.
+  const uploadLink = useSlipFromPhone(open && !isMobile && !file, onFileChange);
 
-  // Keep the preview object-URL in sync with the selected file.
-  useEffect(() => {
-    if (!file) {
-      setPreview(null);
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    setPreview(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
-
-  // ── "Upload slip from your phone" (desktop only) ──
-  const [sessionId] = useState(() => crypto.randomUUID());
-  const pollingRef = useRef<ReturnType<typeof setInterval> | null>(null);
-
-  const uploadLink = useMemo(() => {
-    if (typeof window === "undefined") return "";
-    return `${window.location.origin}/upload-slip/${sessionId}`;
-  }, [sessionId]);
-
-  useEffect(() => {
-    if (!open || isMobile || file) return;
-
-    pollingRef.current = setInterval(async () => {
-      try {
-        const res = await fetch(`/api/slip-upload/${sessionId}`);
-        const data = await res.json();
-        if (data.uploaded && data.url) {
-          const slipRes = await fetch(data.url);
-          const blob = await slipRes.blob();
-          onFileChange(new File([blob], data.filename || "slip.jpg", { type: blob.type }));
-          if (pollingRef.current) clearInterval(pollingRef.current);
-          toast.success(t("phoneSlipReceived"));
-        }
-      } catch {
-        /* ignore */
-      }
-    }, 3000);
-
-    return () => {
-      if (pollingRef.current) {
-        clearInterval(pollingRef.current);
-        pollingRef.current = null;
-      }
-    };
-  }, [open, isMobile, file, sessionId, t, onFileChange]);
-
-  const showBank =
-    platformPayment?.payment_display === "bank" &&
-    !!platformPayment.bank_name &&
-    !!platformPayment.bank_account_number;
-  const showQr = !showBank && !!platformPayment?.promptpay_id;
+  const method = payMethod(platformPayment);
+  const showBank = method === "bank";
+  const showQr = method === "qr";
 
   return (
     <div className="space-y-4 py-2">
@@ -136,8 +92,6 @@ export function SlipPaymentFields({
       ) : showQr ? (
         <PromptPayQr promptpayId={platformPayment!.promptpay_id!} amount={amount} />
       ) : null}
-
-      {breakdown}
 
       {(showBank || showQr) && (
         <p className="text-center text-xl font-bold text-earth-900">฿{amount.toLocaleString()}</p>

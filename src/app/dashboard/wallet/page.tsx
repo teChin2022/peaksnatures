@@ -152,7 +152,11 @@ export default function WalletPage() {
   const [invoiceFilter, setInvoiceFilter] = useState<string>("all");
 
   // ── Active tab ──
-  const [activeTab, setActiveTab] = useState<"transactions" | "invoices">("transactions");
+  const [pickedTab, setActiveTab] = useState<"transactions" | "invoices" | null>(null);
+  // ?tab=invoices: the Billing page's "see all". Not read into the first state: after a click in the app, the
+  // address changes only once the page has first drawn. The tabs are drawn after loading, when it is right.
+  const linkedTab = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "invoices" ? "invoices" : "transactions";
+  const activeTab = pickedTab ?? linkedTab;
 
   // ── Top-up ──
   const [topupAmount, setTopupAmount] = useState("");
