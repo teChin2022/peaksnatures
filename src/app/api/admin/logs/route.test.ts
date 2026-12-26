@@ -69,10 +69,112 @@ describe("GET /api/admin/logs", () => {
     expect(sc.calls.filter((c) => c.table === "history_logs")).toHaveLength(1);
   });
 
-  it("names a subject it has no lookup for in words, not its stored code", async () => {
-    signIn(mocks, { tables: { history_logs: { data: [{ ...A, entity_type: "platform" }, { ...B, entity_type: "billing" }] } } });
-    const { body } = await readJson(await get());
-    expect((body as { data: { entity_label: string }[] }).data.map((l) => l.entity_label)).toEqual(["Platform", "Billing"]);
+  it("reads one topic as its list of events", async () => {
+    const sc = signIn(mocks, { tables: { history_logs: { data: [A] } } });
+    expect((await get({ topic: "problems" })).status).toBe(200);
+    expect(sc.builderFor("history_logs").in).toHaveBeenCalledWith("event_type", expect.arrayContaining(["PLATFORM_PAYMENT_REJECTED", "cron_billing_failure"]));
+  });
+
+  it.each([
+    ["topic", "everything"],
+    ["actor_type", "robot"],
+    ["before", "yesterday"],
+    ["booking_id", "bk-1"],
+  ])("refuses a %s it does not know, before reading anything", async (name, value) => {
+    const sc = signIn(mocks, { tables: {} });
+    const { status, body } = await readJson(await get({ [name]: value }));
+    expect(status).toBe(400);
+    expect(body).toEqual({ error: `Invalid ${name}` });
+    expect(sc.calls).toHaveLength(0);
+  });
+
+  // The cursor is a created_at as Postgres writes it.
+  it("takes a cursor with microseconds and an offset", async () => {
+    const sc = signIn(mocks, { tables: { history_logs: { data: [] } } });
+    expect((await get({ before: "2026-12-26T13:14:06.123456+00:00" })).status).toBe(200);
+    expect(sc.builderFor("history_logs").lt).toHaveBeenCalledWith("created_at", "2026-12-26T13:14:06.123456+00:00");
+  });
+
+  describe("whose it is and who did it", () => {
+    const u = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+    const nok = { id: u(1), user_id: u(2), email: "nok@example.com", name: "Nok" };
+    const doi = { id: u(3), name: "Baan Suan Doi", host_id: u(1) };
+    const rowOf = (body: unknown) => (body as { data: Record<string, unknown>[] }).data[0];
+    const row = async (entry: Record<string, unknown>, tables: Record<string, unknown>) => {
+      signIn(mocks, { tables: { history_logs: { data: [{ ...A, ...entry }] }, ...tables } as never });
+      return rowOf((await readJson(await get())).body);
+    };
+
+    // It read "Billing by Admin": the entry holds the host only as its entity_id.
+    it("says whose wallet an admin adjusted", async () => {
+      expect(
+        await row(
+          { entity_type: "billing", entity_id: u(1), event_type: "WALLET_ADJUSTMENT", actor_type: "admin", actor_id: u(9), data: { amount: 300 } },
+          { hosts: [{ data: [nok] }, { data: [] }], homestays: { data: [doi] }, platform_admins: { data: [{ user_id: u(9), name: "Mali", email: "m@example.com" }] } },
+        ),
+      ).toMatchObject({ place: "Baan Suan Doi", host_id: u(1), done_by: "Mali, admin", booking_id: null });
+    });
+
+    it("names the host when they have no homestay yet, or more than one", async () => {
+      const approved = { entity_type: "host", entity_id: u(1), event_type: "HOST_APPROVED" };
+      const hosts = [{ data: [nok] }, { data: [] }];
+      expect(await row(approved, { hosts, homestays: { data: [] } })).toMatchObject({ place: "Nok", host_id: u(1) });
+      expect(await row(approved, { hosts, homestays: { data: [doi, { ...doi, id: u(4) }] } })).toMatchObject({ place: "Nok" });
+    });
+
+    it("finds the host behind a sign-in, which is logged under the email", async () => {
+      expect(
+        await row({ entity_type: "host", entity_id: "nok@example.com", event_type: "FAILED_LOGIN", actor_type: "host" }, { hosts: { data: [nok] }, homestays: { data: [doi] } }),
+      ).toMatchObject({ place: "Baan Suan Doi", done_by: "Host" });
+    });
+
+    it("names a staff login, which acts as a host", async () => {
+      expect(
+        await row(
+          { entity_type: "booking", entity_id: u(5), event_type: "CHECKIN", actor_type: "host", actor_id: u(7) },
+          { bookings: { data: [{ id: u(5), guest_name: "Anan", homestay_id: u(3) }] }, hosts: { data: [] }, homestays: { data: [doi] }, host_staff: { data: [{ user_id: u(7), name: "Aom" }] } },
+        ),
+      ).toMatchObject({ subject: "Anan", place: "Baan Suan Doi", done_by: "Aom, staff", booking_id: u(5), host_id: u(1) });
+    });
+
+    it("ties a commission to its booking, and leaves a platform-wide change without a place", async () => {
+      expect(
+        await row({ entity_type: "billing", entity_id: u(5), event_type: "COMMISSION_DEDUCTED" }, { bookings: { data: [{ id: u(5), guest_name: "Anan", homestay_id: u(3) }] }, homestays: { data: [doi] } }),
+      ).toMatchObject({ subject: "Anan", booking_id: u(5), place: "Baan Suan Doi", done_by: "System" });
+      expect(await row({ entity_type: "platform", entity_id: "config", event_type: "GUEST_AI_PLATFORM_CHANGED" }, {})).toMatchObject({ place: null, host_id: null, subject: null, booking_id: null });
+    });
+  });
+
+  describe("booking_id", () => {
+    const u = (n: number) => `00000000-0000-4000-8000-00000000000${n}`;
+
+    // A cart is logged under its group id, its commission under each house's booking, a review under its own id.
+    it("reads a whole cart's story from any of its bookings", async () => {
+      const sc = signIn(mocks, {
+        tables: {
+          bookings: [{ data: { id: u(1), guest_name: "Ton", group_id: u(8) } }, { data: [{ id: u(1), guest_name: "Ton" }, { id: u(2), guest_name: "Ton" }] }],
+          reviews: { data: [{ id: u(6) }] },
+          history_logs: { data: [A] },
+        },
+      });
+      const { status, body } = await readJson(await get({ booking_id: u(1) }));
+
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ booking: { guest: "Ton" } });
+      const q = sc.builderFor("history_logs");
+      expect(q.in).toHaveBeenCalledWith("entity_type", ["booking", "billing", "review"]);
+      expect(q.in).toHaveBeenCalledWith("entity_id", [u(1), u(8), u(2), u(6)]);
+    });
+
+    it("accepts the group id a cart is logged under, and still answers when the booking is gone", async () => {
+      signIn(mocks, { tables: { bookings: [{ data: null }, { data: [{ id: u(1), guest_name: "Ton" }] }], history_logs: { data: [] } } });
+      expect((await readJson(await get({ booking_id: u(8) }))).body).toMatchObject({ booking: { guest: "Ton" } });
+
+      signIn(mocks, { tables: { bookings: [{ data: null }, { data: [] }], history_logs: { data: [A] } } });
+      const { body } = await readJson(await get({ booking_id: u(8) }));
+      expect(body).toMatchObject({ booking: { guest: null } });
+      expect(ids(body)).toEqual(["a"]);
+    });
   });
 
   describe("ids in the metadata", () => {

@@ -279,6 +279,8 @@ describe("RoomsPage: deleting", () => {
     await press("deleteHouse");
     await press("delete");
     expect(writes(client)).toEqual([["delete rooms", "a"]]);
+    // The row is gone, so the log is the only place left that knows which house it was.
+    expect(h.logClientEvent).toHaveBeenCalledWith(expect.objectContaining({ event_type: "ROOM_DELETED", entity_id: "a", data: { name: "Baan a" } }));
     expect(el("house-a")).toBeNull();
     expect(el("house-b")).not.toBeNull();
   });

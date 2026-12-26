@@ -537,7 +537,7 @@ export default function RoomsPage() {
           toast.error(t(isLinkedRowError(error) ? "errorDeleteLinked" : "errorDelete"));
           return;
         }
-        logClientEvent({ homestay_id: account?.homestayId, entity_type: "room", entity_id: at.id, event_type: "ROOM_DELETED", data: {} });
+        logClientEvent({ homestay_id: account?.homestayId, entity_type: "room", entity_id: at.id, event_type: "ROOM_DELETED", data: { name: at.name } });
         refreshGuestPages();
         setHouses((prev) => prev.filter((h) => h.id !== at.id));
         showList();

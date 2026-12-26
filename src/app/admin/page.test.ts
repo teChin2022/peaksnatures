@@ -71,7 +71,7 @@ describe("Platform Dashboard", () => {
 
   it("hides the 'billing ran' line when the run is what needs attention", async () => {
     mocks.getAttention.mockResolvedValue({
-      items: [{ key: "cron", count: null, label: "Billing run failed", detail: "Last tried today at 00:01", href: "/admin/logs?entity_type=system" }],
+      items: [{ key: "cron", count: null, label: "Billing run failed", detail: "Last tried today at 00:01", href: "/admin/logs?event_type=cron_billing_failure" }],
       cron: { ok: false, lastRun: "2026-12-24T17:01:00Z", lastStatus: "failure" },
     });
     const { words } = await text();

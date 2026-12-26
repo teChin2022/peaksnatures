@@ -35,10 +35,11 @@ export function runTime(iso: string, now: Date = new Date()): string {
 }
 
 function cronItem({ lastRun, lastStatus }: CronHealth): AttentionItem {
-  const row = { key: "cron", count: null, href: "/admin/logs?entity_type=system" } as const;
+  const runs = (event: string) => `/admin/logs?event_type=${event}`;
+  const row = { key: "cron", count: null, href: runs(EventType.BILLING_RUN_FINISHED) } as const;
   if (!lastRun) return { ...row, label: "Billing has never run" };
   return lastStatus === "failure"
-    ? { ...row, label: "Billing run failed", detail: `Last tried ${runTime(lastRun)}` }
+    ? { ...row, href: runs(EventType.BILLING_RUN_FAILED), label: "Billing run failed", detail: `Last tried ${runTime(lastRun)}` }
     : { ...row, label: "Billing run is late", detail: `Last ran ${runTime(lastRun)}` };
 }
 
