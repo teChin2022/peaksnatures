@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { useTranslations } from "next-intl";
-import { ImagePlus, Loader2, Lock, Trash2, X } from "lucide-react";
+import { ImagePlus, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { compressImage } from "@/lib/compress-image";
@@ -17,6 +17,8 @@ import {
   validateAttachmentUpload,
   type AttachmentRejectReason,
 } from "@/lib/booking-attachments";
+import { FOCUS, RemovePhoto } from "@/components/dashboard/edit-panel";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -37,6 +39,8 @@ type Attachment = AttachmentRow & { signed_url: string | null };
 
 interface BookingAttachmentsProps {
   bookingId: string;
+  /** Named in the heading when the booking holds several houses: images are kept per house. */
+  house?: string;
   /** Lets the parent keep its card badge in step without refetching the page. */
   onCountChange?: (bookingId: string, count: number) => void;
 }
@@ -48,7 +52,7 @@ interface BookingAttachmentsProps {
  * writes go through /api/bookings/attachments, which is the only thing allowed
  * to touch the bucket. See that route for why the write is not done here.
  */
-export function BookingAttachments({ bookingId, onCountChange }: BookingAttachmentsProps) {
+export function BookingAttachments({ bookingId, house, onCountChange }: BookingAttachmentsProps) {
   const t = useTranslations("dashboard");
   const tc = useTranslations("common");
 
@@ -217,42 +221,30 @@ export function BookingAttachments({ bookingId, onCountChange }: BookingAttachme
   const full = remainingAttachmentSlots(attachments.length) === 0;
 
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <h4 className="flex items-center gap-1.5 text-sm font-medium text-earth-800">
-          <ImagePlus className="h-4 w-4" />
+    <div>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="min-w-0 text-sm font-semibold break-words text-earth-900">
           {t("attachmentsTitle")}
-          {attachments.length > 0 && (
-            <span className="text-xs font-normal text-earth-600">
-              {t("attachmentsCount", {
-                count: attachments.length,
-                max: MAX_ATTACHMENTS_PER_BOOKING,
-              })}
-            </span>
-          )}
-        </h4>
-        <Button
+          {house && ` · ${house}`}
+        </h3>
+        <button
           type="button"
-          size="sm"
-          variant="outline"
           disabled={uploading || full}
           onClick={() => inputRef.current?.click()}
-        >
-          {uploading ? (
-            <>
-              <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-              {t("attachmentsUploading")}
-            </>
-          ) : (
-            t("attachmentsAdd")
+          className={cn(
+            "inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-1 text-sm font-medium text-brand underline-offset-4 hover:underline disabled:cursor-not-allowed disabled:opacity-50 lg:min-h-10",
+            FOCUS,
           )}
-        </Button>
+        >
+          {uploading && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+          {t(uploading ? "attachmentsUploading" : "attachmentsAdd")}
+        </button>
       </div>
 
       {/* The privacy promise belongs at the moment of upload — the host is about
           to paste a guest's conversation — not buried in a policy page. */}
-      <p className="flex items-center gap-1 text-xs text-earth-600">
-        <Lock className="h-3 w-3" />
+      <p className="text-xs text-earth-600 tabular-nums">
+        {attachments.length > 0 && `${t("attachmentsCount", { count: attachments.length, max: MAX_ATTACHMENTS_PER_BOOKING })} · `}
         {t("attachmentsPrivateHint")}
       </p>
 
@@ -266,22 +258,14 @@ export function BookingAttachments({ bookingId, onCountChange }: BookingAttachme
       />
 
       {loading ? (
-        <div className="flex items-center justify-center rounded-lg border border-dashed border-earth-200 p-4">
-          <Loader2 className="h-4 w-4 animate-spin text-earth-500" />
-        </div>
-      ) : attachments.length === 0 ? (
-        <div className="flex items-center gap-2 rounded-lg border border-dashed border-earth-200 p-4 text-sm text-earth-600">
-          <ImagePlus className="h-5 w-5" />
-          {t("attachmentsEmpty")}
-        </div>
-      ) : (
-        // aspect-[3/4], not the gallery's 4/3: phone chat screenshots are
-        // portrait, and a landscape tile letterboxes every one of them.
-        <div className="grid grid-cols-3 gap-2">
+        <Loader2 className="mt-2.5 h-4 w-4 animate-spin text-earth-500" aria-hidden />
+      ) : attachments.length > 0 && (
+        // Portrait tiles: phone chat screenshots are taller than wide.
+        <div className="mt-2.5 grid grid-cols-[repeat(auto-fill,84px)] gap-2">
           {attachments.map((attachment) => (
             <div
               key={attachment.id}
-              className="group relative aspect-[3/4] overflow-hidden rounded-lg border bg-earth-50"
+              className="relative aspect-[3/4] overflow-hidden rounded-[10px] border border-earth-200 bg-earth-50"
             >
               {attachment.signed_url ? (
                 // rel="noreferrer" is load-bearing, not boilerplate: a signed
@@ -291,31 +275,22 @@ export function BookingAttachments({ bookingId, onCountChange }: BookingAttachme
                   href={attachment.signed_url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="block h-full w-full"
+                  className="block h-full w-full focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none focus-visible:ring-inset"
                 >
                   <Image
                     src={attachment.signed_url}
                     alt={t("attachmentsAlt")}
                     fill
-                    sizes="(max-width: 640px) 33vw, 160px"
-                    className="h-full w-full object-cover"
+                    sizes="84px"
+                    className="object-cover"
                   />
                 </a>
               ) : (
                 <div className="flex h-full w-full items-center justify-center">
-                  <ImagePlus className="h-5 w-5 text-earth-500" />
+                  <ImagePlus className="h-5 w-5 text-earth-500" aria-hidden />
                 </div>
               )}
-              {/* Always visible on touch, hover-revealed on a fine pointer. A
-                  hover-only overlay makes delete unreachable on a phone. */}
-              <button
-                type="button"
-                aria-label={t("attachmentsRemove")}
-                onClick={() => setPendingDelete(attachment)}
-                className="absolute right-1 top-1 rounded-full bg-black/60 p-1.5 text-white opacity-100 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100"
-              >
-                <X className="h-3 w-3" />
-              </button>
+              <RemovePhoto label={t("attachmentsRemove")} onClick={() => setPendingDelete(attachment)} />
             </div>
           ))}
         </div>

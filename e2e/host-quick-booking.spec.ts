@@ -200,12 +200,13 @@ test("bookings: an OTA reference kept in the notes shows in the detail and is se
   await openDashboard(page, "/dashboard/bookings?tab=all");
 
   const panel = page.locator("[role=tabpanel][data-state=active]");
-  const details = panel.getByRole("button", { name: D.viewDetails }).first();
-  await details.waitFor({ timeout: 20_000 }).catch(() => {});
-  test.skip((await details.count()) === 0, "The test host has no booking at all.");
-  await details.click();
-  await expect(page.getByRole("dialog")).toContainText(`Agoda ${REF}`);
-  await page.keyboard.press("Escape");
+  const first = panel.locator("button[id^=booking-]").first();
+  await first.waitFor({ timeout: 20_000 }).catch(() => {});
+  test.skip((await first.count()) === 0, "The test host has no booking at all.");
+  await first.click();
+  await expect(page.getByRole("article")).toContainText(`Agoda ${REF}`);
+  const back = page.getByRole("button", { name: D.backToBookings });
+  if (await back.isVisible()) await back.click(); // phones: the booking takes the list's place
 
   const searched = page.waitForRequest((r) => r.url().includes("/rest/v1/bookings") && decodeURIComponent(r.url()).includes(`notes.ilike.%${REF}%`));
   await page.getByPlaceholder(D.searchGuestPlaceholder).fill(REF);
@@ -227,13 +228,13 @@ test("bookings: a booking the host recorded shows where it came from, not 'no sl
   await openDashboard(page, "/dashboard/bookings?tab=all");
 
   const panel = page.locator("[role=tabpanel][data-state=active]");
-  const details = panel.getByRole("button", { name: D.viewDetails }).first();
-  await details.waitFor({ timeout: 20_000 }).catch(() => {});
-  test.skip((await details.count()) === 0, "The test host has no booking at all.");
-  await details.click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText(D.bookingRecordedFrom.replace("{source}", D.sourceAgoda));
-  await expect(dialog).not.toContainText(D.noSlip);
+  const first = panel.locator("button[id^=booking-]").first();
+  await first.waitFor({ timeout: 20_000 }).catch(() => {});
+  test.skip((await first.count()) === 0, "The test host has no booking at all.");
+  await first.click();
+  const booking = page.getByRole("article");
+  await expect(booking).toContainText(D.bookingRecordedFrom.replace("{source}", D.sourceAgoda));
+  await expect(booking).not.toContainText(D.noSlip);
 });
 
 test("quick booking: a blocked host is told on opening, with no form to fill", async ({ page }) => {

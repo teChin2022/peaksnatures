@@ -101,3 +101,24 @@ describe("CalendarPage: loading", () => {
     expect(client.from).toHaveBeenCalledWith("hosts");
   });
 });
+
+// The address is guest input: one that could not be decoded kept the details on their loading state for good.
+describe("CalendarPage: a booking's details", () => {
+  it("open for a booking with a malformed slip address", async () => {
+    const row = { id: "b-1", homestay_id: "hs-1", room_id: null, guest_name: "Nok", guest_email: "nok@example.com", guest_phone: "0812345678", check_in: "2026-11-20", check_out: "2026-11-22", num_guests: 2, total_price: 3000, amount_paid: 3000, payment_type: "full", status: "confirmed", payment_slip_url: "https://x.test/payment-slips/%" };
+    h.createClient.mockReturnValue(
+      createSupabaseMock({
+        user: { id: "owner-1" },
+        tables: { hosts: { data: { id: "host-1" } }, homestays: { data: { id: "hs-1" } }, rooms: { data: [] }, bookings: [{ count: 0 }, { data: [row] }, { data: row }], blocked_dates: { data: [] } },
+      }),
+    );
+    await act(async () => root.render(createElement(CalendarPage)));
+    await act(async () => {});
+    const day = [...container.querySelectorAll<HTMLButtonElement>("button[aria-label]")].find((b) => b.getAttribute("aria-label")?.startsWith("20 "));
+    await act(async () => day!.click());
+    await act(async () => buttonByText("bookingDetails →")!.click());
+    await act(async () => {});
+
+    expect(document.body.textContent).toContain("nok@example.com");
+  });
+});

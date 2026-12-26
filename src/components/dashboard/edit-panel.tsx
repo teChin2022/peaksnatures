@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentProps, ReactNode } from "react";
+import { useRef, type ComponentProps, type ReactNode } from "react";
 import { ArrowLeft, Loader2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ export const NUMBER = "[appearance:textfield] [&::-webkit-inner-spin-button]:app
 export const EDITOR = "overflow-hidden rounded-lg bg-white [&_button]:h-10 [&_button]:w-10";
 export const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2";
 export const PILL_BUTTON = "h-11 rounded-full border-earth-200 bg-white px-[18px] text-earth-800 shadow-none hover:bg-earth-50 lg:h-10";
-export const PRIMARY = "h-11 rounded-full bg-brand px-[18px] text-white hover:bg-brand-hover lg:h-10";
+export const PRIMARY = "h-11 rounded-full bg-brand px-[18px] text-white hover:bg-brand-hover hover:text-white lg:h-10";
 export const CARD = "overflow-hidden rounded-[18px] border border-earth-200 bg-white";
 /** A phone's edit screen fills what is under the top bar (56px), so its save bar sits at the bottom. */
 export const PHONE_SCREEN = "max-lg:-mt-4 max-lg:-mb-4 max-lg:flex max-lg:min-h-[calc(100dvh-56px)] max-lg:flex-col max-lg:sm:-mt-6 max-lg:sm:-mb-6";
@@ -102,31 +102,49 @@ export const ADD_TILE = cn(
   FOCUS,
 );
 
-/** Two equal buttons under one question. The first keeps things as they are. */
-export function AskDialog({ open, title, description, note, stay, go, tone, onStay, onGo }: {
+/** Two equal buttons under one question. The first keeps things as they are, and has the focus. */
+export function AskDialog({ open, title, description, note, children, stay, go, tone, busy = false, onStay, onGo }: {
   open: boolean;
   title: string;
-  description: string;
+  description: ReactNode;
   note?: ReactNode;
+  /** What the answer needs, such as a reason. */
+  children?: ReactNode;
   stay: string;
   /** Left out when there is nothing to go ahead with. */
   go?: string;
   /** Which answer stands out: staying, going ahead, or a delete. */
   tone: "stay" | "go" | "delete";
+  /** Going ahead is on its way: no second tap, and no closing. */
+  busy?: boolean;
   onStay: () => void;
   onGo?: () => void;
 }) {
+  const stayRef = useRef<HTMLButtonElement>(null);
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onStay()}>
-      <DialogContent showCloseButton={false} className="rounded-[18px] sm:max-w-[400px]">
+    <Dialog open={open} onOpenChange={(next) => !next && !busy && onStay()}>
+      <DialogContent
+        showCloseButton={false}
+        className="max-h-[90dvh] overflow-y-auto rounded-[18px] sm:max-w-[400px]"
+        onOpenAutoFocus={(e) => {
+          e.preventDefault();
+          stayRef.current?.focus();
+        }}
+      >
         <DialogHeader className="text-left">
           <DialogTitle className="leading-[1.4]">{title}</DialogTitle>
           <DialogDescription className="text-sm text-earth-700">{description}</DialogDescription>
         </DialogHeader>
         {note && <p className="rounded-[10px] bg-amber-50 px-3 py-2.5 text-sm [overflow-wrap:anywhere] text-amber-800">{note}</p>}
+        {children}
         <DialogFooter className={cn("grid gap-2", go && "grid-cols-2")}>
-          <Button variant="outline" onClick={onStay} className={tone === "stay" ? PRIMARY : PILL_BUTTON}>{stay}</Button>
-          {go && <Button variant="outline" onClick={onGo} className={tone === "go" ? PRIMARY : cn(PILL_BUTTON, tone === "delete" && "border-transparent bg-red-700 text-white hover:bg-red-800 hover:text-white")}>{go}</Button>}
+          <Button ref={stayRef} variant="outline" disabled={busy} onClick={onStay} className={tone === "stay" ? PRIMARY : PILL_BUTTON}>{stay}</Button>
+          {go && (
+            <Button variant="outline" disabled={busy} onClick={onGo} className={tone === "go" ? PRIMARY : cn(PILL_BUTTON, tone === "delete" && "border-transparent bg-red-700 text-white hover:bg-red-800 hover:text-white")}>
+              {busy && <Loader2 className="animate-spin" aria-hidden />}
+              {go}
+            </Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

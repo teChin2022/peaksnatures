@@ -1,17 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
-import { slipStoragePath } from "@/lib/slip-path";
+import { guestSlipPath, slipStoragePath } from "@/lib/slip-path";
 import { getHostAccess } from "@/lib/host-access";
 
-const schema = z.object({ booking_ids: z.array(z.string().uuid()).min(1).max(100) });
+const ids = z.array(z.string().uuid()).min(1).max(100);
+/** Bookings, or date-change requests. */
+const schema = z.union([z.object({ booking_ids: ids }), z.object({ request_ids: ids })]);
 
 /** Same lifetime the dashboard used when it signed slips itself. */
 const SIGNED_URL_SECONDS = 60 * 60;
 
 /**
  * POST /api/host/booking-slips — signed URLs for the payment slips of the
- * signed-in host's own bookings.
+ * signed-in host's own bookings, or of the date-change requests on them.
  *
  * The dashboard used to sign slip paths in the browser, which needed a storage
  * policy letting every signed-in user read every slip in the bucket, any
@@ -48,14 +50,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ urls: {} }, { headers: { "Cache-Control": "private, no-store" } });
     }
 
-    const { data: bookingRows } = await sc
-      .from("bookings")
-      .select("id, payment_slip_url")
-      .in("id", parsed.data.booking_ids)
-      .in("homestay_id", homestayIds);
+    const forRequests = "request_ids" in parsed.data;
+    const { data: rows } = await ("request_ids" in parsed.data
+      ? sc
+          .from("date_change_requests")
+          .select("id, payment_slip_url, bookings!inner(homestay_id)")
+          .in("id", parsed.data.request_ids)
+          .in("bookings.homestay_id", homestayIds)
+      : sc
+          .from("bookings")
+          .select("id, payment_slip_url")
+          .in("id", parsed.data.booking_ids)
+          .in("homestay_id", homestayIds));
 
-    const slips = ((bookingRows as { id: string; payment_slip_url: string | null }[] | null) ?? [])
-      .map((b) => ({ id: b.id, path: slipStoragePath(b.payment_slip_url) }))
+    const slips = ((rows as { id: string; payment_slip_url: string | null }[] | null) ?? [])
+      .map((row) => ({ id: row.id, path: (forRequests ? guestSlipPath : slipStoragePath)(row.payment_slip_url) }))
       .filter((s): s is { id: string; path: string } => s.path !== null);
 
     const urls: Record<string, string> = {};

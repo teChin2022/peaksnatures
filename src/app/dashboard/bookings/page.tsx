@@ -1,75 +1,20 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useRef } from "react";
-import Image from "next/image";
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useTranslations, useLocale } from "next-intl";
-import {
-  Home,
-  CalendarDays,
-  CheckCircle2,
-  Clock,
-  XCircle,
-  Eye,
-  Loader2,
-  MapPin,
-  ImageIcon,
-  AlertTriangle,
-  ShieldCheck,
-  ShieldAlert,
-  User,
-  Phone,
-  Mail,
-  CreditCard,
-  ArrowRightLeft,
-  Zap,
-  Paperclip,
-  MessageCircle,
-  SlidersHorizontal,
-  X,
-  StickyNote,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { statusToneClass } from "@/components/admin/status-badge";
-import { Textarea } from "@/components/ui/textarea";
-import { Label } from "@/components/ui/label";
-import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectSeparator,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import type { BookingStatus } from "@/types/database";
+import { CalendarDays, CheckCircle2, Loader2, Plus, Search, SearchX, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "sonner";
+import type { BookingStatus } from "@/types/database";
+import { cn } from "@/lib/utils";
+import { fmtTHB } from "@/lib/format-currency";
 import { fmtDateStr } from "@/lib/format-date";
 import { logClientEvent } from "@/lib/history-log-client";
-import { getProvinceLabel } from "@/lib/provinces";
-import { QuickBookingDialog } from "@/components/dashboard/quick-booking-dialog";
-import { ChangeQuickBookingDialog } from "@/components/dashboard/change-quick-booking-dialog";
-import { BookingAttachments } from "@/components/dashboard/booking-attachments";
 import { countAttachmentsByBooking } from "@/lib/booking-attachments";
-import { isQuickPending } from "@/lib/quick-booking";
-import { cartActionTargets, cartMoney, groupIntoCarts, housesDiffer, mergeById } from "@/lib/booking-carts";
+import { cartActionTargets, cartMoney, groupIntoCarts, mergeById } from "@/lib/booking-carts";
 import { slipStoragePath } from "@/lib/slip-path";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { hostErrorKey } from "@/lib/host-error";
-import { ErrorView } from "@/components/error-view";
 import {
   DEFAULT_FILTERS,
   PENDING_STATUSES,
@@ -82,62 +27,30 @@ import {
   type StatusFilter,
   type StayFilter,
 } from "@/lib/booking-filters";
-
-interface BookingRow {
-  id: string;
-  homestay_id: string;
-  room_id: string | null;
-  group_id: string | null;
-  guest_name: string;
-  guest_email: string;
-  guest_phone: string;
-  notes?: string | null;
-  check_in: string;
-  check_out: string;
-  num_guests: number;
-  total_price: number;
-  discount_amount: number | null;
-  amount_paid: number;
-  payment_type: string;
-  status: BookingStatus;
-  easyslip_verified: boolean;
-  payment_slip_url: string | null;
-  payment_slip_hash: string | null;
-  guest_province: string | null;
-  checked_in_at: string | null;
-  checked_out_at: string | null;
-  cancelled_by: string | null;
-  cancel_reason: string | null;
-  created_at: string;
-  selected_options: { name: string; price: number }[] | null;
-  booking_source: string | null;
-  guest_pricing_label: string | null;
-}
-
-interface DateChangeRequestRow {
-  id: string;
-  booking_id: string;
-  old_check_in: string;
-  old_check_out: string;
-  new_check_in: string;
-  new_check_out: string;
-  old_total_price: number;
-  new_total_price: number;
-  price_difference: number;
-  status: string;
-  requested_by: string;
-  easyslip_verified: boolean;
-  payment_slip_url: string | null;
-  old_room_id: string | null;
-  new_room_id: string | null;
-  old_room_name: string | null;
-  new_room_name: string | null;
-}
-
-interface DisplayBooking extends BookingRow {
-  homestay_name: string;
-  room_name: string;
-}
+import { useBackToClose } from "@/hooks/use-back-to-close";
+import { StatusBadge } from "@/components/admin/status-badge";
+import { PhotoViewer } from "@/components/booking/gallery-section";
+import { ChangeQuickBookingDialog } from "@/components/dashboard/change-quick-booking-dialog";
+import { AskDialog, CARD, FOCUS, INPUT, LABEL, PHONE_SCREEN, PILL_BUTTON, PRIMARY } from "@/components/dashboard/edit-panel";
+import { QuickBookingDialog } from "@/components/dashboard/quick-booking-dialog";
+import { ErrorView } from "@/components/error-view";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectSeparator,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
+import { BookingDetail } from "./booking-detail";
+import { cartId, countShift, isHostEntered, rowBadge, stayText, type BookingRow, type DateChangeRequestRow, type DisplayBooking } from "./bookings";
 
 const PAGE_SIZE = 20;
 
@@ -158,35 +71,42 @@ const EMPTY_TAB_LISTS: Record<TabKey, TabList> = { pending: EMPTY_TAB, confirmed
 const SLIP_IDS_PER_REQUEST = 100;
 
 /**
- * Swaps each row's stored slip path for a fresh signed URL. The server signs
- * them (/api/host/booking-slips), after checking the bookings are this
- * host's: the browser no longer has read access to the slips bucket. On any
- * failure the row keeps its stored value, as before.
+ * Fresh signed URLs for slips, by booking or request id. The server signs them
+ * (/api/host/booking-slips), after checking they are this host's: the browser
+ * no longer has read access to the slips bucket.
  */
-async function resolveSlipUrls(rows: BookingRow[]): Promise<BookingRow[]> {
-  const ids = rows.filter((r) => slipStoragePath(r.payment_slip_url) !== null).map((r) => r.id);
-  if (ids.length === 0) return rows;
-
+async function signSlips(key: "booking_ids" | "request_ids", ids: string[]): Promise<Record<string, string>> {
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += SLIP_IDS_PER_REQUEST) chunks.push(ids.slice(i, i + SLIP_IDS_PER_REQUEST));
 
   const urls: Record<string, string> = {};
   await Promise.all(
-    chunks.map(async (booking_ids) => {
+    chunks.map(async (chunk) => {
       try {
         const res = await fetch("/api/host/booking-slips", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ booking_ids }),
+          body: JSON.stringify({ [key]: chunk }),
         });
         if (res.ok) Object.assign(urls, ((await res.json()) as { urls: Record<string, string> }).urls);
       } catch {
-        // Keep the stored values for this chunk.
+        // This chunk goes without.
       }
     }),
   );
+  return urls;
+}
 
+/** Swaps each row's stored slip path for a signed URL. On any failure the row keeps its stored value, as before. */
+async function resolveSlipUrls(rows: BookingRow[]): Promise<BookingRow[]> {
+  const urls = await signSlips("booking_ids", rows.filter((r) => slipStoragePath(r.payment_slip_url) !== null).map((r) => r.id));
   return rows.map((r) => ({ ...r, payment_slip_url: urls[r.id] ?? r.payment_slip_url }));
+}
+
+/** The same for date-change requests, but the stored value came from the guest's browser: only a signed URL is ever opened. */
+async function resolveRequestSlips<T extends { id: string; payment_slip_url: string | null }>(requests: T[]): Promise<T[]> {
+  const urls = await signSlips("request_ids", requests.filter((r) => r.payment_slip_url).map((r) => r.id));
+  return requests.map((r) => ({ ...r, payment_slip_url: urls[r.id] ?? null }));
 }
 
 /**
@@ -223,17 +143,30 @@ async function withCartSiblings(
   return mergeById(rows, (data as unknown as BookingRow[]) || []);
 }
 
-const statusConfig: Record<
-  BookingStatus,
-  { labelKey: string; color: string; icon: React.ElementType }
-> = {
-  pending: { labelKey: "statusPending", color: statusToneClass("pending"), icon: Clock },
-  verified: { labelKey: "statusVerified", color: statusToneClass("verified"), icon: CheckCircle2 },
-  confirmed: { labelKey: "statusConfirmed", color: statusToneClass("confirmed"), icon: CheckCircle2 },
-  rejected: { labelKey: "statusRejected", color: statusToneClass("rejected"), icon: XCircle },
-  cancelled: { labelKey: "statusCancelled", color: statusToneClass("cancelled"), icon: XCircle },
-  completed: { labelKey: "statusCompleted", color: statusToneClass("completed"), icon: CheckCircle2 },
+const TABS: [BookingTab, "pending" | "confirmedTab" | "allBookings"][] = [
+  ["pending", "pending"],
+  ["confirmed", "confirmedTab"],
+  ["all", "allBookings"],
+];
+
+/** From lg the list and the open booking sit side by side; below it the open one takes the list's place. */
+const SPLIT = "(min-width: 1024px)";
+const isSplit = () => window.matchMedia(SPLIT).matches;
+const onSplitChange = (changed: () => void) => {
+  const media = window.matchMedia(SPLIT);
+  media.addEventListener("change", changed);
+  return () => media.removeEventListener("change", changed);
 };
+
+const FOCUS_INSET = "focus-visible:rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand";
+/** The list and the open booking, side by side from lg. */
+const COLUMNS = "lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start lg:gap-6 xl:grid-cols-[392px_minmax(0,1fr)]";
+
+/** The question under a button in the open booking: nothing is written before its answer. */
+type Question =
+  | { kind: "confirm" | "cancel"; cart: DisplayBooking[]; house: DisplayBooking }
+  | { kind: "complete"; houses: DisplayBooking[] }
+  | { kind: "approve" | "reject"; request: DateChangeRequestRow };
 
 export default function BookingsPage() {
   const t = useTranslations("dashboard");
@@ -243,6 +176,7 @@ export default function BookingsPage() {
   const th = useTranslations("hostErrors");
   const te = useTranslations("errorPage");
   const tc = useTranslations("common");
+  const tn = useTranslations("dashboardNav");
   const locale = useLocale();
   // A route's refusal in Thai when it is one we know; otherwise the caller's message.
   const refusal = (data: { error?: unknown; message?: unknown } | null, fallback: string) => {
@@ -266,17 +200,30 @@ export default function BookingsPage() {
   // pulls in the rest of every cart it touches, and those are not part of paging.
   const [pagedCount, setPagedCount] = useState(0);
   const [pagedFilteredCount, setPagedFilteredCount] = useState(0);
-  // Every house of one cart; a single booking is a cart of one.
-  const [detailTarget, setDetailTarget] = useState<DisplayBooking[] | null>(null);
-  const [detailDialogOpen, setDetailDialogOpen] = useState(false);
+  const split = useSyncExternalStore(onSplitChange, isSplit, () => false);
+  // The booking the host opened, every house of it; a single booking is a cart of one. From lg the first one
+  // of the list shows until they do.
+  const [selected, setSelected] = useState<DisplayBooking[] | null>(null);
+  // Runs once the next screen is there: opening, closing and answering each move the focus.
+  const focusNext = useRef<(() => void) | null>(null);
 
-  const openDetail = useCallback((cart: DisplayBooking[]) => {
-    setDetailTarget(cart);
-    setDetailDialogOpen(true);
-  }, []);
+  useEffect(() => {
+    const focus = focusNext.current;
+    focusNext.current = null;
+    focus?.();
+  });
+
+  const openBooking = (cart: DisplayBooking[]) => {
+    setSelected(cart);
+    if (isSplit()) return;
+    focusNext.current = () => {
+      window.scrollTo(0, 0);
+      document.getElementById("booking-heading")?.focus({ preventScroll: true });
+    };
+  };
 
   // Kept in step by the attachments panel itself, so adding or deleting one
-  // updates the card badge behind the dialog without refetching the page.
+  // updates the count in the list without refetching the page.
   const handleAttachmentCountChange = useCallback((bookingId: string, count: number) => {
     setAttachmentCounts((prev) => ({ ...prev, [bookingId]: count }));
   }, []);
@@ -286,8 +233,8 @@ export default function BookingsPage() {
   const roomMapRef = useRef<Record<string, string>>({});
   const homestayIdsRef = useRef<string[]>([]);
   // fetchBookings also runs after a quick booking is created, and ?booking= is
-  // still in the URL then — without this the detail dialog would pop open on
-  // top of the booking the host just made.
+  // still in the URL then — without this that booking would open again in place
+  // of the one the host just made.
   const deepLinkHandledRef = useRef(false);
   // Only the newest fetchBookings writes the lists. In dev StrictMode runs the
   // mount effect twice; the slower run used to reset the tab the first one had
@@ -316,6 +263,8 @@ export default function BookingsPage() {
   // tab's newest 20 hid older bookings that still needed the host.
   const [activeTab, setActiveTab] = useState<"all" | TabKey>("all");
   const [tabLists, setTabLists] = useState<Record<TabKey, TabList>>(EMPTY_TAB_LISTS);
+  // Every waiting date-change request, by booking id.
+  const [dateChangeRequests, setDateChangeRequests] = useState<Record<string, DateChangeRequestRow>>({});
   // Booking status behind every pending date-change request of this host, loaded or not.
   const [dcrBookingStatus, setDcrBookingStatus] = useState<Record<string, BookingStatus>>({});
 
@@ -323,11 +272,11 @@ export default function BookingsPage() {
   // `filters.search` is the debounced copy of `searchInput`.
   const [searchInput, setSearchInput] = useState("");
   const [filters, setFilters] = useState<BookingFilters>(DEFAULT_FILTERS);
-  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
-  const filterCount = activeFilterCount(filters, activeTab);
+  const [filterView, setFilterView] = useState<"panel" | "sheet" | null>(null);
+  // The button counts what its panel holds, so not the search.
+  const filterCount = activeFilterCount({ ...filters, search: "" }, activeTab);
   // Sorting by check-in also needs the server list: the unfiltered ones are newest first.
-  const filtersActive = filterCount > 0 || filters.sort !== "created";
-  const filtersDirty = searchInput.trim().length > 0 || filterCount > 0 || filters.sort !== "created";
+  const filtersActive = activeFilterCount(filters, activeTab) > 0 || filters.sort !== "created";
   const showSearchHint =
     searchInput.trim().length > 0 && searchInput.trim().length < SEARCH_MIN_CHARS;
   const setFilter = <K extends keyof BookingFilters>(key: K, value: BookingFilters[K]) =>
@@ -335,6 +284,7 @@ export default function BookingsPage() {
 
   // The open tab's filtered list, and every tab's filtered total.
   const [filteredBookings, setFilteredBookings] = useState<DisplayBooking[]>([]);
+  const [filteredLoaded, setFilteredLoaded] = useState(false);
   const [filteredCounts, setFilteredCounts] = useState<Record<BookingTab, number>>({ all: 0, pending: 0, confirmed: 0 });
   const [hasMoreFiltered, setHasMoreFiltered] = useState(false);
   // Drops a response that a newer filter change has overtaken.
@@ -473,9 +423,10 @@ export default function BookingsPage() {
     const rawRows = await withCartSiblings(pageRows, supabase);
 
     const bookingIds = rawRows.map((b) => b.id);
-    const [rows, counts] = await Promise.all([
+    const [rows, counts, requests] = await Promise.all([
       resolveSlipUrls(rawRows),
       fetchAttachmentCounts(bookingIds, supabase),
+      dcrResult.data && resolveRequestSlips(dcrResult.data as unknown as (DateChangeRequestRow & { bookings: { status: BookingStatus } })[]),
     ]);
     if (run !== fetchRunRef.current) return;
 
@@ -486,9 +437,9 @@ export default function BookingsPage() {
     setHasMore(pageRows.length === PAGE_SIZE && pageRows.length < (total || 0));
 
     const statusMap: Record<string, BookingStatus> = {};
-    if (dcrResult.data) {
+    if (requests) {
       const map: Record<string, DateChangeRequestRow> = {};
-      for (const { bookings: joined, ...row } of dcrResult.data as unknown as (DateChangeRequestRow & { bookings: { status: BookingStatus } })[]) {
+      for (const { bookings: joined, ...row } of requests) {
         map[row.booking_id] = {
           ...row,
           old_room_name: row.old_room_id ? roomMapRef.current[row.old_room_id] || null : null,
@@ -507,10 +458,10 @@ export default function BookingsPage() {
     if (activeTab !== "all") void loadTab(activeTab, 0, statusMap);
 
     /**
-     * ?booking=<id> opens that booking's detail dialog — the landing spot for
-     * the attachment badge on /dashboard/checkins, which has no dialog of its
-     * own. Handled here rather than in its own effect so the open happens after
-     * this function's awaits, alongside every other setState it makes.
+     * ?booking=<id> opens that booking — the landing spot for the attachment
+     * badge on /dashboard/checkins, which has no details of its own. Handled
+     * here rather than in its own effect so the open happens after this
+     * function's awaits, alongside every other setState it makes.
      *
      * Read off window.location rather than useSearchParams(): that hook forces
      * a <Suspense> boundary at build time, which is a lot of machinery for a
@@ -532,20 +483,23 @@ export default function BookingsPage() {
     if (!wanted) return;
 
     const loaded = groupIntoCarts(displayed).find((cart) => cart.some((b) => b.id === wanted));
-    if (loaded) {
-      openDetail(loaded);
-      return;
-    }
+    // Older than the first page of 20: fetch it rather than paging forward until it appears.
+    const cart = loaded ?? (await fetchCart(wanted));
+    if (cart) openBooking(cart);
+  };
 
-    // Older than the first page of 20 — fetch that one booking (and the rest of
-    // its cart) rather than paging forward until it appears.
-    const { data: single } = await supabase.from("bookings").select("*").eq("id", wanted).single();
-    if (!single) return;
+  /** One booking, with the rest of its cart, as stored now. */
+  const fetchCart = async (id: string): Promise<DisplayBooking[] | null> => {
+    const supabase = createClient();
+    const { data: single } = await supabase.from("bookings").select("*").eq("id", id).single();
+    if (!single) return null;
     const cartRows = await withCartSiblings([single as unknown as BookingRow], supabase);
-    const withSlips = await resolveSlipUrls(cartRows);
-    const deepCounts = await fetchAttachmentCounts(cartRows.map((b) => b.id), supabase);
-    setAttachmentCounts((prev) => ({ ...prev, ...deepCounts }));
-    openDetail(groupIntoCarts(toDisplay(withSlips))[0]);
+    const [rows, counts] = await Promise.all([
+      resolveSlipUrls(cartRows),
+      fetchAttachmentCounts(cartRows.map((b) => b.id), supabase),
+    ]);
+    setAttachmentCounts((prev) => ({ ...prev, ...counts }));
+    return groupIntoCarts(toDisplay(rows))[0];
   };
 
   useEffect(() => {
@@ -583,6 +537,7 @@ export default function BookingsPage() {
     const request = ++filterRequestRef.current;
     if (activeFilterCount(f, tab) === 0 && f.sort === "created") {
       setFilteredBookings([]);
+      setFilteredLoaded(false);
       setFilteredCounts({ all: 0, pending: 0, confirmed: 0 });
       setPagedFilteredCount(0);
       setHasMoreFiltered(false);
@@ -617,19 +572,25 @@ export default function BookingsPage() {
 
     // Merge, not replace: the unfiltered list stays mounted behind the filter,
     // and its badges are read from this same map.
-    const attachments = await fetchAttachmentCounts(bookingIds, supabase);
+    const [attachments, requests] = await Promise.all([
+      fetchAttachmentCounts(bookingIds, supabase),
+      dcrResult.data && resolveRequestSlips(dcrResult.data as unknown as DateChangeRequestRow[]),
+    ]);
     if (request !== filterRequestRef.current) return;
     setAttachmentCounts((prev) => ({ ...prev, ...attachments }));
 
     setFilteredBookings(toDisplay(rows));
+    setFilteredLoaded(true);
+    // Beside the list, a booking the filters leave out gives way to the first one they found.
+    setSelected((prev) => (prev && isSplit() && !prev.some((b) => rows.some((r) => r.id === b.id)) ? null : prev));
     setFilteredCounts(counts);
     setPagedFilteredCount(pageRows.length);
     setHasMoreFiltered(pageRows.length === PAGE_SIZE && pageRows.length < count);
 
-    if (dcrResult.data) {
+    if (requests) {
       setDateChangeRequests((prev) => {
         const next = { ...prev };
-        for (const row of dcrResult.data as unknown as DateChangeRequestRow[]) {
+        for (const row of requests) {
           next[row.booking_id] = {
             ...row,
             old_room_name: row.old_room_id ? roomMapRef.current[row.old_room_id] || null : null,
@@ -684,162 +645,106 @@ export default function BookingsPage() {
     setLoadingMore(false);
   };
 
-  // Several ids when a cart's houses are completed together.
-  const updateStatus = async (ids: string[], status: BookingStatus) => {
-    const supabase = createClient();
-    const { error } = await supabase
-      .from("bookings")
-      .update({ status, updated_by: hostName || userId } as never)
-      .in("id", ids);
-
-    if (error) {
-      toast.error(t("errorUpdate"));
-      console.error("Update booking error:", error);
-      return;
-    }
-
-    for (const id of ids) {
-      const booking = findLoaded(id);
-      logClientEvent({
-        homestay_id: booking?.homestay_id,
-        entity_type: "booking",
-        entity_id: id,
-        event_type: status === "confirmed" ? "BOOKING_CONFIRMED" : status === "cancelled" ? "BOOKING_CANCELLED" : "CHECKOUT",
-        data: { previous_status: booking?.status, new_status: status },
-      });
-    }
-
-    applyStatus(ids, { status });
-    toast.success(
-      status === "confirmed" ? t("confirm") + "!" :
-      status === "completed" ? t("markCompleted") + "!" :
-      t("cancel") + "!"
-    );
-  };
-
-  const confirmedCount = bookings.filter((b) => b.status === "confirmed").length;
-  const pendingCount = bookings.filter((b) => b.status === "pending" || b.status === "verified").length;
-
-  const getTabTotal = (tab: "all" | "pending" | "confirmed") => {
+  const getTabTotal = (tab: BookingTab) => {
     if (tab === "all") return totalCount;
     if (tab === "pending") return totalPendingCount;
     return totalConfirmedCount;
   };
 
-  const [cancelTarget, setCancelTarget] = useState<DisplayBooking | null>(null);
-  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
-  const [cancelReason, setCancelReason] = useState("");
-  const [updatingStatus, setUpdatingStatus] = useState(false);
-  // Every confirmed house of the cart that is past check-out.
-  const [completeTarget, setCompleteTarget] = useState<DisplayBooking[] | null>(null);
-  const [completeDialogOpen, setCompleteDialogOpen] = useState(false);
-  // Date change state
-  const [dateChangeRequests, setDateChangeRequests] = useState<Record<string, DateChangeRequestRow>>({});
-  const [submittingDateChange, setSubmittingDateChange] = useState(false);
-  const [rejectDialogOpen, setRejectDialogOpen] = useState(false);
-  const [rejectTarget, setRejectTarget] = useState<DateChangeRequestRow | null>(null);
-  const [rejectReason, setRejectReason] = useState("");
-  // Confirming is irreversible (guest emailed, commission taken), so it opens a
-  // check of the slip against the amount first. The whole cart is confirmed.
-  const [confirmTarget, setConfirmTarget] = useState<DisplayBooking[] | null>(null);
-  const [approveTarget, setApproveTarget] = useState<DateChangeRequestRow | null>(null);
+  // The slip open in the viewer, and the button that opened it.
+  const [slip, setSlip] = useState<{ url: string; button: string } | null>(null);
+  // The question stays set while its dialog fades out, so the words do not vanish first.
+  const [question, setQuestion] = useState<Question | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
 
-  // A cart is confirmed or cancelled as one (the API cascades to every room and
-  // returns their ids), so apply the result to each of them — in the tab list
-  // and in a search/filter view alike.
-  const applyStatus = (ids: string[], patch: Partial<DisplayBooking>) => {
-    const update = (list: DisplayBooking[]) => list.map((b) => (ids.includes(b.id) ? { ...b, ...patch } : b));
+  /** Changes bookings wherever they are loaded: every list, and the open one. */
+  const patchRows = (update: (rows: DisplayBooking[]) => DisplayBooking[]) => {
     setBookings(update);
     setFilteredBookings(update);
+    setSelected((prev) => prev && update(prev));
     setTabLists((prev) => ({
       pending: { ...prev.pending, rows: update(prev.pending.rows) },
       confirmed: { ...prev.confirmed, rows: update(prev.confirmed.rows) },
     }));
   };
 
-  // A booking on screen may come from any list (All, a filter, or a tab's own page).
+  // A booking on screen may come from any list (All, a filter, or a tab's own page), or from a link.
   const findLoaded = (id: string) =>
-    [...bookings, ...filteredBookings, ...tabLists.pending.rows, ...tabLists.confirmed.rows].find((b) => b.id === id);
+    [...(selected ?? []), ...bookings, ...filteredBookings, ...tabLists.pending.rows, ...tabLists.confirmed.rows].find((b) => b.id === id);
 
-  const handleCancelClick = (booking: DisplayBooking) => {
-    setCancelTarget(booking);
-    setCancelReason("");
-    setCancelDialogOpen(true);
+  // A cart is confirmed or cancelled as one (the API cascades to every room and
+  // returns their ids), so apply the result to each of them, and to the tabs' totals.
+  const applyStatus = (ids: string[], status: BookingStatus, cancelledBy: string | null = null) => {
+    const shift = countShift(ids.flatMap((id) => findLoaded(id)?.status ?? []), status);
+    setTotalPendingCount((n) => n + shift.pending);
+    setTotalConfirmedCount((n) => n + shift.confirmed);
+    setFilteredCounts((prev) => ({ ...prev, pending: prev.pending + shift.pending, confirmed: prev.confirmed + shift.confirmed }));
+    // Bookings that left a tab's query move its next page up by as many.
+    const left = { pending: Math.min(0, shift.pending), confirmed: Math.min(0, shift.confirmed) };
+    setTabLists((prev) => ({
+      pending: { ...prev.pending, paged: prev.pending.paged + left.pending },
+      confirmed: { ...prev.confirmed, paged: prev.confirmed.paged + left.confirmed },
+    }));
+    if (activeTab !== "all") setPagedFilteredCount((n) => n + left[activeTab]);
+    patchRows((rows) => rows.map((b) => (ids.includes(b.id) ? { ...b, status, cancelled_by: cancelledBy } : b)));
   };
 
-  const handleCompleteClick = (houses: DisplayBooking[]) => {
-    setCompleteTarget(houses);
-    setCompleteDialogOpen(true);
+  /** A move changes the house, the dates, the price and what was paid: read what is stored now. */
+  const reloadCart = async (id: string) => {
+    const fresh = await fetchCart(id);
+    if (fresh) patchRows((rows) => rows.map((b) => fresh.find((f) => f.id === b.id) ?? b));
   };
 
-  const handleConfirmComplete = async () => {
-    if (!completeTarget) return;
-    await updateStatus(completeTarget.map((b) => b.id), "completed");
-    setCompleteDialogOpen(false);
-    setCompleteTarget(null);
-  };
+  const dropRequests = (bookingIds: string[]) =>
+    setDateChangeRequests((prev) => Object.fromEntries(Object.entries(prev).filter(([id]) => !bookingIds.includes(id))));
 
-  const handleConfirmCancel = async () => {
-    if (!cancelTarget) return;
-    setUpdatingStatus(true);
+  /** Confirms or cancels through the route, which covers the whole cart and returns its ids. Null when refused: the host was told why. */
+  const postStatus = async (house: DisplayBooking, body: { status: "confirmed" | "cancelled"; reason?: string }): Promise<string[] | null> => {
     try {
       const res = await fetch("/api/bookings/update-status", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          booking_id: cancelTarget.id,
-          status: "cancelled",
-          reason: cancelReason.trim() || undefined,
-          locale,
-        }),
+        body: JSON.stringify({ booking_id: house.id, ...body, locale }),
       });
       const data = await res.json();
-      if (!res.ok) {
-        toast.error(refusal(data, t("errorUpdate")));
-        return;
-      }
-      const ids: string[] = data.member_ids ?? [cancelTarget.id];
-      applyStatus(ids, { status: "cancelled" as BookingStatus, cancelled_by: hostName || "host" });
-      toast.success(ids.length > 1 ? t("groupCancelled", { count: ids.length }) : t("cancelBookingDone"));
+      if (res.ok) return data.member_ids ?? [house.id];
+      toast.error(refusal(data, t("errorUpdate")));
     } catch {
       toast.error(t("errorUpdate"));
-    } finally {
-      setUpdatingStatus(false);
     }
-    setCancelDialogOpen(false);
-    setCancelTarget(null);
-    setCancelReason("");
+    return null;
   };
 
-  const handleConfirmBooking = async () => {
-    const pendingHouse = confirmTarget ? cartActionTargets(confirmTarget, new Date()).pending : null;
-    if (!pendingHouse) return;
-    setUpdatingStatus(true);
-    try {
-      const res = await fetch("/api/bookings/update-status", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ booking_id: pendingHouse.id, status: "confirmed", locale }),
+  /** Several houses when a cart's are completed together. */
+  const completeStay = async (houses: DisplayBooking[]) => {
+    const supabase = createClient();
+    const ids = houses.map((b) => b.id);
+    const { error } = await supabase
+      .from("bookings")
+      .update({ status: "completed", updated_by: hostName || userId } as never)
+      .in("id", ids);
+    if (error) {
+      toast.error(t("errorUpdate"));
+      console.error("Update booking error:", error);
+      return false;
+    }
+    for (const house of houses) {
+      logClientEvent({
+        homestay_id: house.homestay_id,
+        entity_type: "booking",
+        entity_id: house.id,
+        event_type: "CHECKOUT",
+        data: { previous_status: house.status, new_status: "completed" },
       });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(refusal(data, t("errorUpdate")));
-        return;
-      }
-      const ids: string[] = data.member_ids ?? [pendingHouse.id];
-      applyStatus(ids, { status: "confirmed" as BookingStatus });
-      setDetailTarget((prev) => prev && prev.map((b) => (ids.includes(b.id) ? { ...b, status: "confirmed" as BookingStatus } : b)));
-      toast.success(ids.length > 1 ? t("groupConfirmed", { count: ids.length }) : t("confirmBookingDone"));
-      setConfirmTarget(null);
-    } catch {
-      toast.error(t("errorUpdate"));
-    } finally {
-      setUpdatingStatus(false);
     }
+    applyStatus(ids, "completed");
+    return true;
   };
 
-  const handleApproveDateChange = async (dcr: DateChangeRequestRow) => {
-    setSubmittingDateChange(true);
+  const approveDateChange = async (dcr: DateChangeRequestRow) => {
     try {
       const res = await fetch("/api/bookings/change-dates/approve", {
         method: "POST",
@@ -855,194 +760,102 @@ export default function BookingsPage() {
         } else {
           toast.error(refusal(data, t("dateChangeApproveFailed")));
         }
-        return;
+        return false;
       }
-      setApproveTarget(null);
-      toast.success(t("dateChangeApproved"));
-      // Update local state
-      applyStatus([dcr.booking_id], { check_in: dcr.new_check_in, check_out: dcr.new_check_out, total_price: dcr.new_total_price });
-      setDateChangeRequests((prev) => {
-        const next = { ...prev };
-        delete next[dcr.booking_id];
-        return next;
-      });
-      logClientEvent({
-        homestay_id: findLoaded(dcr.booking_id)?.homestay_id,
-        entity_type: "booking",
-        entity_id: dcr.booking_id,
-        event_type: "BOOKING_DATE_CHANGE_APPROVED",
-        data: { request_id: dcr.id },
-      });
     } catch {
       toast.error(t("dateChangeApproveFailed"));
-    } finally {
-      setSubmittingDateChange(false);
+      return false;
     }
+    patchRows((rows) =>
+      rows.map((b) => (b.id === dcr.booking_id ? { ...b, check_in: dcr.new_check_in, check_out: dcr.new_check_out, total_price: dcr.new_total_price } : b)),
+    );
+    dropRequests([dcr.booking_id]);
+    logClientEvent({
+      homestay_id: findLoaded(dcr.booking_id)?.homestay_id,
+      entity_type: "booking",
+      entity_id: dcr.booking_id,
+      event_type: "BOOKING_DATE_CHANGE_APPROVED",
+      data: { request_id: dcr.id },
+    });
+    void reloadCart(dcr.booking_id);
+    return true;
   };
 
-  const handleRejectDateChange = async () => {
-    if (!rejectTarget) return;
-    setSubmittingDateChange(true);
+  const rejectDateChange = async (dcr: DateChangeRequestRow, why?: string) => {
     try {
       const res = await fetch("/api/bookings/change-dates/reject", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ request_id: rejectTarget.id, reason: rejectReason.trim() || undefined }),
+        body: JSON.stringify({ request_id: dcr.id, reason: why }),
       });
       if (!res.ok) {
         toast.error(t("dateChangeRejectFailed"));
-        return;
+        return false;
       }
-      toast.success(t("dateChangeRejected"));
-      setDateChangeRequests((prev) => {
-        const next = { ...prev };
-        delete next[rejectTarget.booking_id];
-        return next;
-      });
-      logClientEvent({
-        homestay_id: findLoaded(rejectTarget.booking_id)?.homestay_id,
-        entity_type: "booking",
-        entity_id: rejectTarget.booking_id,
-        event_type: "BOOKING_DATE_CHANGE_REJECTED",
-        data: { request_id: rejectTarget.id, reason: rejectReason.trim() || undefined },
-      });
     } catch {
       toast.error(t("dateChangeRejectFailed"));
-    } finally {
-      setSubmittingDateChange(false);
-      setRejectDialogOpen(false);
-      setRejectTarget(null);
-      setRejectReason("");
+      return false;
+    }
+    dropRequests([dcr.booking_id]);
+    logClientEvent({
+      homestay_id: findLoaded(dcr.booking_id)?.homestay_id,
+      entity_type: "booking",
+      entity_id: dcr.booking_id,
+      event_type: "BOOKING_DATE_CHANGE_REJECTED",
+      data: { request_id: dcr.id, reason: why },
+    });
+    return true;
+  };
+
+  /** Goes ahead with the question's answer. What to tell the host, or null when it did not go through. */
+  const carryOut = async (q: Question): Promise<string | null> => {
+    const why = reason.trim() || undefined;
+    switch (q.kind) {
+      case "confirm": {
+        const ids = await postStatus(q.house, { status: "confirmed" });
+        if (!ids) return null;
+        applyStatus(ids, "confirmed");
+        return ids.length > 1 ? t("groupConfirmed", { count: ids.length }) : t("confirmBookingDone");
+      }
+      case "cancel": {
+        const ids = await postStatus(q.house, { status: "cancelled", reason: why });
+        if (!ids) return null;
+        applyStatus(ids, "cancelled", hostName || "host");
+        dropRequests(ids); // the route turned them down too
+        return ids.length > 1 ? t("groupCancelled", { count: ids.length }) : t("cancelBookingDone");
+      }
+      case "complete":
+        return (await completeStay(q.houses)) ? t("completeBookingDone") : null;
+      case "approve":
+        return (await approveDateChange(q.request)) ? t("dateChangeApproved") : null;
+      case "reject":
+        return (await rejectDateChange(q.request, why)) ? t("dateChangeRejected") : null;
     }
   };
 
-  // Shared by a card's header and its house lines: a cart shows these once while
-  // its houses agree, and on each house once they drift apart (housesDiffer).
-  const renderStatusBadges = (b: DisplayBooking) => {
-    const config = statusConfig[b.status];
-    const StatusIcon = config.icon;
-    return (
-      <>
-        <Badge variant="secondary" className={config.color}>
-          <StatusIcon className="mr-1 h-3 w-3" />
-          {t(config.labelKey)}
-        </Badge>
-        {b.status === "cancelled" && b.cancelled_by && (
-          <Badge variant="secondary" className={`${statusToneClass("cancelled")} text-xs`}>
-            {b.cancelled_by === b.guest_name ? t("cancelledByGuest") : t("cancelledByHost")}
-          </Badge>
-        )}
-      </>
-    );
+  /** Phones: the list again, on the booking just left when it is still there. */
+  const backToList = () => {
+    const row = selected && `booking-${cartId(selected)}`;
+    setSelected(null);
+    focusNext.current = () => ((row && document.getElementById(row)) || document.getElementById("bookings-heading"))?.focus();
   };
 
-  const renderStayBadges = (b: DisplayBooking) => (
-    <>
-      {b.checked_in_at && (
-        <Badge variant="secondary" className={statusToneClass("active")}>
-          <CheckCircle2 className="mr-1 h-3 w-3" />
-          {t("guestCheckedIn")}
-        </Badge>
-      )}
-      {b.checked_out_at && (
-        <Badge variant="secondary" className={statusToneClass("completed")}>
-          <CheckCircle2 className="mr-1 h-3 w-3" />
-          {t("guestCheckedOut")}
-        </Badge>
-      )}
-    </>
-  );
+  // Decided: phones go back to the list for the next one; beside the list the booking stays, with its new status.
+  const goAhead = async () => {
+    if (!question) return;
+    setBusy(true);
+    const done = await carryOut(question);
+    setBusy(false);
+    if (!done) return;
+    setAsking(false);
+    toast.success(done);
+    if (isSplit()) focusNext.current = () => document.getElementById("booking-heading")?.focus({ preventScroll: true });
+    else backToList();
+  };
 
-  const renderDates = (b: DisplayBooking) => (
-    <span className="flex items-center gap-1">
-      <CalendarDays className="h-3.5 w-3.5" />
-      {fmtDateStr(b.check_in, "d MMM yyyy", locale)} → {fmtDateStr(b.check_out, "d MMM yyyy", locale)}
-    </span>
-  );
-
-  // Pending date change request banner. Requests are per house, so a cart shows
-  // each one under its own house.
-  const renderDateChange = (booking: DisplayBooking) =>
-    dateChangeRequests[booking.id] && (
-      <div className="rounded-lg border border-earth-200 bg-earth-50 p-2.5 mt-1">
-        <div className="flex items-center gap-1.5 text-xs font-medium text-earth-800 mb-1">
-          <ArrowRightLeft className="h-3.5 w-3.5" />
-          {t("dateChangeRequest")}
-          <span className="text-earth-700 font-normal">({dateChangeRequests[booking.id].requested_by})</span>
-        </div>
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-earth-700 mb-2">
-          <span>{t("dateChangeFrom")}: {fmtDateStr(dateChangeRequests[booking.id].old_check_in, "d MMM yyyy", locale)}</span>
-          <span>{t("dateChangeTo")}: {fmtDateStr(dateChangeRequests[booking.id].new_check_in, "d MMM yyyy", locale)} → {fmtDateStr(dateChangeRequests[booking.id].new_check_out, "d MMM yyyy", locale)}</span>
-          {dateChangeRequests[booking.id].old_room_id && dateChangeRequests[booking.id].new_room_id && dateChangeRequests[booking.id].old_room_id !== dateChangeRequests[booking.id].new_room_id && (
-            <span>{t("dateChangeRoom")}: {dateChangeRequests[booking.id].old_room_name ?? "—"} → {dateChangeRequests[booking.id].new_room_name ?? "—"}</span>
-          )}
-          {dateChangeRequests[booking.id].price_difference !== 0 && (
-            <span className={dateChangeRequests[booking.id].price_difference > 0 ? "text-red-600 font-medium" : "text-brand font-medium"}>
-              {t("dateChangePriceDiff")}: {dateChangeRequests[booking.id].price_difference > 0 ? "+" : ""}฿{dateChangeRequests[booking.id].price_difference.toLocaleString()}
-            </span>
-          )}
-          {dateChangeRequests[booking.id].easyslip_verified && (
-            <Badge variant="secondary" className="bg-brand-50 text-brand text-xs py-0">
-              <ShieldCheck className="mr-0.5 h-2.5 w-2.5" />
-              {t("dateChangeSlipVerified")}
-            </Badge>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <Button
-            size="sm"
-            className="flex-1 hover:brightness-90 text-white bg-brand"
-            onClick={() => setApproveTarget(dateChangeRequests[booking.id])}
-            disabled={submittingDateChange}
-          >
-            {submittingDateChange ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <CheckCircle2 className="mr-1 h-3 w-3" />}
-            {t("dateChangeApprove")}
-          </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            className="flex-1 text-red-600 border-red-200 hover:bg-red-50"
-            onClick={() => {
-              setRejectTarget(dateChangeRequests[booking.id]);
-              setRejectReason("");
-              setRejectDialogOpen(true);
-            }}
-            disabled={submittingDateChange}
-          >
-            <XCircle className="mr-1 h-3 w-3" />
-            {t("dateChangeReject")}
-          </Button>
-        </div>
-      </div>
-    );
-
-  // The open popup's cart. Its first house carries what the houses share:
-  // guest, slip, homestay.
-  const detail = detailTarget?.[0] ?? null;
-  const detailIsGroup = (detailTarget?.length ?? 0) > 1;
-  const detailPerHouse = housesDiffer(detailTarget ?? []);
-  const detailMoney = cartMoney(detailTarget ?? []);
-  const { pending: detailPending, completable: detailCompletable } = cartActionTargets(detailTarget ?? [], new Date());
   // Host-entered bookings often have no guest email, so the host moves them, house by house (the route checks the same).
   const isChangeable = (b: DisplayBooking) =>
-    !!b.booking_source &&
-    b.booking_source !== "guest" &&
-    b.status === "confirmed" &&
-    !b.checked_in_at &&
-    !dateChangeRequests[b.id];
-  const renderChangeButton = (b: DisplayBooking) => (
-    <Button
-      variant="outline"
-      aria-label={detailIsGroup ? `${t("changeBookingButton")}: ${b.room_name}` : undefined}
-      onClick={() => {
-        setDetailDialogOpen(false);
-        setChangeTarget(b);
-      }}
-    >
-      <CalendarDays className="mr-1 h-4 w-4" />
-      {t("changeBookingButton")}
-    </Button>
-  );
+    isHostEntered(b) && b.status === "confirmed" && !b.checked_in_at && !dateChangeRequests[b.id];
 
   // Filter choices. Host-entered sources are the quick booking dialog's platforms.
   const sourceOptions: [SourceFilter, string][] = [
@@ -1076,26 +889,20 @@ export default function BookingsPage() {
     ["custom", t("filterStayCustom")],
   ];
   const optionLabel = <V extends string>(options: [V, string][], value: V) => options.find(([v]) => v === value)?.[1] ?? value;
-  const showHouseFilter = quickBookingRooms.length > 1;
   // Pending also holds the date-change requests on bookings of other statuses.
   const pendingTabTotal =
     totalPendingCount + Object.keys(dateChangeRequests).filter((id) => dcrBookingStatus[id] && !PENDING_STATUSES.includes(dcrBookingStatus[id])).length;
-  const tabTotal = (tab: BookingTab) => (filtersActive ? filteredCounts[tab] : tab === "pending" ? pendingTabTotal : getTabTotal(tab));
+  const tabTotal = (tab: BookingTab) => (filtersActive && filteredLoaded ? filteredCounts[tab] : tab === "pending" ? pendingTabTotal : getTabTotal(tab));
   const resultCount = tabTotal(activeTab);
 
   const filterChips: { key: string; label: string; clear: () => void }[] = [];
-  if (filters.source !== "all")
-    filterChips.push({ key: "source", label: optionLabel(sourceOptions, filters.source), clear: () => setFilter("source", "all") });
-  if (activeTab === "all" && filters.status !== "all")
-    filterChips.push({ key: "status", label: optionLabel(statusOptions, filters.status), clear: () => setFilter("status", "all") });
   if (filters.stay !== "all" && (filters.stay !== "custom" || filters.stayFrom || filters.stayTo))
     filterChips.push({
       key: "stay",
-      label: `${t("filterStayLabel")}: ${
+      label:
         filters.stay === "custom"
           ? `${filters.stayFrom ? fmtDateStr(filters.stayFrom, "d MMM", locale) : "…"} – ${filters.stayTo ? fmtDateStr(filters.stayTo, "d MMM", locale) : "…"}`
-          : optionLabel(stayOptions, filters.stay)
-      }`,
+          : optionLabel(stayOptions, filters.stay),
       clear: () => setFilters((prev) => ({ ...prev, stay: "all", stayFrom: "", stayTo: "" })),
     });
   if (filters.roomId !== "all")
@@ -1104,115 +911,127 @@ export default function BookingsPage() {
       label: quickBookingRooms.find((r) => r.id === filters.roomId)?.name ?? "—",
       clear: () => setFilter("roomId", "all"),
     });
+  if (filters.source !== "all")
+    filterChips.push({ key: "source", label: optionLabel(sourceOptions, filters.source), clear: () => setFilter("source", "all") });
+  if (activeTab === "all" && filters.status !== "all")
+    filterChips.push({ key: "status", label: optionLabel(statusOptions, filters.status), clear: () => setFilter("status", "all") });
+  if (filters.sort !== "created")
+    filterChips.push({ key: "sort", label: t("sortedByCheckIn"), clear: () => setFilter("sort", "created") });
 
-  const clearAllFilters = () => {
-    setSearchInput("");
-    setFilters(DEFAULT_FILTERS);
-  };
+  const focusFilters = () => document.getElementById("booking-filters")?.focus();
 
-  /** The filter fields, inline from sm up and in the bottom sheet on phones. `id` keeps the two copies' labels apart. */
-  const renderFilterFields = (id: string) => (
+  const field = <V extends string>(key: "stay" | "roomId" | "source" | "status" | "sort", label: string, options: [V, string][]) => (
+    <div>
+      <label htmlFor={`bf-${key}`} className={LABEL}>{label}</label>
+      <Select value={filters[key]} onValueChange={(v) => setFilter(key, v as BookingFilters[typeof key])}>
+        <SelectTrigger id={`bf-${key}`} className="w-full rounded-lg bg-white data-[size=default]:h-11 lg:data-[size=default]:h-10">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {options.map(([value, name]) => (
+            <Fragment key={value}>
+              {/* A line between "every other channel" and the single platforms. */}
+              {value === "walk_in" && <SelectSeparator />}
+              <SelectItem value={value}>{name}</SelectItem>
+            </Fragment>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+  const dateField = (key: "stayFrom" | "stayTo", label: string, limit: { min?: string; max?: string }) => (
+    <div>
+      <label htmlFor={`bf-${key}`} className={LABEL}>{label}</label>
+      <Input id={`bf-${key}`} type="date" value={filters[key]} {...limit} onChange={(e) => setFilter(key, e.target.value)} className={INPUT} />
+    </div>
+  );
+
+  /** The filters, under the search from lg and in a bottom sheet below it. They apply as they are picked. */
+  const filterPanel = (title: ReactNode) => (
     <>
-      <div className="space-y-1.5">
-        <Label htmlFor={`${id}-source`}>{t("filterSourceLabel")}</Label>
-        <Select value={filters.source} onValueChange={(v) => setFilter("source", v as SourceFilter)}>
-          <SelectTrigger id={`${id}-source`} className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {sourceOptions.map(([value, label]) => (
-              <React.Fragment key={value}>
-                {/* A line between "every quick booking" and the single platforms. */}
-                {value === "walk_in" && <SelectSeparator />}
-                <SelectItem value={value}>{label}</SelectItem>
-              </React.Fragment>
-            ))}
-          </SelectContent>
-        </Select>
+      <div className="-mr-3 flex items-center justify-between">
+        {title}
+        <button
+          type="button"
+          aria-label={tc("close")}
+          onClick={() => setFilterView(null)}
+          className="grid h-11 w-11 cursor-pointer place-items-center rounded-full text-earth-700 hover:bg-earth-100 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+        >
+          <X className="h-[18px] w-[18px]" aria-hidden />
+        </button>
       </div>
-      {/* Pending and Confirmed already are a status. */}
-      {activeTab === "all" && (
-        <div className="space-y-1.5">
-          <Label htmlFor={`${id}-status`}>{t("filterStatus")}</Label>
-          <Select value={filters.status} onValueChange={(v) => setFilter("status", v as StatusFilter)}>
-            <SelectTrigger id={`${id}-status`} className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {statusOptions.map(([value, label]) => (
-                <SelectItem key={value} value={value}>{label}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-      <div className="space-y-1.5">
-        <Label htmlFor={`${id}-stay`}>{t("filterStayLabel")}</Label>
-        <Select value={filters.stay} onValueChange={(v) => setFilter("stay", v as StayFilter)}>
-          <SelectTrigger id={`${id}-stay`} className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {stayOptions.map(([value, label]) => (
-              <SelectItem key={value} value={value}>{label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      {showHouseFilter && (
-        <div className="space-y-1.5">
-          <Label htmlFor={`${id}-room`}>{t("filterHouseLabel")}</Label>
-          <Select value={filters.roomId} onValueChange={(v) => setFilter("roomId", v)}>
-            <SelectTrigger id={`${id}-room`} className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">{t("filterAllHouses")}</SelectItem>
-              {quickBookingRooms.map((room) => (
-                <SelectItem key={room.id} value={room.id}>{room.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-      <div className="space-y-1.5">
-        <Label htmlFor={`${id}-sort`}>{t("sortLabel")}</Label>
-        <Select value={filters.sort} onValueChange={(v) => setFilter("sort", v as BookingFilters["sort"])}>
-          <SelectTrigger id={`${id}-sort`} className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="created">{t("sortCreated")}</SelectItem>
-            <SelectItem value="check_in">{t("sortCheckIn")}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      {filters.stay === "custom" && (
-        <div className="grid grid-cols-2 gap-3 sm:col-span-full sm:max-w-md">
-          <div className="space-y-1.5">
-            <Label htmlFor={`${id}-from`}>{t("filterStayFrom")}</Label>
-            <Input
-              id={`${id}-from`}
-              type="date"
-              value={filters.stayFrom}
-              max={filters.stayTo || undefined}
-              onChange={(e) => setFilter("stayFrom", e.target.value)}
-            />
+      <div className="grid gap-4">
+        {field("stay", t("filterStayLabel"), stayOptions)}
+        {filters.stay === "custom" && (
+          <div className="grid grid-cols-2 gap-3">
+            {dateField("stayFrom", t("filterStayFrom"), { max: filters.stayTo || undefined })}
+            {dateField("stayTo", t("filterStayTo"), { min: filters.stayFrom || undefined })}
           </div>
-          <div className="space-y-1.5">
-            <Label htmlFor={`${id}-to`}>{t("filterStayTo")}</Label>
-            <Input
-              id={`${id}-to`}
-              type="date"
-              value={filters.stayTo}
-              min={filters.stayFrom || undefined}
-              onChange={(e) => setFilter("stayTo", e.target.value)}
-            />
-          </div>
-        </div>
-      )}
+        )}
+        {quickBookingRooms.length > 1 &&
+          field("roomId", t("filterHouseLabel"), [["all", t("filterAllHouses")], ...quickBookingRooms.map((room): [string, string] => [room.id, room.name])])}
+        {field("source", t("filterSourceLabel"), sourceOptions)}
+        {/* Pending and Confirmed already are a status. */}
+        {activeTab === "all" && field("status", t("filterStatus"), statusOptions)}
+        {field("sort", t("sortLabel"), [["created", t("sortCreated")], ["check_in", t("sortCheckIn")]])}
+      </div>
+      <div className="mt-5 grid grid-cols-2 gap-2">
+        <Button
+          variant="outline"
+          disabled={filterCount === 0 && filters.sort === "created"}
+          onClick={() => setFilters((prev) => ({ ...DEFAULT_FILTERS, search: prev.search }))}
+          className={cn(PILL_BUTTON, "px-2.5")}
+        >
+          {t("clearFilters")}
+        </Button>
+        <Button onClick={() => setFilterView(null)} className={cn(PRIMARY, "px-2.5")}>{t("filtersShowResults", { count: resultCount })}</Button>
+      </div>
     </>
   );
+
+  // The open tab's list. A cart shows in a tab when any of its houses belongs there, and always whole.
+  const rows = filtersActive ? filteredBookings : activeTab === "all" ? bookings : tabLists[activeTab].rows;
+  const listLoading = filtersActive ? !filteredLoaded : activeTab !== "all" && !tabLists[activeTab].loaded;
+  const listHasMore = filtersActive
+    ? hasMoreFiltered
+    : activeTab === "all"
+      ? hasMore
+      : tabLists[activeTab].lastPageFull && tabLists[activeTab].paged < getTabTotal(activeTab);
+  const carts = groupIntoCarts(rows).filter((cart) =>
+    cart.some(
+      (b) => activeTab === "all" || b.status === activeTab || (activeTab === "pending" && (b.status === "verified" || dateChangeRequests[b.id])),
+    ),
+  );
+  const shown = selected ?? (split && !listLoading ? (carts[0] ?? null) : null);
+  const phoneOpen = !split && selected !== null;
+
+  // Phone Back closes the slip first, then the booking with whatever is open over it.
+  useBackToClose(phoneOpen, () => {
+    if (!busy) setAsking(false);
+    setChangeTarget(null);
+    backToList();
+  });
+  const closeSlip = () => {
+    if (!slip) return;
+    setSlip(null);
+    focusNext.current = () => document.getElementById(slip.button)?.focus();
+  };
+  useBackToClose(slip !== null, closeSlip);
+
+  const ask = (next: Question) => {
+    opener.current = document.activeElement as HTMLElement | null;
+    setSelected(shown); // the one beside the list stays open once it is answered
+    setReason("");
+    setQuestion(next);
+    setAsking(true);
+  };
+  const askStatus = (kind: "confirm" | "cancel") => {
+    if (!shown) return;
+    const { pending, confirmed } = cartActionTargets(shown, new Date());
+    // The route covers every house of the cart, so one eligible house is enough.
+    const house = pending ?? (kind === "cancel" ? confirmed : null);
+    if (house) ask({ kind, cart: shown, house });
+  };
 
   if (loadError) {
     return (
@@ -1229,51 +1048,369 @@ export default function BookingsPage() {
 
   if (loading) {
     return (
-      <div>
-        <Skeleton className="h-7 w-48 mb-6" />
-        <Skeleton className="h-10 w-80 mb-4" />
-        <div className="space-y-3">
-          {[1, 2, 3].map((i) => (
-            <Card key={i}>
-              <CardContent className="p-4">
-                <div className="flex gap-4">
-                  <Skeleton className="h-20 w-20 shrink-0 rounded-lg" />
-                  <div className="flex-1 space-y-2">
-                    <div className="flex items-center gap-2">
-                      <Skeleton className="h-5 w-32" />
-                      <Skeleton className="h-5 w-20 rounded-full" />
-                    </div>
-                    <Skeleton className="h-4 w-64" />
-                    <Skeleton className="h-3 w-48" />
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Skeleton className="h-8 w-20" />
-                    <Skeleton className="h-8 w-16" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
+      <div aria-hidden>
+        <div className="flex items-center justify-between gap-3">
+          <Skeleton className="h-7 w-24" />
+          <Skeleton className="h-11 w-36 rounded-full lg:h-10" />
+        </div>
+        <div className={cn("mt-4 lg:mt-5", COLUMNS)}>
+          <div className="space-y-3">
+            <Skeleton className="h-11 rounded-full lg:h-9" />
+            <Skeleton className="h-11 rounded-full lg:h-10" />
+            <Skeleton className="h-[420px] rounded-[18px]" />
+          </div>
+          <Skeleton className="hidden h-[520px] rounded-[18px] lg:block" />
         </div>
       </div>
     );
   }
 
-  return (
-    <div>
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-xl font-bold text-earth-900">{t("allBookings")}</h1>
-        {firstHomestayId && quickBookingRooms.length > 0 && (
+  const canRecord = firstHomestayId !== null && quickBookingRooms.length > 0;
+  const today = billingTodayStr();
+  const now = new Date();
+  const shownId = shown && cartId(shown);
+
+  const empty = (icon: ReactNode, title: string, more?: ReactNode) => (
+    <div className={cn(CARD, "grid justify-items-center px-5 py-12 text-center [&>svg]:h-8 [&>svg]:w-8 [&>svg]:text-earth-600")}>
+      {icon}
+      <h2 className="mt-3 text-base font-semibold text-earth-900">{title}</h2>
+      {more}
+    </div>
+  );
+  const EMPTY_HINT = "mt-1 text-sm text-earth-700";
+
+  const row = (cart: DisplayBooking[]) => {
+    const booking = cart[0];
+    const id = cartId(cart);
+    const money = cartMoney(cart);
+    const badge = rowBadge(cart, activeTab, cart.some((b) => !!dateChangeRequests[b.id]), now);
+    const dropped = cart.every((b) => b.status === "cancelled" || b.status === "rejected");
+    const sameDates = cart.every((b) => b.check_in === booking.check_in && b.check_out === booking.check_out);
+    const chatImages = cart.reduce((n, b) => n + (attachmentCounts[b.id] ?? 0), 0);
+    const more = [
+      multiHomestay && booking.homestay_name,
+      isHostEntered(booking) && sourceLabel(booking.booking_source!),
+      chatImages > 0 && t("chatImageCount", { count: chatImages }),
+    ].filter(Boolean).join(" · ");
+    const owes = money.paid < money.total && cart.some((b) => b.status === "confirmed");
+    return (
+      <li key={id}>
+        <button
+          id={`booking-${id}`}
+          type="button"
+          aria-current={id === shownId || undefined}
+          onClick={() => openBooking(cart)}
+          className={cn(
+            "grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 px-4 py-[11px] text-left text-sm transition-colors lg:py-2.5",
+            id === shownId ? "bg-brand-50" : "hover:bg-earth-50",
+            FOCUS_INSET,
+          )}
+        >
+          <span className={cn("truncate", dropped ? "text-earth-600" : "font-medium text-earth-900")}>{booking.guest_name}</span>
+          <span className={cn("text-right tabular-nums", dropped ? "text-earth-600" : "font-medium text-earth-900")}>{fmtTHB(money.total)}</span>
+          <span className="flex min-w-0 text-xs text-earth-700">
+            <span className="truncate">{cart.map((b) => b.room_name).join(", ")}</span>
+            <span className="shrink-0 whitespace-pre tabular-nums">
+              {" · "}
+              {sameDates ? stayText(booking.check_in, booking.check_out, today, locale) : t("housesDatesDiffer", { count: cart.length })}
+            </span>
+          </span>
+          {badge ? <StatusBadge status={badge.status} tone={badge.tone} label={t(badge.label)} className="justify-self-end" /> : <span />}
+          {(owes || more) && (
+            <span className="col-span-2 text-xs text-earth-600 tabular-nums">
+              {owes && <span className="font-medium text-amber-800">{t("owesAmount", { amount: fmtTHB(money.total - money.paid) })}</span>}
+              {owes && more && " · "}
+              {more}
+            </span>
+          )}
+        </button>
+      </li>
+    );
+  };
+
+  const list = listLoading ? (
+    <Skeleton className="h-[420px] rounded-[18px]" />
+  ) : carts.length === 0 ? (
+    filtersActive ? (
+      empty(
+        <SearchX aria-hidden />,
+        t("noFilterResults"),
+        <Button
+          variant="outline"
+          onClick={() => {
+            setSearchInput("");
+            setFilters(DEFAULT_FILTERS);
+            focusNext.current = focusFilters;
+          }}
+          className={cn(PILL_BUTTON, "mt-4")}
+        >
+          {t("clearFilters")}
+        </Button>,
+      )
+    ) : activeTab === "pending" ? (
+      empty(<CheckCircle2 aria-hidden />, t("noNeedsAction"), <p className={EMPTY_HINT}>{t("noNeedsActionHint")}</p>)
+    ) : (
+      empty(<CalendarDays aria-hidden />, t("noBookings"))
+    )
+  ) : (
+    <>
+      <ul className={cn(CARD, "divide-y divide-earth-100")}>{carts.map(row)}</ul>
+      {listHasMore && (
+        <div className="grid justify-items-center gap-2 py-4">
+          <p className="text-xs text-earth-600 tabular-nums">
+            {t("showingCount", {
+              count: filtersActive ? pagedFilteredCount : activeTab === "all" ? pagedCount : tabLists[activeTab].paged,
+              total: filtersActive ? filteredCounts[activeTab] : getTabTotal(activeTab),
+            })}
+          </p>
           <Button
-            size="sm"
-            className="h-11 rounded-full bg-brand text-white hover:brightness-90 sm:h-10"
-            onClick={() => setQuickBookingOpen(true)}
+            variant="outline"
+            onClick={filtersActive || activeTab === "all" ? loadMore : () => loadTab(activeTab, tabLists[activeTab].paged)}
+            disabled={loadingMore}
+            className={PILL_BUTTON}
           >
-            <Zap className="mr-1.5 h-4 w-4" />
+            {loadingMore && <Loader2 className="animate-spin" aria-hidden />}
+            {t(loadingMore ? "loadingMore" : "loadMore")}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+
+  // Without a booking beside it, the list's own controls keep their width.
+  const alone = !shown && !listLoading;
+  const controls = alone && "lg:max-w-[392px]";
+
+  const reasonField = (placeholder: string, hint?: string) => (
+    <div>
+      <label htmlFor="decision-reason" className={LABEL}>
+        {t("reasonLabel")} <span className="font-normal text-earth-600">{t("optional")}</span>
+      </label>
+      <Textarea id="decision-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={placeholder} className="min-h-[88px] rounded-lg bg-white" />
+      {hint && <p className="mt-1.5 text-xs text-earth-600">{hint}</p>}
+    </div>
+  );
+
+  /** The words of each question. Only the last button of a dialog writes anything. */
+  const wording = (q: Question) => {
+    switch (q.kind) {
+      case "confirm":
+        return {
+          title: t("confirmBookingTitle", { guest: q.cart[0].guest_name }),
+          description: (
+            <>
+              <span className="mt-2 mb-3 flex items-baseline justify-between gap-3 rounded-xl border border-earth-200 px-4 py-3">
+                {t("confirmBookingAmount")}
+                <b className="text-xl font-semibold text-earth-900 tabular-nums">{fmtTHB(cartMoney(q.cart).paid)}</b>
+              </span>
+              <span className="block text-pretty">{t("confirmBookingEffects")}</span>
+              {hostPlanType === "commission" && <span className="mt-1.5 block text-pretty text-amber-800">{t("confirmBookingCommission")}</span>}
+            </>
+          ),
+          stay: t("confirmBookingKeep"),
+          go: t("confirmBookingButton"),
+          tone: "go" as const,
+        };
+      case "cancel": {
+        const houses = q.cart.filter((b) => b.status !== "cancelled" && b.status !== "rejected").length;
+        return {
+          title: t("cancelConfirmTitle", { guest: q.cart[0].guest_name }),
+          description: houses > 1 ? t("groupCancelNote", { count: houses }) : t("cancelConfirmDesc"),
+          note: hostPlanType === "commission" && q.house.status === "confirmed" && t("cancelCommissionNotice"),
+          children: reasonField(t("cancelReasonPlaceholder"), q.house.guest_email ? t("cancelReasonHint") : undefined),
+          stay: t("cancelKeep"),
+          go: t("cancelConfirmButton"),
+          tone: "delete" as const,
+        };
+      }
+      case "complete":
+        return {
+          title: t("completeConfirmTitle"),
+          description: t("completeConfirmDesc", { guest: q.houses[0].guest_name }),
+          stay: t("goBack"),
+          go: t("completeConfirmButton"),
+          tone: "go" as const,
+        };
+      case "approve":
+        return {
+          title: t("dateChangeApproveTitle"),
+          description: t("dateChangeApproveDesc", { dates: stayText(q.request.new_check_in, q.request.new_check_out, today, locale) }),
+          stay: t("dateChangeApproveKeep"),
+          go: t("dateChangeApprove"),
+          tone: "go" as const,
+        };
+      case "reject":
+        return {
+          title: t("dateChangeRejectTitle"),
+          description: t("dateChangeRejectDesc", { dates: stayText(q.request.old_check_in, q.request.old_check_out, today, locale) }),
+          children: reasonField(t("dateChangeRejectReasonPlaceholder")),
+          stay: t("goBack"),
+          go: t("dateChangeReject"),
+          tone: "delete" as const,
+        };
+    }
+  };
+
+  return (
+    <div className={cn(phoneOpen && cn(PHONE_SCREEN, "-mx-4 bg-white px-4 sm:-mx-6 sm:px-6"))}>
+      <div className={cn("flex items-center justify-between gap-3", phoneOpen && "hidden")}>
+        <h1 id="bookings-heading" tabIndex={-1} className="text-xl leading-[1.35] font-bold text-earth-900 outline-none">{tn("bookings")}</h1>
+        {canRecord && (
+          <Button onClick={() => setQuickBookingOpen(true)} className={cn(PRIMARY, "shrink-0 has-[>svg]:px-[18px]")}>
+            <Plus aria-hidden />
             {t("quickBooking")}
           </Button>
         )}
       </div>
+
+      {totalCount === 0 && bookings.length === 0 && !shown ? (
+        <div className="mt-4 lg:mt-5">
+          {empty(
+            <CalendarDays aria-hidden />,
+            t("noBookingsYet"),
+            <p className={EMPTY_HINT}>
+              {t("noBookingsYetHint")}
+              {canRecord && <><br />{t("noBookingsYetRecord")}</>}
+            </p>,
+          )}
+        </div>
+      ) : (
+        <Tabs
+          value={activeTab}
+          onValueChange={(v) => {
+            const tab = v as BookingTab;
+            setActiveTab(tab);
+            setSelected(null);
+            if (tab !== "all") void loadTab(tab); // fresh each visit: slips arrive while the page is open
+          }}
+          className={cn("block", phoneOpen ? "flex flex-1 flex-col gap-0" : "mt-4 lg:mt-5", !alone && COLUMNS)}
+        >
+          <div className={cn("min-w-0", phoneOpen && "hidden")}>
+            <TabsList aria-label={t("bookingTabs")} className={cn("w-full rounded-full bg-earth-100 p-0.5 group-data-[orientation=horizontal]/tabs:h-auto", controls)}>
+              {TABS.map(([tab, label]) => (
+                <TabsTrigger
+                  key={tab}
+                  value={tab}
+                  className="h-10 gap-1 rounded-full border-0 px-1.5 text-earth-600 after:hidden hover:text-earth-800 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none data-[state=active]:bg-white data-[state=active]:text-earth-900 lg:h-8"
+                >
+                  {t(label)}
+                  <span className="font-normal tabular-nums">{tabTotal(tab)}</span>
+                </TabsTrigger>
+              ))}
+            </TabsList>
+
+            <Popover open={filterView === "panel"} onOpenChange={(open) => setFilterView(!open ? null : isSplit() ? "panel" : "sheet")}>
+              <PopoverAnchor asChild>
+                <div className={cn("mt-3 flex gap-2", controls)}>
+                  <div className="relative min-w-0 flex-1">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-earth-600" aria-hidden />
+                    <Input
+                      id="booking-search"
+                      type="search"
+                      aria-label={t("searchLabel")}
+                      placeholder={t("searchGuestPlaceholder")}
+                      value={searchInput}
+                      onChange={(e) => setSearchInput(e.target.value)}
+                      aria-describedby={showSearchHint ? "booking-search-hint" : undefined}
+                      className={cn(INPUT, "rounded-full pl-[38px] text-ellipsis")}
+                    />
+                  </div>
+                  <PopoverTrigger asChild>
+                    <Button
+                      id="booking-filters"
+                      variant="outline"
+                      className={cn(PILL_BUTTON, "has-[>svg]:px-3.5", filterCount > 0 && "border-brand bg-brand-50 text-brand hover:bg-brand-50 hover:text-brand")}
+                    >
+                      <SlidersHorizontal aria-hidden />
+                      {t("filtersButton")}
+                      {filterCount > 0 && <span className="tabular-nums">{filterCount}</span>}
+                    </Button>
+                  </PopoverTrigger>
+                </div>
+              </PopoverAnchor>
+              <PopoverContent
+                align="start"
+                sideOffset={8}
+                aria-labelledby="booking-filters-title"
+                className="max-h-(--radix-popover-content-available-height) w-(--radix-popover-trigger-width) overflow-y-auto rounded-[18px] border-earth-200 bg-white px-5 pt-2 pb-5 shadow-[0_10px_30px_#0000002e]"
+              >
+                {filterPanel(<h2 id="booking-filters-title" className="text-base font-semibold text-earth-900">{t("filtersButton")}</h2>)}
+              </PopoverContent>
+            </Popover>
+            <Sheet open={filterView === "sheet"} onOpenChange={(open) => !open && setFilterView(null)}>
+              <SheetContent
+                side="bottom"
+                showCloseButton={false}
+                aria-describedby={undefined}
+                onCloseAutoFocus={(e) => {
+                  e.preventDefault();
+                  focusFilters();
+                }}
+                className="block max-h-[85dvh] overflow-y-auto rounded-t-[18px] bg-white px-4 pt-2 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+              >
+                {filterPanel(<SheetTitle className="text-base text-earth-900">{t("filtersButton")}</SheetTitle>)}
+              </SheetContent>
+            </Sheet>
+
+            {showSearchHint && <p id="booking-search-hint" className="mt-3 ml-3.5 text-xs text-earth-600">{t("searchMinCharsHint")}</p>}
+            {filtersActive && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <p role="status" className="mr-1 text-sm font-medium text-earth-900 tabular-nums">{filteredLoaded && t("filterResultCount", { count: resultCount })}</p>
+                {filterChips.map((chip) => (
+                  <button
+                    key={chip.key}
+                    type="button"
+                    aria-label={t("removeFilter", { name: chip.label })}
+                    onClick={() => {
+                      chip.clear();
+                      focusNext.current = focusFilters;
+                    }}
+                    className={cn(
+                      "inline-flex min-h-10 max-w-full cursor-pointer items-center gap-1.5 rounded-[20px] border border-earth-300 bg-white px-3 py-1 text-left text-sm leading-[1.35] text-earth-800 hover:border-earth-500 hover:bg-earth-50",
+                      FOCUS,
+                    )}
+                  >
+                    {chip.label}
+                    <X className="h-3.5 w-3.5 shrink-0 text-earth-600" aria-hidden />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {TABS.map(([tab]) => (
+              <TabsContent key={tab} value={tab} className="mt-3">
+                {tab === activeTab && list}
+              </TabsContent>
+            ))}
+          </div>
+
+          {shown ? (
+            <BookingDetail
+              key={shownId}
+              cart={shown}
+              requests={dateChangeRequests}
+              multiHomestay={multiHomestay}
+              busy={busy}
+              sourceLabel={sourceLabel}
+              isChangeable={isChangeable}
+              onBack={backToList}
+              onSlip={(url, button) => setSlip({ url, button })}
+              onConfirm={() => askStatus("confirm")}
+              onCancel={() => askStatus("cancel")}
+              onComplete={(houses) => ask({ kind: "complete", houses })}
+              onApprove={(request) => ask({ kind: "approve", request })}
+              onReject={(request) => ask({ kind: "reject", request })}
+              onMove={(house) => {
+                setSelected(shown);
+                setChangeTarget(house);
+              }}
+              onAttachmentCount={handleAttachmentCountChange}
+            />
+          ) : (
+            listLoading && <Skeleton className="hidden h-[520px] rounded-[18px] lg:block" />
+          )}
+        </Tabs>
+      )}
 
       {firstHomestayId && (
         <QuickBookingDialog
@@ -1294,824 +1431,36 @@ export default function BookingsPage() {
           onOpenChange={(open) => {
             if (!open) setChangeTarget(null);
           }}
-          onSuccess={() => fetchBookings()}
+          onSuccess={() => {
+            void reloadCart(changeTarget.id);
+            fetchBookings();
+          }}
         />
       )}
 
-      <Tabs
-        value={activeTab}
-        onValueChange={(v) => {
-          const tab = v as "all" | TabKey;
-          setActiveTab(tab);
-          if (tab !== "all") void loadTab(tab); // fresh each visit: slips arrive while the page is open
-        }}
-      >
-        {/* Scrolls inside its own row on phones instead of widening the page. */}
-        <TabsList className="max-w-full justify-start overflow-x-auto">
-          <TabsTrigger value="all">
-            {t("allBookings")} ({tabTotal("all")})
-          </TabsTrigger>
-          <TabsTrigger value="pending">
-            {t("pending")} ({tabTotal("pending")})
-          </TabsTrigger>
-          <TabsTrigger value="confirmed">
-            {t("confirmedTab")} ({tabTotal("confirmed")})
-          </TabsTrigger>
-        </TabsList>
+      {shown && (
+        <PhotoViewer
+          images={slip ? [slip.url] : []}
+          index={slip ? 0 : null}
+          onIndexChange={closeSlip}
+          title={t("paymentSlip")}
+          description={shown[0].guest_name}
+          photoAlt={() => t("paymentSlip")}
+        />
+      )}
 
-        <div className="mt-4 space-y-3">
-          <div className="flex gap-2">
-            <div className="min-w-0 flex-1 space-y-1 sm:max-w-md">
-              <Label htmlFor="booking-search" className="sr-only">{t("searchLabel")}</Label>
-              <Input
-                id="booking-search"
-                type="search"
-                placeholder={t("searchGuestPlaceholder")}
-                value={searchInput}
-                onChange={(e) => setSearchInput(e.target.value)}
-                aria-describedby={showSearchHint ? "booking-search-hint" : undefined}
-              />
-              {showSearchHint && (
-                <p id="booking-search-hint" className="text-xs text-earth-600">{t("searchMinCharsHint")}</p>
-              )}
-            </div>
-            <Button variant="outline" className="shrink-0 sm:hidden" onClick={() => setFilterSheetOpen(true)}>
-              <SlidersHorizontal />
-              {t("filtersButton")}
-              {filterCount > 0 && ` (${filterCount})`}
-            </Button>
-          </div>
-
-          <div className="hidden gap-3 sm:grid sm:grid-cols-3 lg:grid-cols-5">{renderFilterFields("bf")}</div>
-
-          {filtersActive && (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <p className="font-medium text-earth-800" aria-live="polite">
-                {loadingMore ? t("loadingMore") : t("filterResultCount", { count: resultCount })}
-              </p>
-              {filterChips.map((chip) => (
-                <button
-                  key={chip.key}
-                  type="button"
-                  onClick={chip.clear}
-                  aria-label={t("removeFilter", { name: chip.label })}
-                  className="inline-flex min-h-8 items-center gap-1 rounded-full border border-earth-200 bg-earth-50 px-3 text-earth-800 hover:bg-earth-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                >
-                  {chip.label}
-                  <X className="size-3.5" aria-hidden />
-                </button>
-              ))}
-              {filtersDirty && (
-                <Button variant="ghost" size="sm" onClick={clearAllFilters}>
-                  {t("clearFilters")}
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-
-        <Sheet open={filterSheetOpen} onOpenChange={setFilterSheetOpen}>
-          <SheetContent side="bottom" className="max-h-[85svh] overflow-y-auto rounded-t-xl">
-            <SheetHeader>
-              <SheetTitle>{t("filtersButton")}</SheetTitle>
-            </SheetHeader>
-            <div className="grid gap-4 px-4">{renderFilterFields("bfs")}</div>
-            <SheetFooter className="flex-row gap-2">
-              <Button variant="outline" className="flex-1" onClick={clearAllFilters} disabled={!filtersDirty}>
-                {t("clearFilters")}
-              </Button>
-              <Button className="flex-1" onClick={() => setFilterSheetOpen(false)}>
-                {t("filtersShowResults", { count: resultCount })}
-              </Button>
-            </SheetFooter>
-          </SheetContent>
-        </Sheet>
-
-        {(["all", "pending", "confirmed"] as const).map((tab) => {
-          const sourceList = filtersActive ? filteredBookings : tab === "all" ? bookings : tabLists[tab].rows;
-          const tabLoading = !filtersActive && tab !== "all" && !tabLists[tab].loaded;
-          const tabHasMore = filtersActive
-            ? hasMoreFiltered
-            : tab === "all"
-              ? hasMore
-              : tabLists[tab].lastPageFull && tabLists[tab].paged < getTabTotal(tab);
-          // A cart shows in a tab when any of its houses belongs there, and always whole.
-          const carts = groupIntoCarts(sourceList).filter((cart) =>
-            cart.some(
-              (b) => tab === "all" || b.status === tab || (tab === "pending" && b.status === "verified") || (tab === "pending" && dateChangeRequests[b.id])
-            )
-          );
-          return (
-            <TabsContent key={tab} value={tab} className="mt-4 space-y-3">
-              {tabLoading ? (
-                [1, 2, 3].map((i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)
-              ) : carts.length === 0 ? (
-                <div className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-earth-200 py-12 text-center">
-                  <CalendarDays className="h-10 w-10 text-earth-500" />
-                  <p className="mt-3 text-sm font-medium text-earth-600">
-                    {filtersActive ? t("noFilterResults") : t("noBookings")}
-                  </p>
-                </div>
-              ) : (
-                <>
-                {carts.map((cart) => {
-                  // The first house carries what a cart's houses share: guest,
-                  // slip, homestay, source.
-                  const booking = cart[0];
-                  const isGroup = cart.length > 1;
-                  const perHouse = housesDiffer(cart);
-                  const money = cartMoney(cart);
-                  const { pending, confirmed, completable } = cartActionTargets(cart, new Date());
-                  const attachmentCount = cart.reduce((n, b) => n + (attachmentCounts[b.id] ?? 0), 0);
-
-                  return (
-                    <Card key={booking.group_id ?? booking.id} className="overflow-hidden py-0 gap-0">
-                      <div className="flex">
-                        {/* The slip is only worth the width while it is still to be checked;
-                            once decided it stays one tap away in the details. */}
-                        {pending && (
-                        <div className="relative w-28 shrink-0 sm:w-36">
-                          {booking.payment_slip_url ? (
-                            <button
-                              className="group relative h-full w-full overflow-hidden"
-                              onClick={() => openDetail(cart)}
-                            >
-                              <Image
-                                src={booking.payment_slip_url}
-                                alt={t("paymentSlip")}
-                                fill
-                                sizes="144px"
-                                className="object-cover transition-opacity group-hover:opacity-75"
-                              />
-                              <div className="absolute inset-0 flex items-center justify-center bg-black/30 opacity-0 transition-opacity group-hover:opacity-100">
-                                <Eye className="h-5 w-5 text-white" />
-                              </div>
-                            </button>
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center bg-earth-100">
-                              <ImageIcon className="h-6 w-6 text-earth-500" />
-                              <span className="sr-only">{t("noSlip")}</span>
-                            </div>
-                          )}
-                        </div>
-                        )}
-
-                        <div className="flex flex-1 min-w-0 flex-col gap-4 p-4 sm:flex-row sm:items-start">
-                          <div className="flex-1 min-w-0 space-y-1">
-                            <h2 className="font-semibold text-earth-900">
-                              {booking.guest_name}
-                            </h2>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {!perHouse && renderStatusBadges(booking)}
-                              {booking.group_id && (
-                                <Badge variant="secondary" className="bg-earth-50 text-earth-800">
-                                  {t("groupBadge")}
-                                </Badge>
-                              )}
-                              {booking.booking_source && booking.booking_source !== "guest" && (
-                                <Badge
-                                  variant="secondary"
-                                  className="bg-earth-50 text-earth-700"
-                                >
-                                  <Zap className="mr-1 h-3 w-3" />
-                                  {sourceLabel(booking.booking_source)}
-                                </Badge>
-                              )}
-                              {isQuickPending(booking) && (
-                                <Badge variant="secondary" className="bg-amber-50 text-amber-700">
-                                  <MessageCircle className="mr-1 h-3 w-3" />
-                                  {t("quickPendingBadge")}
-                                </Badge>
-                              )}
-                              {!perHouse && renderStayBadges(booking)}
-                              {/* Cart totals: a cart's deposit is split across its
-                                  houses by price, so one house's share means nothing. */}
-                              {money.deposit && money.paid < money.total ? (
-                                <Badge variant="secondary" className="bg-amber-100 text-amber-700">
-                                  {t("paymentDeposit")}
-                                </Badge>
-                              ) : money.paid >= money.total && booking.status !== "cancelled" && booking.status !== "rejected" ? (
-                                <Badge variant="secondary" className="bg-brand-50 text-brand">
-                                  {t("paymentFull")}
-                                </Badge>
-                              ) : null}
-                              {/* The half that actually solves forgetting: the
-                                  host sees at a glance that this booking has
-                                  agreed requests sitting behind it. */}
-                              {attachmentCount > 0 && (
-                                <Badge
-                                  variant="secondary"
-                                  className="bg-earth-100 text-earth-800"
-                                  title={t("attachmentsTitle")}
-                                >
-                                  <Paperclip className="mr-1 h-3 w-3" />
-                                  {attachmentCount}
-                                </Badge>
-                              )}
-                            </div>
-                            <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-earth-600">
-                              {multiHomestay && (
-                                <span className="flex items-center gap-1">
-                                  <Home className="h-3.5 w-3.5" />
-                                  {booking.homestay_name}
-                                </span>
-                              )}
-                              {!isGroup && <span>{booking.room_name}</span>}
-                              {!perHouse && renderDates(booking)}
-                              <span className="font-medium text-brand">
-                                ฿{money.total.toLocaleString()}
-                              </span>
-                              {money.paid < money.total && (
-                                <span className="font-medium text-amber-800">
-                                  {t("balanceDue", { amount: (money.total - money.paid).toLocaleString() })}
-                                </span>
-                              )}
-                              {booking.guest_province && (
-                                <span className="flex items-center gap-1">
-                                  <MapPin className="h-3.5 w-3.5" />
-                                  {getProvinceLabel(booking.guest_province, locale)}
-                                </span>
-                              )}
-                            </div>
-                            {isGroup && (
-                              <ul className="space-y-1 text-sm text-earth-800">
-                                {cart.map((b) => (
-                                  <li key={b.id}>
-                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                      <span className="font-medium">• {b.room_name}</span>
-                                      {perHouse && (
-                                        <>
-                                          <span className="text-earth-600">{renderDates(b)}</span>
-                                          {renderStatusBadges(b)}
-                                          {renderStayBadges(b)}
-                                        </>
-                                      )}
-                                    </div>
-                                    {renderDateChange(b)}
-                                  </li>
-                                ))}
-                              </ul>
-                            )}
-                            <p className="text-xs text-earth-600">
-                              ID: {(booking.group_id ?? booking.id).slice(0, 8)}… ·{" "}
-                              {booking.guest_email && <>{booking.guest_email} ·{" "}</>}
-                              <a href={`tel:${booking.guest_phone}`} className="underline-offset-4 hover:underline">
-                                {booking.guest_phone}
-                              </a>
-                            </p>
-
-                            {!isGroup && renderDateChange(booking)}
-                          </div>
-
-                          {/* 40px actions on phones (DESIGN: dense dashboard rows) */}
-                          <div className="flex flex-wrap items-center gap-2 max-sm:*:h-10">
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={() => openDetail(cart)}
-                            >
-                              <Eye className="mr-1 h-3.5 w-3.5" />
-                              {t("viewDetails")}
-                            </Button>
-                            {/* update-status cascades to every house, so one eligible house is enough. */}
-                            {pending && (
-                              <>
-                                <Button
-                                  size="sm"
-                                  className="hover:brightness-90 bg-brand"
-                                  onClick={() => setConfirmTarget(cart)}
-                                  disabled={updatingStatus}
-                                >
-                                  {t("confirm")}
-                                </Button>
-                                {/* Outline, as on confirmed cards: red next to Confirm invited the wrong tap. */}
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleCancelClick(pending)}
-                                >
-                                  {t("cancel")}
-                                </Button>
-                              </>
-                            )}
-                            {confirmed && (
-                              <>
-                                {completable.length > 0 && (
-                                  <Button
-                                    size="sm"
-                                    className="hover:brightness-90 text-white bg-brand"
-                                    onClick={() => handleCompleteClick(completable)}
-                                  >
-                                    <CheckCircle2 className="mr-1 h-3.5 w-3.5" />
-                                    {t("markCompleted")}
-                                  </Button>
-                                )}
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  onClick={() => handleCancelClick(confirmed)}
-                                >
-                                  {t("cancel")}
-                                </Button>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </Card>
-                  );
-                })}
-
-                {/* Load More */}
-                {tabHasMore && (
-                  <div className="flex flex-col items-center gap-2 pt-4">
-                    <p className="text-xs text-earth-600">
-                      {t("showingCount", {
-                        count: filtersActive ? pagedFilteredCount : tab === "all" ? pagedCount : tabLists[tab].paged,
-                        total: filtersActive ? filteredCounts[tab] : getTabTotal(tab),
-                      })}
-                    </p>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={filtersActive || tab === "all" ? loadMore : () => loadTab(tab, tabLists[tab].paged)}
-                      disabled={loadingMore}
-                    >
-                      {loadingMore ? (
-                        <>
-                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                          {t("loadingMore")}
-                        </>
-                      ) : (
-                        t("loadMore")
-                      )}
-                    </Button>
-                  </div>
-                )}
-                </>
-              )}
-            </TabsContent>
-          );
-        })}
-      </Tabs>
-
-      {/* Booking detail dialog */}
-      <Dialog open={detailDialogOpen} onOpenChange={setDetailDialogOpen}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              {t("bookingDetails")}
-              {detail && !detailPerHouse && (
-                <Badge
-                  variant="secondary"
-                  className={statusConfig[detail.status].color}
-                >
-                  {React.createElement(statusConfig[detail.status].icon, { className: "mr-1 h-3 w-3" })}
-                  {t(statusConfig[detail.status].labelKey)}
-                </Badge>
-              )}
-            </DialogTitle>
-          </DialogHeader>
-          {detailTarget && detail && (
-            <div className="space-y-4">
-              {/* Payment Slip: one slip pays for the whole cart */}
-              {detail.payment_slip_url ? (
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-sm font-medium text-earth-800 flex items-center gap-1.5">
-                      <CreditCard className="h-4 w-4" />
-                      {t("paymentSlip")}
-                    </h4>
-                    {detail.easyslip_verified ? (
-                      <Badge variant="secondary" className="bg-brand/5 text-brand">
-                        <ShieldCheck className="mr-1 h-3 w-3" />
-                        {t("paymentVerified")}
-                      </Badge>
-                    ) : (
-                      <Badge variant="secondary" className="bg-amber-50 text-amber-700">
-                        <ShieldAlert className="mr-1 h-3 w-3" />
-                        {t("paymentPending")}
-                      </Badge>
-                    )}
-                  </div>
-                  <div className="rounded-lg border bg-earth-50 p-2">
-                    <Image
-                      src={detail.payment_slip_url}
-                      alt={t("paymentSlip")}
-                      width={400}
-                      height={320}
-                      className="mx-auto max-h-80 rounded-lg object-contain"
-                    />
-                  </div>
-                </div>
-              ) : isQuickPending(detail) ? (
-                <div role="note" className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-                  <MessageCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                  {t("quickPendingHint")}
-                </div>
-              ) : detail.booking_source && detail.booking_source !== "guest" ? (
-                <p className="flex items-center gap-2 text-sm text-earth-700">
-                  <Zap className="h-4 w-4 text-earth-600" aria-hidden="true" />
-                  {t("bookingRecordedFrom", { source: sourceLabel(detail.booking_source) })}
-                </p>
-              ) : (
-                <div className="flex items-center gap-2 rounded-lg border border-dashed border-earth-200 p-4 text-sm text-earth-600">
-                  <ImageIcon className="h-5 w-5" />
-                  {t("noSlip")}
-                </div>
-              )}
-
-              {/* Attachments are saved per house, so a cart gets one panel per house. */}
-              {detailTarget.map((b) => (
-                <div key={b.id}>
-                  {detailIsGroup && (
-                    <p className="mb-1 text-xs font-medium text-earth-600">{b.room_name}</p>
-                  )}
-                  <BookingAttachments
-                    bookingId={b.id}
-                    onCountChange={handleAttachmentCountChange}
-                  />
-                </div>
-              ))}
-
-              {/* Booking Info */}
-              <div className="rounded-lg border bg-earth-50 p-4 space-y-2 text-sm">
-                <div className="flex items-center gap-2">
-                  <User className="h-4 w-4 text-earth-600" />
-                  <span className="font-medium text-earth-900">{detail.guest_name}</span>
-                </div>
-                {detail.guest_email && (
-                  <div className="flex items-center gap-2">
-                    <Mail className="h-4 w-4 text-earth-600" />
-                    <span className="text-earth-700">{detail.guest_email}</span>
-                  </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <Phone className="h-4 w-4 text-earth-600" />
-                  <a href={`tel:${detail.guest_phone}`} className="text-earth-700 underline-offset-4 hover:underline">
-                    {detail.guest_phone}
-                  </a>
-                </div>
-                {detail.guest_province && (
-                  <div className="flex items-center gap-2">
-                    <MapPin className="h-4 w-4 text-earth-600" />
-                    <span className="text-earth-700">{getProvinceLabel(detail.guest_province, locale)}</span>
-                  </div>
-                )}
-                {detail.notes && (
-                  <div className="flex items-start gap-2">
-                    <StickyNote className="mt-0.5 h-4 w-4 shrink-0 text-earth-600" aria-hidden />
-                    <span className="sr-only">{t("bookingNotes")}:</span>
-                    <span className="whitespace-pre-wrap break-words text-earth-700">{detail.notes}</span>
-                  </div>
-                )}
-                <div className="border-t border-earth-200 pt-2 mt-2 space-y-1">
-                  {detailIsGroup && !detailPerHouse && (
-                    <div className="flex justify-between">
-                      <span className="text-earth-600">{t("dates")}</span>
-                      <span>{fmtDateStr(detail.check_in, "d MMM yyyy", locale)} → {fmtDateStr(detail.check_out, "d MMM yyyy", locale)}</span>
-                    </div>
-                  )}
-                  {detailTarget.map((b) => (
-                    <div key={b.id} className={detailIsGroup ? "space-y-1 pt-1" : "space-y-1"}>
-                      {detailIsGroup ? (
-                        // The house's own price: total_price carries its share of
-                        // the cart promo, which the discount line takes off once.
-                        <div className="flex justify-between font-medium text-earth-900">
-                          <span>{b.room_name}</span>
-                          <span>฿{(b.total_price + (b.discount_amount ?? 0)).toLocaleString()}</span>
-                        </div>
-                      ) : (
-                        <div className="flex justify-between">
-                          <span className="text-earth-600">{t("room")}</span>
-                          <span className="font-medium">{b.room_name}</span>
-                        </div>
-                      )}
-                      {detailPerHouse && (
-                        <div className="flex flex-wrap gap-1.5">
-                          {renderStatusBadges(b)}
-                          {renderStayBadges(b)}
-                        </div>
-                      )}
-                      {(!detailIsGroup || detailPerHouse) && (
-                        <div className="flex justify-between">
-                          <span className="text-earth-600">{t("dates")}</span>
-                          <span>{fmtDateStr(b.check_in, "d MMM yyyy", locale)} → {fmtDateStr(b.check_out, "d MMM yyyy", locale)}</span>
-                        </div>
-                      )}
-                      <div className="flex justify-between">
-                        <span className="text-earth-600">{t("guests")}</span>
-                        {/* Headcount always leads: in stepper mode the label names only the
-                            EXTRA guests, so showing it alone would hide the real party size. */}
-                        <span>{b.num_guests}{b.guest_pricing_label ? ` (${b.guest_pricing_label})` : ""}</span>
-                      </div>
-                      {b.selected_options && b.selected_options.length > 0 && (
-                        <div>
-                          <span className="text-earth-600">{t("options")}</span>
-                          <div className="mt-1 space-y-0.5">
-                            {b.selected_options.map((o: { name: string; price: number }, i: number) => (
-                              <div key={i} className="flex justify-between text-xs">
-                                <span className="text-earth-700">{o.name}</span>
-                                <span className="font-medium text-brand">+฿{o.price.toLocaleString()}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                      {detailIsGroup && isChangeable(b) && renderChangeButton(b)}
-                    </div>
-                  ))}
-                  {/* Cart totals: a cart's deposit is split across its houses by
-                      price, so one house's share means nothing to the host. */}
-                  {detailMoney.discount > 0 && (
-                    <>
-                      <div className="flex justify-between text-sm">
-                        <span className="text-earth-600">{t("subtotal")}</span>
-                        <span className="font-medium text-earth-900">฿{(detailMoney.total + detailMoney.discount).toLocaleString()}</span>
-                      </div>
-                      <div className="flex justify-between text-sm">
-                        <span className="text-brand">{t("promoDiscount")}</span>
-                        <span className="font-medium text-brand">−฿{detailMoney.discount.toLocaleString()}</span>
-                      </div>
-                    </>
-                  )}
-                  <div className="flex justify-between">
-                    <span className="text-earth-600">{t("total")}</span>
-                    <span className="font-bold text-brand">฿{detailMoney.total.toLocaleString()}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-earth-600">{t("amountPaid")}</span>
-                    <span className="font-medium text-earth-900">฿{detailMoney.paid.toLocaleString()}</span>
-                  </div>
-                  {detailMoney.paid < detailMoney.total && (
-                    <div className="flex justify-between">
-                      <span className="text-amber-800">{t("balanceDue", { amount: "" }).replace(/[:\s฿]+$/, "")}</span>
-                      <span className="font-medium text-amber-800">฿{(detailMoney.total - detailMoney.paid).toLocaleString()}</span>
-                    </div>
-                  )}
-                </div>
-                {/* A cart goes by its group id, the one the guest's email and the host's LINE message show. */}
-                <p className="text-xs text-earth-600 pt-1">ID: {detail.group_id ?? detail.id}</p>
-              </div>
-
-              {/* Action buttons */}
-              {detailPending && (
-                <DialogFooter className="gap-2">
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setDetailDialogOpen(false);
-                      handleCancelClick(detailPending);
-                    }}
-                  >
-                    {t("cancel")}
-                  </Button>
-                  <Button
-                    className="hover:brightness-90 bg-brand"
-                    disabled={updatingStatus}
-                    onClick={() => {
-                      setDetailDialogOpen(false);
-                      setConfirmTarget(detailTarget);
-                    }}
-                  >
-                    {t("confirm")}
-                  </Button>
-                </DialogFooter>
-              )}
-              {detailCompletable.length > 0 && (
-                <DialogFooter>
-                  <Button
-                    className="hover:brightness-90 text-white bg-brand"
-                    onClick={() => {
-                      setDetailDialogOpen(false);
-                      handleCompleteClick(detailCompletable);
-                    }}
-                  >
-                    <CheckCircle2 className="mr-1 h-4 w-4" />
-                    {t("markCompleted")}
-                  </Button>
-                </DialogFooter>
-              )}
-              {!detailIsGroup && isChangeable(detail) && (
-                <DialogFooter>{renderChangeButton(detail)}</DialogFooter>
-              )}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Confirm check: the slip beside the amount the guest owed, and what confirming does. */}
-      <Dialog open={!!confirmTarget} onOpenChange={(open) => { if (!open && !updatingStatus) setConfirmTarget(null); }}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{t("confirmBookingTitle", { guest: confirmTarget?.[0]?.guest_name ?? "" })}</DialogTitle>
-            <DialogDescription>{t("confirmBookingCheck")}</DialogDescription>
-          </DialogHeader>
-          {confirmTarget?.[0] && (
-            <div className="space-y-3">
-              {confirmTarget[0].payment_slip_url ? (
-                <div className="rounded-xl border border-earth-200 bg-earth-50 p-2">
-                  <Image
-                    src={confirmTarget[0].payment_slip_url}
-                    alt={t("paymentSlip")}
-                    width={400}
-                    height={320}
-                    className="mx-auto max-h-64 w-auto rounded-lg object-contain"
-                  />
-                </div>
-              ) : isQuickPending(confirmTarget[0]) ? (
-                <div role="note" className="flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-800">
-                  <MessageCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                  {t("quickPendingHint")}
-                </div>
-              ) : null}
-              <div className="flex items-baseline justify-between gap-3 rounded-xl border border-earth-200 px-4 py-3">
-                <span className="text-sm text-earth-700">{t("confirmBookingAmount")}</span>
-                <span className="text-xl font-semibold tabular-nums text-earth-900">
-                  ฿{cartMoney(confirmTarget).paid.toLocaleString()}
-                </span>
-              </div>
-              <p className="text-sm text-earth-700">{t("confirmBookingEffects")}</p>
-              {hostPlanType === "commission" && (
-                <p className="text-sm text-amber-800">{t("confirmBookingCommission")}</p>
-              )}
-            </div>
-          )}
-          <DialogFooter className="flex gap-2 sm:justify-end">
-            <Button variant="outline" onClick={() => setConfirmTarget(null)} disabled={updatingStatus}>
-              {t("confirmBookingKeep")}
-            </Button>
-            <Button className="hover:brightness-90 bg-brand" onClick={handleConfirmBooking} disabled={updatingStatus}>
-              {updatingStatus && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
-              {t("confirmBookingButton")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Approving a date change moves the booking at once and emails the guest. */}
-      <Dialog open={!!approveTarget} onOpenChange={(open) => { if (!open && !submittingDateChange) setApproveTarget(null); }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t("dateChangeApproveTitle")}</DialogTitle>
-            <DialogDescription>{t("dateChangeApproveDesc")}</DialogDescription>
-          </DialogHeader>
-          {approveTarget && (
-            <div className="space-y-1 rounded-xl border border-earth-200 bg-earth-50 p-3 text-sm text-earth-800">
-              <p>
-                {t("dateChangeFrom")}: {fmtDateStr(approveTarget.old_check_in, "d MMM yyyy", locale)} → {fmtDateStr(approveTarget.old_check_out, "d MMM yyyy", locale)}
-              </p>
-              <p className="font-medium text-earth-900">
-                {t("dateChangeTo")}: {fmtDateStr(approveTarget.new_check_in, "d MMM yyyy", locale)} → {fmtDateStr(approveTarget.new_check_out, "d MMM yyyy", locale)}
-              </p>
-              {approveTarget.price_difference !== 0 && (
-                <p>
-                  {t("dateChangePriceDiff")}: {approveTarget.price_difference > 0 ? "+" : "−"}฿{Math.abs(approveTarget.price_difference).toLocaleString()}
-                </p>
-              )}
-            </div>
-          )}
-          <DialogFooter className="flex gap-2 sm:justify-end">
-            <Button variant="outline" onClick={() => setApproveTarget(null)} disabled={submittingDateChange}>
-              {t("dateChangeApproveKeep")}
-            </Button>
-            <Button
-              className="hover:brightness-90 bg-brand text-white"
-              onClick={() => approveTarget && handleApproveDateChange(approveTarget)}
-              disabled={submittingDateChange}
-            >
-              {submittingDateChange && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
-              {t("dateChangeApprove")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Cancel confirmation dialog */}
-      <Dialog open={cancelDialogOpen} onOpenChange={setCancelDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-red-500" />
-              {t("cancelConfirmTitle")}
-            </DialogTitle>
-            <DialogDescription>
-              {t("cancelConfirmDesc", { guest: cancelTarget?.guest_name || "" })}
-            </DialogDescription>
-          </DialogHeader>
-          {hostPlanType === "commission" && cancelTarget?.status === "confirmed" && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5">
-              <p className="text-xs text-amber-800">{t("cancelCommissionNotice")}</p>
-            </div>
-          )}
-          {cancelTarget?.group_id && (
-            <div className="rounded-lg border border-earth-200 bg-earth-50 px-3 py-2.5">
-              <p className="text-xs text-earth-900">{t(cancelTarget.guest_email ? "groupCancelNote" : "groupCancelNoteNoEmail")}</p>
-            </div>
-          )}
-          <div>
-            <Label htmlFor="cancel-reason">{t("cancelReason")}</Label>
-            <Textarea
-              id="cancel-reason"
-              value={cancelReason}
-              onChange={(e) => setCancelReason(e.target.value)}
-              placeholder={t("cancelReasonPlaceholder")}
-              rows={2}
-              className="mt-1"
-            />
-            {cancelTarget?.guest_email && (
-              <p className="mt-1 text-xs text-earth-600">{t("cancelReasonHint")}</p>
-            )}
-          </div>
-          <DialogFooter className="flex gap-2 sm:justify-end">
-            <Button
-              variant="outline"
-              onClick={() => setCancelDialogOpen(false)}
-              disabled={updatingStatus}
-            >
-              {t("cancelKeep")}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleConfirmCancel}
-              disabled={updatingStatus}
-            >
-              {updatingStatus && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
-              {t("cancelConfirmButton")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Date change reject dialog */}
-      <Dialog open={rejectDialogOpen} onOpenChange={setRejectDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <XCircle className="h-5 w-5 text-red-500" />
-              {t("dateChangeReject")}
-            </DialogTitle>
-          </DialogHeader>
-          <div>
-            <Label htmlFor="reject-reason">{t("dateChangeRejectReason")}</Label>
-            <Textarea
-              id="reject-reason"
-              value={rejectReason}
-              onChange={(e) => setRejectReason(e.target.value)}
-              placeholder={t("dateChangeRejectReasonPlaceholder")}
-              rows={2}
-              className="mt-1"
-            />
-          </div>
-          <DialogFooter className="flex gap-2 sm:justify-end">
-            <Button
-              variant="outline"
-              onClick={() => { setRejectDialogOpen(false); setRejectTarget(null); }}
-              disabled={submittingDateChange}
-            >
-              {tc("close")}
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleRejectDateChange}
-              disabled={submittingDateChange}
-            >
-              {submittingDateChange && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
-              {t("dateChangeReject")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Complete confirmation dialog */}
-      <Dialog open={completeDialogOpen} onOpenChange={setCompleteDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <CheckCircle2 className="h-5 w-5 text-brand" />
-              {t("completeConfirmTitle")}
-            </DialogTitle>
-            <DialogDescription>
-              {t("completeConfirmDesc", { guest: completeTarget?.[0]?.guest_name || "" })}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex gap-2 sm:justify-end">
-            <Button
-              variant="outline"
-              onClick={() => setCompleteDialogOpen(false)}
-            >
-              {tc("close")}
-            </Button>
-            <Button
-              className="hover:brightness-90 text-white bg-brand"
-              onClick={handleConfirmComplete}
-            >
-              <CheckCircle2 className="mr-1 h-4 w-4" />
-              {t("completeConfirmButton")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {question && (
+        <AskDialog
+          open={asking}
+          busy={busy}
+          onStay={() => {
+            setAsking(false);
+            focusNext.current = () => opener.current?.focus();
+          }}
+          onGo={goAhead}
+          {...wording(question)}
+        />
+      )}
     </div>
   );
 }
