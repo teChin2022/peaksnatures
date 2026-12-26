@@ -48,6 +48,7 @@ const booking = (over: Record<string, unknown> = {}) => ({
   id: BOOKING_ID,
   homestay_id: HOMESTAY_ID,
   room_id: "room-1",
+  group_id: null,
   status: "confirmed",
   guest_name: "Nok Suwan",
   guest_email: "Guest@Example.com",
@@ -132,7 +133,27 @@ describe("POST /api/bookings/cancel", () => {
       reject_reason: "Booking cancelled",
       updated_by: "Nok Suwan",
     });
-    expect(h.cancelRedemptionForBooking).toHaveBeenCalledWith(expect.anything(), BOOKING_ID, "Nok Suwan");
+    expect(h.cancelRedemptionForBooking).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ id: BOOKING_ID, group_id: null }),
+      "Nok Suwan",
+    );
+  });
+
+  it("says which cart the house was in, and only after the house is cancelled", async () => {
+    const supabase = mockClient({ tables: tables({ bookings: { data: booking({ group_id: "group-1" }) } }) });
+    h.cancelRedemptionForBooking.mockImplementation(async () => {
+      expect(supabase.builderFor("bookings", 1).update).toHaveBeenCalled();
+    });
+
+    const { status } = await readJson(await post({ booking_id: BOOKING_ID, guest_email: GUEST_EMAIL }));
+
+    expect(status).toBe(200);
+    expect(h.cancelRedemptionForBooking).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ id: BOOKING_ID, group_id: "group-1" }),
+      "Nok Suwan",
+    );
   });
 
   it("busts the availability and stats caches", async () => {

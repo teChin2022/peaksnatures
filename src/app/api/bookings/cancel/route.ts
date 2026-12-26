@@ -151,7 +151,7 @@ export async function POST(req: NextRequest) {
       .eq("status", "pending");
 
     // Cancel any pending recommender commission for this booking
-    await cancelRedemptionForBooking(supabase, booking_id, booking.guest_name);
+    await cancelRedemptionForBooking(supabase, booking, booking.guest_name);
 
     // Log + notify host in background
     after(async () => {

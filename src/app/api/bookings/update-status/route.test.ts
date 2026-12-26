@@ -260,13 +260,21 @@ describe("POST /api/bookings/update-status", () => {
       expect(h.deductCommission).toHaveBeenCalledWith("booking-2");
     });
 
-    it("cancels the recommender commission for every room in the cart", async () => {
-      mockClient({ tables: groupTables([{ id: "booking-2" }]) });
+    it("cancels the cart's one recommender commission after every room is cancelled", async () => {
+      const supabase = mockClient({ tables: groupTables([{ id: "booking-2" }]) });
+      h.cancelRedemptionForBooking.mockImplementation(async () => {
+        expect(supabase.builderFor("bookings", 3).in).toHaveBeenCalledWith("id", ["booking-2"]);
+      });
 
-      await post({ booking_id: BOOKING_ID, status: "cancelled" });
+      const { status } = await readJson(await post({ booking_id: BOOKING_ID, status: "cancelled" }));
 
-      expect(h.cancelRedemptionForBooking).toHaveBeenCalledWith(expect.anything(), BOOKING_ID, "Somchai");
-      expect(h.cancelRedemptionForBooking).toHaveBeenCalledWith(expect.anything(), "booking-2", "Somchai");
+      expect(status).toBe(200);
+      expect(h.cancelRedemptionForBooking).toHaveBeenCalledTimes(1);
+      expect(h.cancelRedemptionForBooking).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ id: BOOKING_ID, group_id: "group-1" }),
+        "Somchai",
+      );
     });
 
     it("returns every room it changed so the dashboard can update the whole cart", async () => {
