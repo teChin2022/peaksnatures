@@ -11,6 +11,11 @@ describe("slipErrorKey", () => {
     expect(slipErrorKey({ message: "Amount mismatch: expected ฿1500, got ฿150" })).toBe("amount");
   });
 
+  // It read as "check failed, use another slip", for a slip that only needed a few minutes.
+  it("tells a Bangkok Bank slip that is not ready from a refused one", () => {
+    expect(slipErrorKey({ message: "Bangkok Bank slips need a few minutes. Please try again shortly." })).toBe("pending");
+  });
+
   it("falls back to a general failure", () => {
     expect(slipErrorKey({ error: "Failed to update invoice" })).toBe("failed");
     expect(slipErrorKey(null)).toBe("failed");

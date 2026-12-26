@@ -43,12 +43,12 @@ describe("attentionItems", () => {
   });
 
   it.each([
-    [{ ok: false, lastRun: "2026-11-17T17:01:00Z", lastStatus: "failure" as const }, "Billing run failed", "Last tried today at 00:01"],
-    [{ ok: false, lastRun: "2026-11-15T17:01:00Z", lastStatus: "success" as const }, "Billing run is late", "Last ran Nov 16, 2026, 00:01"],
-    [{ ok: false, lastRun: null, lastStatus: null }, "Billing has never run", undefined],
-  ])("puts an unhealthy billing run first (%o → %s)", (cron, label, detail) => {
+    [{ ok: false, lastRun: "2026-11-17T17:01:00Z", lastStatus: "failure" as const }, "Billing run failed", "Last tried today at 00:01", "cron_billing_failure"],
+    [{ ok: false, lastRun: "2026-11-15T17:01:00Z", lastStatus: "success" as const }, "Billing run is late", "Last ran Nov 16, 2026, 00:01", "cron_billing_success"],
+    [{ ok: false, lastRun: null, lastStatus: null }, "Billing has never run", undefined, "cron_billing_success"],
+  ])("puts an unhealthy billing run first (%o → %s)", (cron, label, detail, event) => {
     const [first, second] = attentionItems({ ...healthy, pendingHosts: 1, cron });
-    expect(first).toEqual({ key: "cron", count: null, label, ...(detail && { detail }), href: "/admin/logs?entity_type=system" });
+    expect(first).toEqual({ key: "cron", count: null, label, ...(detail && { detail }), href: `/admin/logs?event_type=${event}` });
     expect(second).toMatchObject({ key: "hosts", label: "host to approve" });
   });
 });

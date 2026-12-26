@@ -3,7 +3,7 @@ import { StrictMode, act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ createClient: vi.fn() }));
+const h = vi.hoisted(() => ({ createClient: vi.fn(), logClientEvent: vi.fn() }));
 
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => key,
@@ -12,7 +12,7 @@ vi.mock("next-intl", () => ({
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/bookings", useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("next/image", () => ({ default: () => null }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: h.createClient }));
-vi.mock("@/lib/history-log-client", () => ({ logClientEvent: vi.fn() }));
+vi.mock("@/lib/history-log-client", () => ({ logClientEvent: h.logClientEvent }));
 
 import { createSupabaseMock } from "../../../../test/helpers/supabase";
 import BookingsPage from "./page";
@@ -107,6 +107,9 @@ const TABLES: Record<string, (calls: Call[]) => Result> = {
 let container: HTMLDivElement;
 let root: Root;
 
+/** From lg the list and the open booking are side by side. */
+const screenIs = (wide: boolean) => vi.stubGlobal("matchMedia", () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }));
+
 async function render(strict = false) {
   let hostReads = 0;
   h.createClient.mockReturnValue({
@@ -143,6 +146,7 @@ beforeEach(() => {
   document.body.append(container);
   root = createRoot(container);
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ urls: {} }) }));
+  screenIs(false);
 });
 
 afterEach(() => {
@@ -176,7 +180,7 @@ describe("BookingsPage tabs", () => {
   it("counts the date-change request in the pending tab's total", async () => {
     await render();
     const pendingTab = [...container.querySelectorAll("[role=tab]")].find((el) => el.textContent?.startsWith("pending"));
-    expect(pendingTab?.textContent).toContain("(2)"); // 1 pending + 1 date change on a confirmed booking
+    expect(pendingTab?.textContent).toBe("pending2"); // 1 pending + 1 date change on a confirmed booking
   });
 
   it("lists confirmed bookings from the server in the confirmed tab, with load more", async () => {
@@ -238,9 +242,9 @@ describe("BookingsPage search", () => {
   it("counts every tab under the search", async () => {
     await render();
     await search("Old Pending");
-    expect(tabText("allBookings")).toContain("(1)");
-    expect(tabText("pending")).toContain("(1)");
-    expect(tabText("confirmedTab")).toContain("(0)");
+    expect(tabText("allBookings")).toBe("allBookings1");
+    expect(tabText("pending")).toBe("pending1");
+    expect(tabText("confirmedTab")).toBe("confirmedTab0");
   });
 });
 
@@ -256,6 +260,23 @@ describe("BookingsPage: loading", () => {
 });
 
 // 2026-12-25: a quick booking can hold several houses; the host moves one without touching the rest.
+// The address is guest input: one that could not be decoded left the page on its loading screen for good.
+describe("BookingsPage: a malformed slip address on one booking", () => {
+  const saved = TABLES.bookings;
+  afterEach(() => void (TABLES.bookings = saved));
+
+  it("still shows every booking", async () => {
+    TABLES.bookings = (calls) => {
+      const answer = answerBookings(calls);
+      return { ...answer, data: (answer.data as typeof ALL | undefined)?.map((b) => (b.id === "c-0" ? { ...b, payment_slip_url: "https://x.test/payment-slips/%" } : b)) };
+    };
+    await render();
+    await openTab("allBookings");
+    expect(panelText()).toContain("Recent 0");
+    expect(panelText()).toContain("Recent 19");
+  });
+});
+
 describe("BookingsPage: a booking with several houses", () => {
   const HOUSES = [
     { id: "room-a", name: "บ้านริมน้ำ", price_per_night: 1500, max_guests: 4, homestay_id: "hs-1" },
@@ -279,7 +300,7 @@ describe("BookingsPage: a booking with several houses", () => {
     });
     try {
       await render();
-      await act(async () => buttons("viewDetails")[0].click());
+      await act(async () => container.querySelector<HTMLButtonElement>("#booking-grp-1")!.click());
     } finally {
       Object.assign(TABLES, saved);
     }
@@ -307,13 +328,224 @@ describe("BookingsPage: a booking with several houses", () => {
   });
 
   it.each([
-    ["promises no email when the host entered none", "", ["groupCancelNoteNoEmail"], ["groupCancelNote", "cancelReasonHint"]],
-    ["says the guest is emailed when there is an address", "a@example.com", ["groupCancelNote", "cancelReasonHint"], ["groupCancelNoteNoEmail"]],
+    ["promises no email when the host entered none", "", ["groupCancelNote"], ["cancelReasonHint"]],
+    ["says the guest is emailed when there is an address", "a@example.com", ["groupCancelNote", "cancelReasonHint"], []],
   ])("cancelling %s", async (_label, guest_email, shown, hidden) => {
     await openGroup({ booking_source: "agoda", guest_email });
-    await act(async () => buttons("cancel")[0].click());
+    await act(async () => buttons("cancelBooking")[0].click());
     const lines = [...document.querySelectorAll("[role=dialog] p")].map((p) => p.textContent);
     expect(lines).toEqual(expect.arrayContaining(shown));
     for (const key of hidden) expect(lines).not.toContain(key);
+  });
+});
+
+// Redesign 2026-12-26: the list only lists. Every decision is made in the open booking, and nothing is written before its question is answered.
+describe("BookingsPage: the open booking", () => {
+  const button = (text: string) => {
+    const found = [...document.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === text);
+    if (!found) throw new Error(`no button ${text}`);
+    return found;
+  };
+  const press = async (text: string) => {
+    await act(async () => button(text).click());
+    await act(async () => {});
+  };
+  const openRow = async (id: string) => act(async () => container.querySelector<HTMLButtonElement>(`#booking-${id}`)!.click());
+  const heading = () => container.querySelector("#booking-heading")?.textContent ?? null;
+  const posts = (path: string) => vi.mocked(fetch).mock.calls.filter(([url]) => url === path).map(([, init]) => JSON.parse(String(init?.body)));
+  const STATUS = "/api/bookings/update-status";
+
+  /** The route's answer; signing slips always answers. */
+  const answerWith = (ok: boolean, body: unknown) =>
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: url.includes("booking-slips") || ok, json: async () => (url.includes("booking-slips") ? { urls: {} } : body) })));
+
+  it.each([
+    ["booked on the site", { booking_source: "guest", payment_slip_hash: "hash" }, "typeWebsite", "typeWebsite"],
+    ["quick booked by the guest", { booking_source: "guest" }, "typeQuick", "typeQuick"],
+    ["recorded by the host", { booking_source: "booking_com", easyslip_verified: true }, "sourceBookingCom", "bookingRecordedFrom"],
+  ])("tags one %s, on its row and once opened", async (_type, over, onRow, opened) => {
+    const saved = TABLES.bookings;
+    TABLES.bookings = (calls) => {
+      const answer = saved(calls);
+      return { ...answer, data: (answer.data as object[] | undefined)?.map((b) => ({ ...b, ...over })) };
+    };
+    try {
+      await render();
+      const tag = (el: Element | null) => el?.querySelector("[data-booking-type]")?.textContent;
+      expect(tag(container.querySelector("#booking-p-old"))).toBe(onRow);
+      await openRow("p-old");
+      expect(tag(container.querySelector("article"))).toBe(opened);
+    } finally {
+      TABLES.bookings = saved;
+    }
+  });
+
+  it("keeps every decision out of the list", async () => {
+    await render();
+    expect(panelText()).toContain("Old Pending Guest");
+    for (const word of ["confirmBooking", "cancelBooking", "dateChangeApprove", "markCompleted"]) expect(container.textContent).not.toContain(word);
+  });
+
+  it("from lg opens the first booking beside the list, and the one that is tapped", async () => {
+    screenIs(true);
+    await render();
+    expect(heading()).toBe("Old Pending Guest");
+    await openRow("d-old");
+    expect(heading()).toBe("Date Change Guest");
+    expect(container.querySelector("#booking-d-old")?.getAttribute("aria-current")).toBe("true");
+    expect(panelText()).toContain("Old Pending Guest"); // the list stays
+  });
+
+  it("on phones opens nothing until a booking is tapped, and Back returns to its row", async () => {
+    await render();
+    expect(heading()).toBeNull();
+    await openRow("p-old");
+    expect(heading()).toBe("Old Pending Guest");
+    expect(document.activeElement?.id).toBe("booking-heading");
+    await act(async () => container.querySelector<HTMLButtonElement>("[aria-label=backToBookings]")!.click());
+    expect(heading()).toBeNull();
+    expect(document.activeElement?.id).toBe("booking-p-old");
+  });
+
+  it("asks before confirming, starts on the safe answer, then confirms and moves the totals", async () => {
+    screenIs(true);
+    answerWith(true, { member_ids: ["p-old"] });
+    await render();
+    await press("confirmBooking");
+    expect(document.activeElement?.textContent).toBe("confirmBookingKeep");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("฿1,500");
+    expect(posts(STATUS)).toEqual([]);
+
+    await press("confirmBookingButton");
+    expect(posts(STATUS)).toEqual([{ booking_id: "p-old", status: "confirmed", locale: "th" }]);
+    expect(panelText()).not.toContain("Old Pending Guest"); // out of Pending
+    expect(heading()).toBe("Old Pending Guest"); // still open, to show the result
+    expect(container.querySelector("article")?.textContent).toContain("statusConfirmed");
+    expect(tabText("pending")).toBe("pending1");
+    expect(tabText("confirmedTab")).toBe("confirmedTab22");
+  });
+
+  it("keeps the question open when the route refuses, and changes nothing", async () => {
+    screenIs(true);
+    answerWith(false, { error: "INVALID_STATUS" });
+    await render();
+    await press("confirmBooking");
+    await press("confirmBookingButton");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("confirmBookingTitle");
+    expect(tabText("pending")).toBe("pending2");
+    expect(panelText()).toContain("Old Pending Guest");
+  });
+
+  it("on phones goes back to the list once a booking is decided, with the reason sent along", async () => {
+    answerWith(true, { member_ids: ["p-old"] });
+    await render();
+    await openRow("p-old");
+    await press("cancelBooking");
+    const why = document.querySelector<HTMLTextAreaElement>("#decision-reason")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(why, " wrong amount ");
+      why.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await press("cancelConfirmButton");
+    expect(posts(STATUS)).toEqual([{ booking_id: "p-old", status: "cancelled", reason: "wrong amount", locale: "th" }]);
+    expect(heading()).toBeNull();
+    expect(panelText()).not.toContain("Old Pending Guest");
+  });
+
+  // Both routes log the decision themselves; logging it here too showed it twice in the admin Logs.
+  it("approves a date change through its route, which logs it", async () => {
+    screenIs(true);
+    answerWith(true, { success: true });
+    await render();
+    await openRow("d-old");
+    await press("dateChangeApprove");
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((b) => b.textContent === "dateChangeApprove")!.click());
+    expect(posts("/api/bookings/change-dates/approve")).toEqual([{ request_id: "dcr-1" }]);
+    expect(h.logClientEvent).not.toHaveBeenCalled();
+    expect(tabText("pending")).toBe("pending1");
+  });
+
+  it("rejects a date change with no reason when none was typed", async () => {
+    screenIs(true);
+    answerWith(true, { success: true });
+    await render();
+    await openRow("d-old");
+    await press("dateChangeReject");
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((b) => b.textContent === "dateChangeReject")!.click());
+    expect(posts("/api/bookings/change-dates/reject")).toEqual([{ request_id: "dcr-1" }]);
+    expect(h.logClientEvent).not.toHaveBeenCalled();
+    expect(container.querySelector("article")?.textContent).not.toContain("dateChangeRequest");
+  });
+
+  it("calls money unchecked while the booking waits, and paid once it is confirmed", async () => {
+    screenIs(true);
+    await render();
+    const open = () => container.querySelector("article")?.textContent ?? "";
+    expect(open()).toContain("paidUnchecked");
+    expect(open()).not.toContain("paidSoFar");
+    await openRow("d-old");
+    expect(open()).toContain("paidSoFar");
+  });
+
+  it("welcomes a host with no booking yet, and offers no tabs or filters", async () => {
+    const saved = TABLES.bookings;
+    TABLES.bookings = () => ({ data: [], count: 0 });
+    try {
+      await render();
+    } finally {
+      TABLES.bookings = saved;
+    }
+    expect(container.textContent).toContain("noBookingsYet");
+    expect(container.querySelector("[role=tab]")).toBeNull();
+    expect(container.querySelector("#booking-search")).toBeNull();
+  });
+
+  it("phone Back closes the slip, keeps the booking, and gives the focus back to the slip", async () => {
+    const saved = TABLES.bookings;
+    TABLES.bookings = () => ({ data: [{ ...booking("s-1", "Slip Guest", "pending", "2026-08-01"), payment_slip_url: "https://slips.test/a.jpg" }], count: 1 });
+    try {
+      await render();
+    } finally {
+      TABLES.bookings = saved;
+    }
+    await openRow("s-1");
+    await act(async () => container.querySelector<HTMLButtonElement>("#slip-button")!.click());
+    expect(document.querySelector("[role=dialog]")).not.toBeNull();
+    await act(async () => void window.dispatchEvent(new PopStateEvent("popstate")));
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(heading()).toBe("Slip Guest");
+    expect(document.activeElement?.id).toBe("slip-button");
+  });
+
+  // The stored value comes from the guest's browser, so only a link the server signed may be opened.
+  describe("the slip sent with a date change", () => {
+    const LINK = "#slip-dcr-1";
+    const withStored = async (payment_slip_url: string, urls: Record<string, string>) => {
+      const saved = TABLES.date_change_requests;
+      TABLES.date_change_requests = () => ({ data: [{ ...DATE_CHANGE, payment_slip_url }] });
+      vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ urls }) })));
+      try {
+        await render();
+      } finally {
+        TABLES.date_change_requests = saved;
+      }
+      await openRow("d-old");
+    };
+
+    it("opens from the request, and gives the focus back", async () => {
+      await withStored("pending/x/slip.jpg", { "dcr-1": "https://signed.test/a.jpg" });
+      expect(posts("/api/host/booking-slips")).toEqual([{ request_ids: ["dcr-1"] }]);
+      await act(async () => container.querySelector<HTMLButtonElement>(LINK)!.click());
+      expect(document.querySelector("[role=dialog]")?.textContent).toContain("paymentSlip");
+      await act(async () => void window.dispatchEvent(new PopStateEvent("popstate")));
+      expect(document.querySelector("[role=dialog]")).toBeNull();
+      expect(document.activeElement?.id).toBe("slip-dcr-1");
+    });
+
+    it("offers no link when the server signs nothing, whatever is stored", async () => {
+      await withStored("https://evil.test/a.jpg", {});
+      expect(container.querySelector("article")?.textContent).toContain("dateChangeRequest");
+      expect(container.querySelector(LINK)).toBeNull();
+    });
   });
 });

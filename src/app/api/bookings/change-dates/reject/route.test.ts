@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   createServiceRoleClient: vi.fn(),
   logEvent: vi.fn(),
   sendDateChangeEmailToGuest: vi.fn(),
+  afterCallbacks: [] as Array<() => unknown>,
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -21,7 +22,9 @@ vi.mock("@/lib/history-log", async (importOriginal) => ({
 }));
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
-  after: () => {},
+  after: (cb: () => unknown) => {
+    h.afterCallbacks.push(cb);
+  },
 }));
 
 const REQUEST = {
@@ -57,6 +60,7 @@ const rejected = (supabase: ReturnType<typeof mockClient>) =>
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
+  h.afterCallbacks.length = 0;
 });
 
 describe("POST /api/bookings/change-dates/reject", () => {
@@ -64,6 +68,20 @@ describe("POST /api/bookings/change-dates/reject", () => {
     const supabase = mockClient("user-1");
     expect((await reject()).status).toBe(200);
     expect(rejected(supabase)).toBe(true);
+  });
+
+  // The only record of the decision: the dashboard does not log it.
+  it("logs the rejection once, with the reason and who rejected it", async () => {
+    mockClient("user-1");
+    await POST(makeRequest("/api/bookings/change-dates/reject", { body: { request_id: "dcr-1", reason: "Fully booked" } }));
+    for (const cb of h.afterCallbacks) await cb();
+    expect(h.logEvent).toHaveBeenCalledTimes(1);
+    expect(h.logEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventType: "BOOKING_DATE_CHANGE_REJECTED", entityId: "bk-1", homestayId: "hs-1", actorType: "host", actorId: "user-1",
+        data: expect.objectContaining({ old_check_in: "2026-12-01", new_check_in: "2026-12-05", reason: "Fully booked" }),
+      }),
+    );
   });
 
   // Staff logins (migration 081): user-1 is not the owner here, only a staff row can let it in.

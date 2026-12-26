@@ -26,23 +26,29 @@ test.afterEach(() => {
 
 const H = T.dashboardHomestay;
 
-test("homestay: an edit shows the save bar, and saving writes it and clears the bar", async ({ page }) => {
+/** The page edits one topic at a time. */
+const openBasics = (page: Page) => page.locator("#topic-basic").click();
+
+test("homestay: an edit shows the save bar, and saving writes that topic only and clears the bar", async ({ page }) => {
   await session!.stubWrite("PATCH", /\/rest\/v1\/(homestays|hosts)\b/, () => ({ status: 204 }));
   await session!.stubWrite("POST", /\/api\/history-log$/, () => ({ body: { ok: true } }));
   await session!.stubWrite("POST", /\/api\/host\/refresh-guest-pages$/, () => ({ body: { success: true } }));
   await openDashboard(page, "/dashboard/homestay");
+  await openBasics(page);
 
   const tagline = page.locator("#homestay-tagline");
   await tagline.fill(`${await tagline.inputValue()} e2e`);
   const status = page.getByRole("status").filter({ hasText: H.unsavedChanges });
   await expect(status).toBeVisible();
 
-  await page.getByRole("button", { name: H.save }).click();
-  await expect(page.getByText(H.saved)).toBeVisible();
+  await page.getByRole("button", { name: H.save, exact: true }).click();
+  await expect(page.getByText(H.saved, { exact: true })).toBeVisible();
   await expect(status).toHaveCount(0);
 
   const homestayWrite = session!.writes.find((w) => w.key.endsWith("/homestays"));
   expect((homestayWrite?.body as { tagline?: string })?.tagline).toMatch(/ e2e$/);
+  expect(homestayWrite?.body).not.toHaveProperty("gallery");
+  expect(session!.writes.some((w) => w.key.endsWith("/hosts"))).toBe(false);
   // Guests read a cached page: a save must ask the server to clear it.
   expect(session!.writes.map((w) => w.key)).toContain("POST /api/host/refresh-guest-pages");
 });
@@ -52,6 +58,7 @@ test("homestay: leaving with unsaved edits asks first, by link and by Back", asy
   await clickNav(page, "/dashboard/homestay");
   await expect(page).toHaveURL(/\/dashboard\/homestay$/);
 
+  await openBasics(page);
   await page.locator("#homestay-tagline").fill("unsaved e2e edit");
 
   // A menu link: held, Stay keeps the page.
@@ -64,22 +71,34 @@ test("homestay: leaving with unsaved edits asks first, by link and by Back", asy
   await page.goBack();
   await expect(page.getByRole("dialog", { name: H.leaveTitle })).toBeVisible();
   await page.getByRole("button", { name: H.leaveConfirm }).click();
+  if (test.info().project.name === "phone") {
+    // The topic covers the list on a phone: Back closes it first, and the next one leaves.
+    await expect(page.locator("#topic-basic")).toBeFocused();
+    await expect(page).toHaveURL(/\/dashboard\/homestay$/);
+    await page.goBack();
+  }
   await expect(page).toHaveURL(/\/dashboard$/);
 });
 
 test("houses: a blank price is refused in place, with nothing written", async ({ page }) => {
   await openDashboard(page, "/dashboard/rooms");
   await page.getByRole("button", { name: T.dashboardRooms.addRoom }).first().click();
-  await page.locator("#rooms-roomName").fill("e2e house");
+  await page.locator("#house-name").fill("e2e house");
   await page.getByRole("button", { name: T.dashboardRooms.createRoom }).click();
 
   await expect(page.getByText(T.dashboardRooms.errorPrice)).toBeVisible();
-  await expect(page.locator("#room-price")).toBeFocused();
-  await expect(page.locator("#room-price")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#house-price")).toBeFocused();
+  await expect(page.locator("#house-price")).toHaveAttribute("aria-invalid", "true");
 
-  // Closing with the typed name asks before dropping it.
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog", { name: T.dashboardRooms.discardTitle })).toBeVisible();
+  // Back with the typed name asks before dropping it; staying keeps it, and the next Back asks again.
+  await page.goBack();
+  await expect(page.getByRole("dialog", { name: T.dashboardRooms.leaveTitle })).toBeVisible();
+  await page.getByRole("button", { name: T.dashboardRooms.leaveStay }).click();
+  await expect(page.locator("#house-name")).toHaveValue("e2e house");
+  await page.goBack();
+  await page.getByRole("button", { name: T.dashboardRooms.leaveConfirm }).click();
+  await expect(page.locator("#house-name")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/dashboard\/rooms$/);
 });
 
 /**
@@ -97,6 +116,15 @@ async function showRowsAsPending(page: Page) {
   });
 }
 
+/** Opens the first booking of the list; skips when the test host has none. Its buttons live in the open booking, not in the list. */
+async function openFirstBooking(page: Page) {
+  const first = page.locator("[role=tabpanel][data-state=active] button[id^=booking-]").first();
+  await first.waitFor({ timeout: 20_000 }).catch(() => {});
+  test.skip((await first.count()) === 0, "The test host has no booking at all.");
+  await first.click();
+  await expect(page.locator("#booking-heading")).toBeVisible();
+}
+
 test("bookings: confirming shows the amount to check first, then confirms", async ({ page }) => {
   await session!.stubWrite("POST", /\/api\/bookings\/update-status$/, (request) => ({
     body: { member_ids: [(request.postDataJSON() as { booking_id: string }).booking_id] },
@@ -104,15 +132,11 @@ test("bookings: confirming shows the amount to check first, then confirms", asyn
   await showRowsAsPending(page);
   await openDashboard(page, "/dashboard/bookings?tab=all");
 
-  const panel = page.locator("[role=tabpanel][data-state=active]");
-  // The tab panel only exists once loaded: wait for a card, not for the skeleton to go.
-  await panel.getByRole("button", { name: T.dashboard.viewDetails }).first().waitFor({ timeout: 20_000 }).catch(() => {});
-  const confirm = panel.getByRole("button", { name: T.dashboard.confirm, exact: true });
-  test.skip((await confirm.count()) === 0, "The test host has no booking at all.");
-  await confirm.first().click();
+  const D = T.dashboard;
+  await openFirstBooking(page);
+  await page.getByRole("button", { name: D.confirmBooking, exact: true }).click();
 
   // Confirming is irreversible, so it first shows the amount to check against the bank.
-  const D = T.dashboard;
   const check = page.getByRole("dialog").filter({ hasText: D.confirmBookingAmount });
   await expect(check).toBeVisible();
   await expect(check.getByText(D.confirmBookingEffects)).toBeVisible();
@@ -128,15 +152,23 @@ test("bookings: confirming shows the amount to check first, then confirms", asyn
 test("bookings: closing the confirm check writes nothing", async ({ page }) => {
   await showRowsAsPending(page);
   await openDashboard(page, "/dashboard/bookings?tab=all");
-  const panel = page.locator("[role=tabpanel][data-state=active]");
-  await panel.getByRole("button", { name: T.dashboard.viewDetails }).first().waitFor({ timeout: 20_000 }).catch(() => {});
-  const confirm = panel.getByRole("button", { name: T.dashboard.confirm, exact: true });
-  test.skip((await confirm.count()) === 0, "The test host has no booking at all.");
-
-  await confirm.first().click();
+  await openFirstBooking(page);
+  await page.getByRole("button", { name: T.dashboard.confirmBooking, exact: true }).click();
   await page.getByRole("button", { name: T.dashboard.confirmBookingKeep }).click();
   await expect(page.getByRole("dialog")).toBeHidden();
   expect(session!.writes).toEqual([]);
+});
+
+test("bookings: on phones a booking takes the list's place, and Back brings the list back", async ({ page }) => {
+  await openDashboard(page, "/dashboard/bookings?tab=all");
+  await openFirstBooking(page);
+  const search = page.getByRole("searchbox", { name: T.dashboard.searchLabel });
+  if ((page.viewportSize()?.width ?? 0) >= 1024) return expect(search).toBeVisible(); // side by side
+  await expect(search).toBeHidden();
+  await page.goBack();
+  await expect(search).toBeVisible();
+  await expect(page.locator("#booking-heading")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/dashboard\/bookings/);
 });
 
 /** The Bangkok calendar day `days` from today (the browser's timezone), as YYYY-MM-DD. */
@@ -169,11 +201,7 @@ test("bookings: the host moves a booking they entered to new dates at a new pric
   await openDashboard(page, "/dashboard/bookings?tab=all");
 
   const D = T.dashboard;
-  const panel = page.locator("[role=tabpanel][data-state=active]");
-  const details = panel.getByRole("button", { name: D.viewDetails });
-  await details.first().waitFor({ timeout: 20_000 }).catch(() => {});
-  test.skip((await details.count()) === 0, "The test host has no booking at all.");
-  await details.first().click();
+  await openFirstBooking(page);
 
   await page.getByRole("button", { name: D.changeBookingButton }).click();
   const dialog = page.getByRole("dialog", { name: D.changeBookingTitle });
@@ -186,6 +214,10 @@ test("bookings: the host moves a booking they entered to new dates at a new pric
   const price = dialog.locator("#cb-price");
   const newPrice = Number(await price.inputValue()) + 1000;
   await price.fill(String(newPrice));
+  // Once moved, the page reads the booking and the list again: what is stored may differ from what was sent.
+  const reread = [/[?&]id=eq\./, /[?&]limit=20/].map((part) =>
+    page.waitForResponse((r) => r.url().includes("/rest/v1/bookings?") && part.test(r.url())),
+  );
   await save.click();
 
   await expect(page.getByText(D.changeBookingSuccess)).toBeVisible();
@@ -195,6 +227,7 @@ test("bookings: the host moves a booking they entered to new dates at a new pric
     new_check_out: newCheckOut,
     total_price: newPrice,
   });
+  await Promise.all(reread);
 });
 
 // A failed read used to look like an empty day or an all-free month.
@@ -212,16 +245,38 @@ for (const [name, path] of [
   });
 }
 
-test("houses: a season typed but not added stops Save and says so", async ({ page }) => {
+/** Opens the test host's first house; skips when it has none. */
+async function openFirstHouse(page: Page) {
   await openDashboard(page, "/dashboard/rooms");
-  await page.getByRole("button", { name: T.dashboardRooms.addRoom }).first().click();
-  await page.locator("#rooms-roomName").fill("e2e house");
-  await page.locator("#room-price").fill("1500");
-  await page.locator("#rooms-seasonPrice").fill("2500"); // never pressed "เพิ่มช่วงราคา"
-  await page.getByRole("button", { name: T.dashboardRooms.createRoom }).click();
+  const first = page.locator("li button[id^=house-]").first();
+  await first.waitFor({ timeout: 20_000 }).catch(() => {});
+  test.skip((await first.count()) === 0, "The test host has no house.");
+  await first.click();
+  await expect(page.locator("#house-heading")).toBeVisible();
+}
 
-  await expect(page.getByRole("alert").filter({ hasText: T.dashboardRooms.seasonalPricing })).toBeVisible();
-  await expect(page.getByRole("dialog", { name: T.dashboardRooms.addRoom })).toBeVisible(); // not closed, nothing written
+test("houses: a season is refused until it has its days, and leaving it unsaved asks first", async ({ page }) => {
+  const R = T.dashboardRooms;
+  await openFirstHouse(page);
+  await page.locator("#row-season-new").click();
+  await page.locator("#house-name").fill("e2e season");
+  await page.locator("#house-price").fill("2500");
+  await page.getByRole("button", { name: T.common.save, exact: true }).click();
+  await expect(page.getByText(R.errorSeasonDates)).toBeVisible();
+
+  // Two taps in the one calendar: the first day, then the last, which closes it.
+  await page.locator("#house-start").click();
+  const day = (n: number) => page.getByRole("gridcell").getByRole("button").nth(n);
+  await day(9).click();
+  await day(11).click();
+  await expect(page.getByRole("grid")).toHaveCount(0);
+  await expect(page.getByText(R.errorSeasonDates)).toHaveCount(0);
+
+  await page.goBack();
+  await expect(page.getByRole("dialog", { name: R.leaveTitle })).toBeVisible();
+  await page.getByRole("button", { name: R.leaveConfirm }).click();
+  await expect(page.locator("#house-price")).toHaveCount(0);
+  expect(session!.blockedWrites).toEqual([]);
 });
 
 test("bookings: search finds a booking by its code, and filters run on the server", async ({ page }) => {
@@ -234,8 +289,9 @@ test("bookings: search finds a booking by its code, and filters run on the serve
   const panel = page.locator("[role=tabpanel][data-state=active]");
   await expect(panel.locator(".animate-pulse")).toHaveCount(0);
 
-  const idLine = (await panel.getByText(/ID: [0-9a-f]{8}…/).first().textContent().catch(() => null)) ?? "";
-  const code = /ID: ([0-9a-f]{8})…/.exec(idLine)?.[1];
+  // The code is the first 8 characters of the booking's (or its cart's) id, which the row carries.
+  const rowId = await panel.locator("button[id^=booking-]").first().getAttribute("id", { timeout: 20_000 }).catch(() => null);
+  const code = rowId?.slice("booking-".length, "booking-".length + 8);
   test.skip(!code, "The test host has no booking to search for.");
 
   const D = T.dashboard;
@@ -243,26 +299,23 @@ test("bookings: search finds a booking by its code, and filters run on the serve
   await page.getByRole("searchbox", { name: D.searchLabel }).fill(code!);
   await expect(resultLine).toBeVisible();
   expect(Number(/\d+/.exec((await resultLine.textContent()) ?? "")?.[0])).toBeGreaterThanOrEqual(1);
-  await expect(panel.getByText(`ID: ${code}…`).first()).toBeVisible();
+  await expect(panel.locator(`button[id^="booking-${code}"]`).first()).toBeVisible();
 
   // Pending searches its statuses and its date-change bookings in one request.
   await page.getByRole("tab", { name: new RegExp(`^${D.pending}`) }).click();
   await expect(resultLine).toBeVisible();
 
   await page.getByRole("tab", { name: new RegExp(`^${D.allBookings}`) }).click();
-  await page.getByRole("button", { name: D.clearFilters }).first().click();
-  const sheetButton = page.getByRole("button", { name: new RegExp(`^${D.filtersButton}`) });
-  const inSheet = await sheetButton.isVisible(); // phones: the fields sit in a bottom sheet
-  if (inSheet) await sheetButton.click();
+  await page.getByRole("searchbox", { name: D.searchLabel }).fill("");
+  // The fields sit behind the button: a panel beside the open booking, a bottom sheet on phones.
+  await page.locator("#booking-filters").click();
   await page.getByRole("combobox", { name: D.filterSourceLabel }).click();
   await page.getByRole("option", { name: D.filterSourceQuick }).click();
   await page.getByRole("combobox", { name: D.filterStatus }).click();
   await page.getByRole("option", { name: D.pending, exact: true }).click();
   await page.screenshot({ path: test.info().outputPath("filters-open.png") });
-  if (inSheet) {
-    await page.getByRole("button", { name: new RegExp(D.filtersShowResults.replace("{count}", "\\d+")) }).click();
-    await expect(page.getByRole("dialog")).toBeHidden();
-  }
+  await page.getByRole("button", { name: new RegExp(D.filtersShowResults.replace("{count}", "\\d+")) }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
 
   await expect(page.getByRole("button", { name: D.removeFilter.replace("{name}", D.filterSourceQuick) })).toBeVisible();
   await expect(page.getByRole("button", { name: D.removeFilter.replace("{name}", D.pending) })).toBeVisible();
@@ -287,16 +340,14 @@ test("houses: a house with bookings still to come cannot be deleted, and nothing
       ? route.fulfill({ status: 200, headers: { "content-range": "*/2", "access-control-expose-headers": "content-range" } })
       : route.fallback(),
   );
-  await openDashboard(page, "/dashboard/rooms");
-  const deletes = page.getByRole("button", { name: new RegExp(`^${T.common.delete} `) });
-  await deletes.first().waitFor({ timeout: 20_000 }).catch(() => {});
-  test.skip((await deletes.count()) === 0, "The test host has no house.");
-
-  await deletes.first().click();
-  const blocked = page.getByRole("dialog", { name: R.deleteBlockedTitle });
+  await openFirstHouse(page);
+  const name = (await page.locator("#house-heading").textContent())!;
+  await page.getByRole("button", { name: R.deleteHouse }).click();
+  const blocked = page.getByRole("dialog", { name: R.deleteBlockedTitle.replace("{name}", name) });
   await expect(blocked).toBeVisible();
-  await expect(blocked).toContainText(R.deleteBlockedDesc.replace("{count}", "2").slice(0, 30));
+  await expect(blocked).toContainText("2");
   await expect(blocked.getByRole("button", { name: T.common.delete })).toHaveCount(0);
-  await blocked.getByRole("button", { name: T.common.close }).click();
+  await blocked.getByRole("button", { name: R.goBack, exact: true }).click();
+  await expect(blocked).toHaveCount(0);
   expect(session!.blockedWrites).toEqual([]);
 });

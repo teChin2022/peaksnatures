@@ -2,18 +2,19 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DemandPanel, type DemandPanelLabels } from "./demand-panel";
+import { DemandPanel } from "./demand-panel";
+
+// Keys stand in for the copy: this tests which rows show, not their wording.
+vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key, useLocale: () => "th" }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-const labels = new Proxy({}, { get: (_t, key) => (key === "stages" ? new Proxy({}, { get: (_s, k) => String(k) }) : key === "ranges" ? { d7: "7", d30: "30", d90: "90" } : String(key)) }) as DemandPanelLabels;
 
 let container: HTMLDivElement;
 let root: Root;
 
 async function render(response: { ok: boolean; json?: () => Promise<unknown> }) {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
-  await act(async () => root.render(createElement(DemandPanel, { endpoint: "/api/host/demand", labels, locale: "th" })));
+  await act(async () => root.render(createElement(DemandPanel, { endpoint: "/api/host/demand" })));
   await act(async () => {});
 }
 
@@ -33,13 +34,13 @@ afterEach(() => {
 describe("DemandPanel", () => {
   it("says the data did not load when the request fails", async () => {
     await render({ ok: false });
-    expect(container.querySelector("[role=alert]")?.textContent).toBe("error");
-    expect(container.textContent).not.toContain("empty");
+    expect(container.querySelector("[role=alert]")?.textContent).toBe("demandError");
+    expect(container.textContent).not.toContain("demandEmpty");
   });
 
   it("says there is no demand yet when the request works but is empty", async () => {
     await render({ ok: true, json: async () => ({ funnel: [], topDates: [] }) });
-    expect(container.textContent).toContain("empty");
+    expect(container.textContent).toContain("demandEmpty");
     expect(container.querySelector("[role=alert]")).toBeNull();
   });
 });
@@ -48,7 +49,7 @@ describe("DemandPanel: range buttons", () => {
   it("expose which range is chosen", async () => {
     await render({ ok: true, json: async () => ({ funnel: [], topDates: [] }) });
     const pressed = [...container.querySelectorAll("button[aria-pressed=true]")].map((b) => b.textContent);
-    expect(pressed).toEqual(["30"]);
+    expect(pressed).toEqual(["demandRange30"]);
   });
 });
 
@@ -67,21 +68,40 @@ describe("DemandPanel: slip and quick bookings", () => {
 
   it("compares bookings with the payment page, and gives the slip row no drop-off", async () => {
     await render({ ok: true, json: async () => funnel(10) });
-    expect(row("booking_submitted")).toBe("booking_submitted15-25%");
-    expect(row("slip_uploaded")).toBe("slip_uploaded5");
+    expect(row("demandStageDone")).toBe("demandStageDone15−25%");
+    expect(row("demandStageSlip")).toBe("demandStageSlip5");
   });
 
   it("splits bookings into standard and quick", async () => {
     await render({ ok: true, json: async () => funnel(10) });
-    expect(row("bookedStandard")).toBe("bookedStandard5");
-    expect(row("bookedQuick")).toBe("bookedQuick10");
+    expect(row("demandBookedStandard")).toBe("demandBookedStandard5");
+    expect(row("demandBookedQuick")).toBe("demandBookedQuick10");
   });
 
   it("shows no split when there were no quick bookings, or the count is unknown", async () => {
     for (const quick of [0, null]) {
       await render({ ok: true, json: async () => funnel(quick) });
-      expect(row("bookedQuick")).toBeUndefined();
-      expect(row("bookedStandard")).toBeUndefined();
+      expect(row("demandBookedQuick")).toBeUndefined();
+      expect(row("demandBookedStandard")).toBeUndefined();
     }
+  });
+});
+
+// Amber is demand the host had no house for: the share, and how many.
+describe("DemandPanel: requested dates", () => {
+  it("shows how much of a date's demand found no house", async () => {
+    await render({
+      ok: true,
+      json: async () => ({
+        funnel: [{ stage: "page_view", sessions: 100 }],
+        topDates: [{ date: "2026-12-31", requested: 20, unavailable: 5 }, { date: "2027-01-01", requested: 10, unavailable: 0 }],
+        totals: { sessions: 100, conversions: 0, lostDemand: 5, conversionPct: 0, quickConversions: 0 },
+      }),
+    });
+    const row = (label: string) => [...container.querySelectorAll("span")].find((s) => s.textContent === label)!.parentElement!;
+    expect(row("31 ธ.ค.").textContent).toBe("31 ธ.ค.205 demandSoldOut");
+    expect(row("31 ธ.ค.").querySelector<HTMLElement>(".bg-amber-600")?.style.width).toBe("25%");
+    expect(row("1 ม.ค.").textContent).toBe("1 ม.ค.10");
+    expect(row("1 ม.ค.").querySelector(".bg-amber-600")).toBeNull();
   });
 });

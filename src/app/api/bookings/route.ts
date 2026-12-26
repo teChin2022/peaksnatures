@@ -20,6 +20,7 @@ import { isHostBlocked } from "@/lib/plan-expiry";
 import { computeCommissionAmount, computePromoDiscount, evaluatePromoCode } from "@/lib/promo-codes";
 import { guardGuestBookingMode, quickBookingRateLimit } from "./guest-quick";
 import { claimVerifiedSlip, releaseVerifiedSlip } from "@/lib/verified-slips";
+import { guestSlipPath } from "@/lib/slip-path";
 import { isHostApproved } from "@/lib/public-host";
 
 const bookingSchema = z.object({
@@ -411,7 +412,7 @@ export async function POST(req: NextRequest) {
         p_easyslip_verified: verified,
         p_payment_slip_hash: data.slip_hash ?? null,
         p_slip_trans_ref: data.slip_trans_ref || null,
-        p_payment_slip_url: data.payment_slip_url || null,
+        p_payment_slip_url: guestSlipPath(data.payment_slip_url),
         p_easyslip_response: data.easyslip_response || null,
         p_session_id: data.session_id || null,
         p_notes: data.notes || null,

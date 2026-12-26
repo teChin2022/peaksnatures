@@ -2,7 +2,8 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { IncomeChart, axisTicks, type IncomeBar } from "./income-chart";
+import { axisTicks } from "@/components/month-bar-chart";
+import { IncomeChart, type IncomeBar } from "./income-chart";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

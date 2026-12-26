@@ -4,12 +4,16 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSupabaseMock, type QueryResponse } from "../../../../test/helpers/supabase";
 
-const h = vi.hoisted(() => ({ createClient: vi.fn(), refreshGuestPages: vi.fn() }));
+const h = vi.hoisted(() => ({
+  createClient: vi.fn(), refreshGuestPages: vi.fn(), logClientEvent: vi.fn(),
+  toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() },
+}));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key, useLocale: () => "th" }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/rooms", useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("next/image", () => ({ default: () => null }));
+vi.mock("sonner", () => ({ toast: h.toast }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: h.createClient }));
-vi.mock("@/lib/history-log-client", () => ({ logClientEvent: vi.fn() }));
+vi.mock("@/lib/history-log-client", () => ({ logClientEvent: h.logClientEvent }));
 vi.mock("@/lib/refresh-guest-pages", () => ({ refreshGuestPages: h.refreshGuestPages }));
 
 import Page from "./page";
@@ -19,13 +23,53 @@ import Page from "./page";
 let container: HTMLDivElement;
 let root: Root;
 
+/** From lg a house's rows and the open one are side by side. */
+const screenIs = (wide: boolean) => vi.stubGlobal("matchMedia", () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }));
+
 async function render(tables: Record<string, QueryResponse | QueryResponse[]>) {
-  h.createClient.mockReturnValue(createSupabaseMock({ user: { id: "owner-1" }, tables: { hosts: { data: { id: "host-1", name: "Doi" } }, ...tables } }));
+  const client = createSupabaseMock({ user: { id: "owner-1" }, tables: { hosts: { data: { id: "host-1", name: "Doi" } }, homestays: { data: { id: "hs-1" } }, ...tables } });
+  h.createClient.mockReturnValue(client);
   await act(async () => root.render(createElement(Page)));
   await act(async () => {});
+  return client;
 }
 
+const season = { id: "high", room_id: "a", name: "High", start_date: "2026-12-01", end_date: "2026-12-31", price_per_night: 2500 };
+const option = (id: string, room_id: string, name: string) => ({ id, room_id, name, price: 100, pricing_type: "per_night", is_active: true, sort_order: 0 });
+const house = (id: string, more = {}) => ({
+  id, homestay_id: "hs-1", name: `Baan ${id}`, description: null, price_per_night: 1500, max_guests: 2, quantity: 1, images: ["1.jpg"], is_active: true,
+  room_seasonal_prices: [], room_special_prices: [], room_options: [], room_guest_pricing: [], ...more,
+});
+const HOUSES = { data: [house("a", { room_seasonal_prices: [season], room_options: [option("tea", "a", "Tea")] }), house("b", { room_options: [option("old", "b", "Old")] })] };
+
+/** Dialogs are drawn outside the page, so everything is looked up in the whole document. */
+const el = (id: string) => document.getElementById(id) as HTMLInputElement;
+const click = async (target: Element | null | undefined, what: string) => {
+  if (!target) throw new Error(`no "${what}"`);
+  await act(async () => (target as HTMLElement).click());
+  await act(async () => {});
+};
+const open = (id: string) => click(el(id), id);
+const press = (name: string) =>
+  click([...document.querySelectorAll("button")].findLast((b) => b.textContent?.trim() === name || b.getAttribute("aria-label") === name), name);
+const type = (id: string, value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el(id), value);
+    el(id).dispatchEvent(new Event("input", { bubbles: true }));
+  });
+/** What was written, in order: the table, then the row (or the ids, for a delete). */
+const writes = (client: Awaited<ReturnType<typeof render>>) =>
+  client.calls.flatMap(({ table, builder }) =>
+    (["insert", "update", "delete"] as const).flatMap((verb) =>
+      (builder[verb] as ReturnType<typeof vi.fn>).mock.calls.map(([row]) => [`${verb} ${table}`, row ?? (builder.eq as ReturnType<typeof vi.fn>).mock.calls[0]?.[1] ?? (builder.in as ReturnType<typeof vi.fn>).mock.calls[0]?.[1]]),
+    ),
+  );
+
 beforeEach(() => {
+  vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-26T03:00:00Z") });
+  vi.stubGlobal("scrollTo", vi.fn());
+  screenIs(true);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -34,75 +78,241 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.useRealTimers();
 });
 
 // A failed load used to show "no houses yet, add your first one".
 describe("RoomsPage: when loading fails", () => {
   it("says the page did not load, not that there are no houses", async () => {
-    await render({ homestays: { data: { id: "hs-1" } }, rooms: { error: { message: "boom" } } });
+    await render({ rooms: { error: { message: "boom" } } });
     expect(container.querySelector("[role=alert]")).not.toBeNull();
     expect(container.textContent).not.toContain("noRooms");
   });
 
   it("still shows the empty state when there really are no houses", async () => {
-    await render({ homestays: { data: { id: "hs-1" } }, rooms: { data: [] } });
+    await render({ rooms: { data: [] } });
     expect(container.querySelector("[role=alert]")).toBeNull();
-  });
-});
-
-// Prices are written from the browser, so the page asks the server to clear the guests' cached copy.
-describe("RoomsPage: guests see a change at once", () => {
-  const house = { id: "room-1", homestay_id: "hs-1", name: "Baan", price_per_night: 1500, max_guests: 2, quantity: 1, images: [], is_active: true };
-  const season = { id: "season-1", room_id: "room-1", name: "High", start_date: "2026-12-01", end_date: "2026-12-31", price_per_night: 2500 };
-  const list = { data: [{ ...house, room_seasonal_prices: [season], room_special_prices: [], room_options: [], room_guest_pricing: [] }] };
-  const click = async (find: () => Element | null | undefined) => {
-    const el = find();
-    if (!el) throw new Error("control not found");
-    await act(async () => (el as HTMLElement).click());
-    await act(async () => {});
-  };
-  const labelled = (label: string) => () => document.querySelector(`[aria-label="${label}"]`);
-  const button = (text: string) => () => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text);
-
-  it("after a house's price is saved", async () => {
-    await render({ homestays: { data: { id: "hs-1" } }, rooms: [list, {}, list] });
-    expect(h.refreshGuestPages).not.toHaveBeenCalled(); // only a change clears the cache, not a visit
-    await click(labelled("edit Baan"));
-    await click(button("saveRoom"));
-    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+    expect(container.textContent).toContain("noRoomsHint");
   });
 
-  it("not when the save fails", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    await render({ homestays: { data: { id: "hs-1" } }, rooms: [list, { error: { message: "boom" } }] });
-    await click(labelled("edit Baan"));
-    await click(button("saveRoom"));
-    expect(h.refreshGuestPages).not.toHaveBeenCalled();
-  });
-
-  it("after a season price is deleted", async () => {
-    await render({ homestays: { data: { id: "hs-1" } }, rooms: list, room_seasonal_prices: {} });
-    await click(labelled("edit Baan"));
-    await click(labelled("delete High"));
-    await click(button("delete"));
-    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
-  });
-
-  // The cheapest open house sets the "from" price.
-  it("after a house is closed for booking", async () => {
-    await render({ homestays: { data: { id: "hs-1" } }, rooms: [list, {}] });
-    await click(labelled("openForBooking: Baan"));
-    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+  it("sends a host without a homestay to create it first", async () => {
+    await render({ homestays: { data: null } });
+    expect(container.textContent).toContain("noHomestay");
+    expect(container.querySelector("a")?.getAttribute("href")).toBe("/dashboard/homestay");
   });
 });
 
 // RLS filters the host by the session, so the host read does not wait for getUser().
-describe("Page: loading", () => {
-  it("asks for the host without waiting for getUser()", async () => {
-    const client = createSupabaseMock({ user: { id: "owner-1" } });
-    client.auth.getUser.mockReturnValue(new Promise(() => {}));
-    h.createClient.mockReturnValue(client);
-    await act(async () => root.render(createElement(Page)));
-    expect(client.from).toHaveBeenCalledWith("hosts");
+it("asks for the host without waiting for getUser()", async () => {
+  const client = createSupabaseMock({ user: { id: "owner-1" } });
+  client.auth.getUser.mockReturnValue(new Promise(() => {}));
+  h.createClient.mockReturnValue(client);
+  await act(async () => root.render(createElement(Page)));
+  expect(client.from).toHaveBeenCalledWith("hosts");
+});
+
+describe("RoomsPage: the list", () => {
+  it("shows the price guests see tonight, not the normal one", async () => {
+    await render({ rooms: HOUSES });
+    expect(el("house-a").textContent).toContain("฿2,500");
+    expect(el("house-b").textContent).toContain("฿1,500");
+  });
+
+  // The cheapest open house sets the "from" price.
+  it("closes a house at once, and guests see it at once", async () => {
+    const client = await render({ rooms: HOUSES });
+    expect(h.refreshGuestPages).not.toHaveBeenCalled(); // only a change clears the cache, not a visit
+    await press("openForBooking: Baan a");
+    expect(writes(client)).toEqual([["update rooms", { is_active: false, updated_by: "Doi" }]]);
+    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("RoomsPage: a new house", () => {
+  it("is created closed, and its page says so", async () => {
+    const client = await render({ rooms: [{ data: [] }, { data: { id: "n" } }, { data: [house("n", { is_active: false, images: [] })] }] });
+    await press("addRoom");
+    await type("house-name", " Baan n ");
+    await type("house-price", "1200");
+    await press("createRoom");
+    expect(writes(client)).toEqual([
+      ["insert rooms", { homestay_id: "hs-1", name: "Baan n", price_per_night: 1200, max_guests: 2, quantity: 1, images: [], is_active: false, created_by: "Doi" }],
+    ]);
+    expect(el("house-heading").textContent).toBe("Baan n");
+    expect(container.textContent).toContain("freshNote");
+  });
+
+  it("is not written without a price", async () => {
+    const client = await render({ rooms: { data: [] } });
+    await press("addRoom");
+    await type("house-name", "Baan");
+    await press("createRoom");
+    expect(container.textContent).toContain("errorPrice");
+    expect(document.activeElement?.id).toBe("house-price");
+    expect(writes(client)).toEqual([]);
+  });
+});
+
+describe("RoomsPage: saving one row", () => {
+  it("writes that row's columns only, then has guests see it at once", async () => {
+    const client = await render({ rooms: HOUSES });
+    await open("house-a");
+    await open("row-base-new");
+    await type("house-price", "1600");
+    await press("save");
+    expect(writes(client)).toEqual([["update rooms", { price_per_night: 1600, updated_by: "Doi" }]]);
+    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+    expect(h.toast.success).toHaveBeenCalledWith("saved");
+  });
+
+  it("keeps what was typed when the save fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await render({ rooms: [HOUSES, { error: { message: "boom" } }] });
+    await open("house-a");
+    await open("row-base-new");
+    await type("house-price", "1600");
+    await press("save");
+    expect(h.toast.error).toHaveBeenCalledWith("errorSave");
+    expect(el("house-price").value).toBe("1600");
+    expect(h.refreshGuestPages).not.toHaveBeenCalled();
+  });
+
+  it("puts a new service after the last one", async () => {
+    const client = await render({ rooms: HOUSES, room_options: { data: { id: "bbq" } } });
+    await open("house-a");
+    await open("row-option-new");
+    await type("house-name", "BBQ");
+    await type("house-price", "0");
+    await press("save");
+    expect(writes(client)).toEqual([["insert room_options", { name: "BBQ", price: 0, pricing_type: "per_night", sort_order: 1, room_id: "a", created_by: "Doi" }]]);
+  });
+
+  it("logs a season under the names the admin's log already uses", async () => {
+    await render({ rooms: HOUSES });
+    await open("house-a");
+    await open("row-season-high");
+    await type("house-price", "2600");
+    await press("save");
+    expect(h.logClientEvent).toHaveBeenCalledWith({
+      homestay_id: "hs-1", entity_type: "room", entity_id: "a", event_type: "PRICE_UPDATED",
+      data: { season_id: "high", name: "High", start_date: "2026-12-01", end_date: "2026-12-31", price_per_night: 2600 },
+    });
+  });
+});
+
+describe("RoomsPage: unsaved edits", () => {
+  it("asks before another row drops them, and staying keeps them", async () => {
+    await render({ rooms: HOUSES });
+    await open("house-a");
+    await open("row-base-new");
+    await type("house-price", "1600");
+    await open("row-basic-new");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("leaveTitle");
+    await press("leaveStay");
+    expect(el("house-price").value).toBe("1600");
+    await open("row-basic-new");
+    await press("leaveConfirm");
+    expect(el("house-name").value).toBe("Baan a");
+    await open("row-base-new");
+    expect(el("house-price").value).toBe("1500");
+  });
+
+  it("on a phone, Back closes the row, then the house", async () => {
+    screenIs(false);
+    await render({ rooms: HOUSES });
+    await open("house-a");
+    await open("row-base-new");
+    expect(document.activeElement?.id).toBe("edit-heading");
+    const back = () => act(async () => { window.dispatchEvent(new PopStateEvent("popstate")); });
+    await back();
+    expect(document.activeElement?.id).toBe("row-base-new");
+    await back();
+    expect(document.activeElement?.id).toBe("house-a");
+  });
+});
+
+describe("RoomsPage: deleting", () => {
+  it("deletes one price after asking", async () => {
+    const client = await render({ rooms: HOUSES });
+    await open("house-a");
+    await open("row-season-high");
+    await press("deleteItem");
+    expect(writes(client)).toEqual([]);
+    await press("delete");
+    expect(writes(client)).toEqual([["delete room_seasonal_prices", "high"]]);
+    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops the question when Back leaves the house", async () => {
+    const client = await render({ rooms: HOUSES, bookings: { count: 0 } });
+    await open("house-a");
+    await press("deleteHouse");
+    expect(document.querySelector("[role=dialog]")).not.toBeNull();
+    await act(async () => { window.dispatchEvent(new PopStateEvent("popstate")); });
+    expect(el("house-a")).not.toBeNull();
+    expect(document.querySelector("[role=dialog][data-state=open]")).toBeNull();
+    expect(writes(client)).toEqual([]);
+  });
+
+  it("refuses a house with bookings still to come, and offers to close it instead", async () => {
+    const client = await render({ rooms: HOUSES, bookings: { count: 2 } });
+    await open("house-a");
+    await press("deleteHouse");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("deleteBlockedDesc");
+    expect(writes(client)).toEqual([]);
+    await press("closeInstead");
+    expect(writes(client)).toEqual([["update rooms", { is_active: false, updated_by: "Doi" }]]);
+  });
+
+  it("does not delete a house when its bookings could not be counted", async () => {
+    const client = await render({ rooms: HOUSES, bookings: { error: { message: "boom" } } });
+    await open("house-a");
+    await press("deleteHouse");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(h.toast.error).toHaveBeenCalledWith("errorDelete");
+    expect(writes(client)).toEqual([]);
+  });
+
+  it("deletes a house with no bookings ahead after asking", async () => {
+    const client = await render({ rooms: HOUSES, bookings: { count: 0 } });
+    await open("house-a");
+    await press("deleteHouse");
+    await press("delete");
+    expect(writes(client)).toEqual([["delete rooms", "a"]]);
+    // The row is gone, so the log is the only place left that knows which house it was.
+    expect(h.logClientEvent).toHaveBeenCalledWith(expect.objectContaining({ event_type: "ROOM_DELETED", entity_id: "a", data: { name: "Baan a" } }));
+    expect(el("house-a")).toBeNull();
+    expect(el("house-b")).not.toBeNull();
+  });
+});
+
+describe("RoomsPage: copying to other houses", () => {
+  const tick = (label: string) => click([...document.querySelectorAll("label")].find((l) => l.textContent?.startsWith(label))?.querySelector("input"), label);
+
+  it("writes the copies before it removes what was there", async () => {
+    const client = await render({ rooms: HOUSES, room_options: [{ data: [{ id: "old" }] }, {}, {}] });
+    await open("house-a");
+    await press("copyToOthers");
+    const go = () => [...document.querySelectorAll("button")].find((b) => b.textContent === "copyAction")!;
+    expect(go().disabled).toBe(true); // nothing is ticked to begin with
+    await tick("roomOptions");
+    await press("copyAction");
+    expect(writes(client)).toEqual([
+      ["insert room_options", [{ name: "Tea", price: 100, pricing_type: "per_night", is_active: true, sort_order: 0, room_id: "b", created_by: "Doi" }]],
+      ["delete room_options", ["old"]],
+    ]);
+    expect(h.toast.success).toHaveBeenCalledWith("copySuccess");
+    expect(h.logClientEvent).toHaveBeenCalledWith(expect.objectContaining({ event_type: "ROOM_UPDATED", data: { copied_section: "options", target_room_ids: ["b"] } }));
+  });
+
+  it("removes nothing when the copies were not written", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const client = await render({ rooms: HOUSES, room_options: [{ data: [{ id: "old" }] }, { error: { message: "boom" } }] });
+    await open("house-a");
+    await press("copyToOthers");
+    await tick("roomOptions");
+    await press("copyAction");
+    expect(writes(client).map(([what]) => what)).toEqual(["insert room_options"]);
+    expect(h.toast.error).toHaveBeenCalledWith("copyError");
   });
 });

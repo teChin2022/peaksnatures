@@ -100,7 +100,7 @@ describe("DashboardShell: a Commission owner's wallet", () => {
 
     expect(fetchMock).toHaveBeenCalledWith("/api/host/profile");
     expect(container.textContent).toContain("walletBlockedDesc");
-    expect(links()).toContain("/dashboard/wallet");
+    expect(links()).toContain("/dashboard/wallet?topup=1");
   });
 
   it("says nothing when guests can book", async () => {
@@ -125,13 +125,45 @@ describe("DashboardShell: a Fixed Rate invoice past its due date", () => {
     expect(links()).toContain("/dashboard/billing");
   });
 
-  it("goes once the invoice is paid, when the pay dialog says so", async () => {
+  it("goes once the invoice is paid, when the page says so", async () => {
     await render("owner-1", FIXED_RATE, { invoices: [OVERDUE, { data: [] }] });
     expect(container.textContent).toContain("invoiceBlockedDesc");
 
     await act(async () => window.dispatchEvent(new Event("host:plan-changed")));
     await act(async () => {});
     expect(container.textContent).not.toContain("invoiceBlockedDesc");
+  });
+});
+
+// The billing page says the same itself, and the banner's button led back to the page it was on.
+describe("DashboardShell: on the billing page", () => {
+  it.each([
+    ["an expired free plan", {}, {}],
+    ["a free plan in its last days", { plan_free_expires_at: new Date(Date.now() - 2 * 86_400_000).toISOString() }, {}],
+    ["an overdue invoice", FIXED_RATE, { invoices: OVERDUE }],
+    ["a wallet too long below zero", { plan_type: "commission", plan_free_expires_at: null }, {}],
+  ])("leaves out the banner for %s, and shows it elsewhere", async (_, host, tables) => {
+    const banner = () => /blockedTitle|graceTitle/.test(container.textContent ?? "");
+    await render("owner-1", host, tables);
+    expect(banner()).toBe(true);
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    h.pathname = "/dashboard/billing";
+    await render("owner-1", host, tables);
+    expect(banner()).toBe(false);
+  });
+});
+
+// The wallet page asks for what is owed itself. It says nothing of a free plan that ran out.
+describe("DashboardShell: on the wallet page", () => {
+  it.each([
+    ["an overdue invoice", FIXED_RATE, { invoices: OVERDUE }, false],
+    ["a wallet too long below zero", { plan_type: "commission", plan_free_expires_at: null }, {}, false],
+    ["an expired free plan", {}, {}, true],
+  ])("for %s", async (_, host, tables, shown) => {
+    h.pathname = "/dashboard/wallet";
+    await render("owner-1", host, tables);
+    expect((container.textContent ?? "").includes("blockedTitle")).toBe(shown);
   });
 });
 

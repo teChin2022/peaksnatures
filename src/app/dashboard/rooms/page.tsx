@@ -1,662 +1,515 @@
 "use client";
 
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Image from "next/image";
-import { compressImage, PHOTO_OPTIONS } from "@/lib/compress-image";
-import { format, parse } from "date-fns";
-import { th as thLocale } from "date-fns/locale";
-import { createClient } from "@/lib/supabase/client";
-import { useTranslations, useLocale } from "next-intl";
-import {
-  BedDouble,
-  Plus,
-  Trash2,
-  Upload,
-  X,
-  Loader2,
-  Save,
-  Pencil,
-  Users,
-  ImageIcon,
-  CalendarDays,
-  CalendarRange,
-  ListPlus,
-  Copy,
-  AlertTriangle,
-} from "lucide-react";
-import type { RoomSeasonalPrice, RoomSpecialPrice, RoomOption, RoomGuestPricing } from "@/types/database";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { RichTextEditor } from "@/components/ui/rich-text-editor";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
-import { Calendar } from "@/components/ui/calendar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
+import { ArrowLeft, BedDouble, ChevronRight, Copy, ImageIcon, Loader2, Plus, Trash2 } from "lucide-react";
+import { cn } from "@/lib/utils";
+import { billingTodayStr } from "@/lib/billing-dates";
+import { compressImage, PHOTO_OPTIONS } from "@/lib/compress-image";
+import { fmtTHB } from "@/lib/format-currency";
+import { fmtDateStr, fmtRange } from "@/lib/format-date";
+import { composeTierLabel, hasDefaultPriceTier } from "@/lib/guest-pricing";
 import { logClientEvent } from "@/lib/history-log-client";
 import { refreshGuestPages } from "@/lib/refresh-guest-pages";
-import { composeTierLabel } from "@/lib/guest-pricing";
-import { billingTodayStr } from "@/lib/billing-dates";
 import { isLinkedRowError, roomDeleteVerdict } from "@/lib/room-delete";
-import { getPriceRange } from "@/lib/calculate-price";
-import { formatSpecialPriceRule } from "@/lib/special-price-label";
-import { parseRoomPrice, unaddedSections, type RoomSubForm } from "@/lib/room-form";
+import { cardPrice, seasonOn } from "@/lib/room-rates";
+import { createClient } from "@/lib/supabase/client";
+import { useBackToClose } from "@/hooks/use-back-to-close";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
+import { AskDialog, CARD, EditPanel, PHONE_SCREEN, PILL_BUTTON, PRIMARY, SWITCH } from "@/components/dashboard/edit-panel";
 import { ErrorView } from "@/components/error-view";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { CopyDialog } from "./copy-dialog";
+import { HouseForm, MAX_PHOTOS, NewHouseFields } from "./house-forms";
+import {
+  BLANK, LISTS, LIST_KINDS, arranged, columnsOf, copiesFor, draftOf, isList, nextOrder, problems, whenText,
+  type Draft, type House, type ListKind, type Problems, type Target,
+} from "./houses";
 
-interface RoomData {
-  id: string;
-  homestay_id: string;
-  name: string;
-  description: string | null;
-  price_per_night: number;
-  max_guests: number;
-  quantity: number;
-  images: string[];
-  is_active: boolean;
+const PHOTOS: Target = { kind: "photos", id: null };
+const TITLES = { photos: "photos", basic: "basic", base: "normalPrice" } as const;
+const ADD = { season: "addSeason", special: "addSpecial", tier: "addTier", option: "addOption" } as const;
+const ADD_HINT = { season: "addSeasonHint", special: "addSpecialHint", tier: "addTierHint", option: "addOptionHint" } as const;
+const EDIT = { season: "editSeason", special: "editSpecial", tier: "editTier", option: "editOption" } as const;
+const GROUP = { season: "groupNightly", special: "specialPricing", tier: "guestPricing", option: "roomOptions" } as const;
+
+/** From lg a house's rows and the open one sit side by side; below it the open one takes their place. */
+const isSplit = () => window.matchMedia("(min-width: 1024px)").matches;
+const rowId = ({ kind, id }: Target) => `row-${kind}-${id ?? "new"}`;
+
+const FOCUS_INSET = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand";
+
+function Photo({ house, sizes, className }: { house: House; sizes: string; className: string }) {
+  return (
+    <span className={cn("relative grid shrink-0 place-items-center overflow-hidden rounded-[10px] bg-earth-100 text-earth-600", className)}>
+      {house.images[0] ? <Image src={house.images[0]} alt="" fill sizes={sizes} className={cn("object-cover", !house.is_active && "opacity-60")} /> : <ImageIcon className="h-5 w-5" aria-hidden />}
+    </span>
+  );
 }
 
-interface SeasonFormData {
-  id?: string;
-  name: string;
-  start_date: string;
-  end_date: string;
-  price_per_night: string;
+/** Open or closed for booking. Saves at once. */
+function OpenSwitch({ house, inline, onChange }: { house: House; inline?: boolean; onChange: (open: boolean) => void }) {
+  const t = useTranslations("dashboardRooms");
+  return (
+    <label
+      className={cn(
+        "flex shrink-0 cursor-pointer items-center",
+        inline ? "min-h-11 gap-2.5 text-sm font-medium text-earth-900" : "min-h-14 min-w-[76px] flex-col justify-center gap-0.5 text-xs text-earth-700",
+      )}
+    >
+      <Switch
+        checked={house.is_active}
+        onCheckedChange={onChange}
+        aria-label={`${t("openForBooking")}: ${house.name}`}
+        className={SWITCH}
+      />
+      {t(house.is_active ? "openForBooking" : "closedForBooking")}
+    </label>
+  );
 }
 
-interface SpecialFormData {
-  id?: string;
-  name: string;
-  rule_type: "weekday" | "date";
-  weekdays: number[];
-  dates: string[];
-  start_date: string;
-  end_date: string;
-  /** Added on top of the seasonal (or base) price, not a replacement price. */
-  surcharge: string;
+/** One line of a house: what it is, what it says now, what it costs. */
+function Row({ target, current, title, note, tone, amount, onOpen }: {
+  target: Target;
+  current: boolean;
+  title: string;
+  note?: string;
+  tone?: "missing" | "now" | "past";
+  amount?: string;
+  onOpen: () => void;
+}) {
+  const past = tone === "past";
+  return (
+    <button
+      id={rowId(target)}
+      type="button"
+      aria-current={current ? "true" : undefined}
+      onClick={onOpen}
+      className={cn(
+        "grid min-h-14 w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto_16px] items-center gap-3 py-2 pr-3.5 pl-4 text-left text-sm transition-colors hover:bg-earth-50 lg:min-h-[50px] lg:py-1",
+        FOCUS_INSET,
+        current && "lg:bg-brand-50 lg:hover:bg-brand-50",
+      )}
+    >
+      <span className="min-w-0">
+        <span className={cn("block break-words", past ? "text-earth-600" : "font-medium text-earth-900", current && "lg:text-brand")}>{title}</span>
+        {note && (
+          <span className={cn("block text-xs [overflow-wrap:anywhere] tabular-nums", tone === "missing" ? "font-medium text-amber-800" : tone === "now" ? "font-medium text-brand" : "text-earth-600")}>{note}</span>
+        )}
+      </span>
+      <span className={cn("whitespace-nowrap tabular-nums", past ? "text-earth-600" : "font-semibold text-earth-900", current && "lg:text-brand")}>{amount}</span>
+      <ChevronRight className="h-4 w-4 text-earth-600" aria-hidden />
+    </button>
+  );
 }
 
-interface OptionFormData {
-  id?: string;
-  name: string;
-  price: string;
-  pricing_type: 'per_night' | 'per_time';
+function AddRow({ target, current, title, note, onOpen }: { target: Target; current: boolean; title: string; note?: string; onOpen: () => void }) {
+  return (
+    <button
+      id={rowId(target)}
+      type="button"
+      aria-current={current ? "true" : undefined}
+      onClick={onOpen}
+      className={cn(
+        "grid min-h-12 w-full cursor-pointer grid-cols-[16px_minmax(0,1fr)] items-center gap-2 py-2 pr-3.5 pl-4 text-left text-sm transition-colors hover:bg-earth-50 lg:min-h-11 lg:py-1",
+        FOCUS_INSET,
+        current && "lg:bg-brand-50 lg:hover:bg-brand-50",
+      )}
+    >
+      <Plus className="h-4 w-4 text-brand" aria-hidden />
+      <span>
+        <span className="block font-medium text-brand">{title}</span>
+        {note && <span className="block text-xs text-earth-600">{note}</span>}
+      </span>
+    </button>
+  );
 }
 
-interface TierFormData {
-  id?: string;
-  adults: string;
-  children: string;
-  detail: string;
-  surcharge: string;
-  useDefaultPrice: boolean;
+function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
+  return (
+    <section>
+      <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 lg:mb-1.5">
+        <h2 className="text-sm font-semibold text-earth-800">{title}</h2>
+        {note && <p className="text-xs text-earth-600">{note}</p>}
+      </div>
+      <div className={cn(CARD, "divide-y divide-earth-100")}>{children}</div>
+    </section>
+  );
 }
 
-// The per-room pricing/service sections a host can copy onto other rooms.
-type CopySection = "tiers" | "options" | "seasons" | "specials";
+function BackToHouses({ onClick }: { onClick: () => void }) {
+  const t = useTranslations("dashboardRooms");
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="-mt-2.5 -ml-1 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full pr-2 pl-1 text-sm font-medium text-earth-700 hover:text-earth-900 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none lg:-mt-2 lg:min-h-8"
+    >
+      <ArrowLeft className="h-5 w-5" aria-hidden />
+      {t("backToHouses")}
+    </button>
+  );
+}
 
-const COPY_TABLE: Record<CopySection, string> = {
-  tiers: "room_guest_pricing",
-  options: "room_options",
-  seasons: "room_seasonal_prices",
-  specials: "room_special_prices",
-};
+/** A question over the page. */
+interface Question {
+  title: string;
+  description: string;
+  stay: string;
+  go?: string;
+  tone: "stay" | "go" | "delete";
+  run?: () => void;
+  /** The layer that Back was closing when it asked: it counts as closed meanwhile, so staying opens it again. */
+  closes?: "house" | "row";
+}
 
-const COPY_TITLE_KEY: Record<CopySection, string> = {
-  tiers: "copyTitleTiers",
-  options: "copyTitleOptions",
-  seasons: "copyTitleSeasons",
-  specials: "copyTitleSpecials",
-};
+async function readHouses(homestayId: string, today: string): Promise<House[]> {
+  const { data, error } = await createClient()
+    .from("rooms")
+    .select("*, room_seasonal_prices(*), room_special_prices(*), room_options(*), room_guest_pricing(*)")
+    .eq("homestay_id", homestayId)
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return ((data ?? []) as unknown as House[]).map((house) => arranged(house, today));
+}
 
-/** 0=Sunday … 6=Saturday, matching JS Date.getDay(). Rendered Monday-first. */
-const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
-
-/** Indexed by getDay(), so index 0 is Sunday even though the UI renders Monday-first. */
-const WEEKDAY_SHORT: Record<"th" | "en", string[]> = {
-  th: ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"],
-  en: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"],
-};
-
-const WEEKDAY_PRESETS = [
-  { key: "specialPresetWeekend", days: [6, 0] },
-  { key: "specialPresetSaturday", days: [6] },
-  { key: "specialPresetSunday", days: [0] },
-] as const;
-
-const EMPTY_SPECIAL_FORM: SpecialFormData = {
-  name: "",
-  rule_type: "weekday",
-  weekdays: [],
-  dates: [],
-  start_date: "",
-  end_date: "",
-  surcharge: "",
-};
+interface Account {
+  /** Who a save is signed with. */
+  by: string;
+  /** null until the host creates one. */
+  homestayId: string | null;
+}
 
 export default function RoomsPage() {
   const t = useTranslations("dashboardRooms");
   const tc = useTranslations("common");
   const te = useTranslations("errorPage");
   const locale = useLocale();
-  const [rooms, setRooms] = useState<RoomData[]>([]);
-  const [homestayId, setHomestayId] = useState<string | null>(null);
-  const [userId, setUserId] = useState<string | null>(null);
-  const [hostName, setHostName] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [today] = useState(billingTodayStr);
+  const [account, setAccount] = useState<Account | null>(null);
+  const [houses, setHouses] = useState<House[]>([]);
   const [loadError, setLoadError] = useState(false);
+
+  /** Every house, the form for a new one, or one house by its id. */
+  const [view, setView] = useState<"list" | "new" | (string & {})>("list");
+  const [target, setTarget] = useState<Target>(PHOTOS);
+  /** Below lg: the open row covers the house. */
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const [draft, setDraft] = useState<Draft>(BLANK);
+  const [errors, setErrors] = useState<Problems>({});
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [editingRoom, setEditingRoom] = useState<RoomData | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Form state
-  const [roomName, setRoomName] = useState("");
-  const [roomDesc, setRoomDesc] = useState("");
-  const [roomPrice, setRoomPrice] = useState("");
-  const [roomMaxGuests, setRoomMaxGuests] = useState("2");
-  const [roomQuantity, setRoomQuantity] = useState("1");
-  const [roomImages, setRoomImages] = useState<string[]>([]);
-
-  // Seasonal pricing state
-  const [seasonalPrices, setSeasonalPrices] = useState<Record<string, RoomSeasonalPrice[]>>({});
-  const [seasonForm, setSeasonForm] = useState<SeasonFormData>({ name: "", start_date: "", end_date: "", price_per_night: "" });
-  const [editingSeason, setEditingSeason] = useState<RoomSeasonalPrice | null>(null);
-  const [savingSeason, setSavingSeason] = useState(false);
-  const [pendingSeasons, setPendingSeasons] = useState<Omit<RoomSeasonalPrice, "id" | "room_id" | "created_at" | "created_by" | "updated_at" | "updated_by">[]>([]);
-
-  // Special date pricing state (weekday + specific-date rules)
-  const [specialPrices, setSpecialPrices] = useState<Record<string, RoomSpecialPrice[]>>({});
-  const [specialForm, setSpecialForm] = useState<SpecialFormData>(EMPTY_SPECIAL_FORM);
-  const [editingSpecial, setEditingSpecial] = useState<RoomSpecialPrice | null>(null);
-  const [savingSpecial, setSavingSpecial] = useState(false);
-  const [pendingSpecials, setPendingSpecials] = useState<Omit<RoomSpecialPrice, "id" | "room_id" | "created_at" | "created_by" | "updated_at" | "updated_by">[]>([]);
-
-  // Room options state
-  const [roomOptions, setRoomOptions] = useState<Record<string, RoomOption[]>>({});
-  const [optionForm, setOptionForm] = useState<OptionFormData>({ name: "", price: "", pricing_type: "per_night" });
-  const [editingOption, setEditingOption] = useState<RoomOption | null>(null);
-  const [savingOption, setSavingOption] = useState(false);
-  const [pendingOptions, setPendingOptions] = useState<Omit<RoomOption, "id" | "room_id" | "created_at" | "created_by" | "updated_at" | "updated_by">[]>([]);
-
-  // Guest pricing (composition tiers) state
-  const [guestTiers, setGuestTiers] = useState<Record<string, RoomGuestPricing[]>>({});
-  const [tierForm, setTierForm] = useState<TierFormData>({ adults: "2", children: "0", detail: "", surcharge: "", useDefaultPrice: false });
-  const [editingTier, setEditingTier] = useState<RoomGuestPricing | null>(null);
-  const [savingTier, setSavingTier] = useState(false);
-  const [pendingTiers, setPendingTiers] = useState<Omit<RoomGuestPricing, "id" | "room_id" | "created_at" | "created_by" | "updated_at" | "updated_by">[]>([]);
-
-  const [priceError, setPriceError] = useState(false);
-  // Sub-forms holding input never added with their own "เพิ่ม": Save would drop it.
-  const [unadded, setUnadded] = useState<RoomSubForm[]>([]);
-  const priceInputRef = useRef<HTMLInputElement>(null);
-
-  // Unsaved edits in the house dialog. Seasons/options/tiers/specials of an existing
-  // house save on their own; image removal too, so images keep their own baseline.
-  const dialogSnapshot = JSON.stringify([
-    roomName, roomDesc, roomPrice, roomMaxGuests, roomQuantity,
-    pendingSeasons, pendingSpecials, pendingOptions, pendingTiers,
-    seasonForm, specialForm, optionForm, tierForm,
-  ]);
-  const [dialogBaseline, setDialogBaseline] = useState<string | null>(null);
-  const [savedImages, setSavedImages] = useState<string[]>([]);
-  // Baseline taken on the first render with the dialog open (React's "adjust state on change" pattern).
-  if (dialogOpen && dialogBaseline === null) {
-    setDialogBaseline(dialogSnapshot);
-    setSavedImages(roomImages);
-  }
-  if (!dialogOpen && dialogBaseline !== null) setDialogBaseline(null);
-  const dialogDirty =
-    dialogBaseline !== null &&
-    (dialogSnapshot !== dialogBaseline || JSON.stringify(roomImages) !== JSON.stringify(savedImages));
-  const [discardOpen, setDiscardOpen] = useState(false);
-  // Reload/close and browser Back; the modal already blocks in-app links.
-  const leaveGuard = useUnsavedChangesGuard(dialogDirty);
-
-  const requestCloseDialog = () => {
-    if (dialogDirty && !saving) setDiscardOpen(true);
-    else setDialogOpen(false);
-  };
-
-  // Copy-to-other-rooms state (null section = dialog closed)
-  const [copySection, setCopySection] = useState<CopySection | null>(null);
-  const [copyTargets, setCopyTargets] = useState<Set<string>>(new Set());
   const [copying, setCopying] = useState(false);
+  /** The house just added, until it is opened for booking. */
+  const [freshId, setFreshId] = useState<string | null>(null);
 
-  // Format date with Thai BE year when locale is Thai
-  const fmtDate = (dateStr: string) => {
-    const d = parse(dateStr, "yyyy-MM-dd", new Date());
-    if (locale === "th") {
-      const formatted = format(d, "d MMM", { locale: thLocale });
-      const beYear = d.getFullYear() + 543;
-      return `${formatted} ${beYear}`;
-    }
-    return format(d, "d MMM yyyy");
+  // The answer stays drawn while the window fades out, so what it asked is kept apart from whether it asks.
+  const [question, setQuestion] = useState<Question | null>(null);
+  const [asking, setAsking] = useState(false);
+
+  // Counts the drafts: a new one gives the form a fresh start, and an upload begun for an older one is dropped.
+  const [session, setSession] = useState(0);
+  const sessionRef = useRef(0);
+  /** The element to focus once what was just asked for is on screen. */
+  const focusNext = useRef<string | null>(null);
+
+  const house = houses.find((h) => h.id === view) ?? null;
+  const saved = house ? draftOf(house, target) : BLANK;
+  const dirty = view !== "list" && JSON.stringify(draft) !== JSON.stringify(saved);
+
+  const startDraft = (from: Draft) => {
+    sessionRef.current += 1;
+    setSession(sessionRef.current);
+    setDraft(from);
+    setErrors({});
+    setUploading(false);
+    // Back can close what a window was asking about: the window goes with it.
+    setAsking(false);
+    setCopying(false);
   };
 
-  // Confirm delete dialog state
-  const [confirmOpen, setConfirmOpen] = useState(false);
-  const [confirmMessage, setConfirmMessage] = useState("");
-  const confirmCallbackRef = useRef<(() => void) | null>(null);
-  // Set when the house still has bookings to honour: the dialog explains instead of deleting.
-  const [deleteBlocked, setDeleteBlocked] = useState(false);
+  /** Opens one row of a house, dropping what was not saved. `cover`: on phones it takes over the screen. */
+  const openRow = (at: House, to: Target, cover = true) => {
+    const covers = cover && !isSplit();
+    setView(at.id);
+    setTarget(to);
+    startDraft(draftOf(at, to));
+    setPhoneOpen(covers);
+    if (covers) focusNext.current = "edit-heading";
+  };
+  const openHouse = (at: House) => {
+    openRow(at, PHOTOS, false);
+    focusNext.current = "house-heading";
+  };
+  /** Phones: back from a row to its house. */
+  const closeRow = (at: House, focus = rowId(target)) => {
+    openRow(at, PHOTOS, false);
+    focusNext.current = focus;
+  };
+  const showList = () => {
+    focusNext.current = view === "new" ? "add-house" : `house-${view}`;
+    setView("list");
+    setPhoneOpen(false);
+    startDraft(BLANK);
+  };
 
-  const showConfirm = (message: string, onConfirm: () => void) => {
-    setDeleteBlocked(false);
-    setConfirmMessage(message);
-    confirmCallbackRef.current = onConfirm;
-    setConfirmOpen(true);
+  const ask = (next: Question) => {
+    setQuestion(next);
+    setAsking(true);
+  };
+  /** Runs at once, or after the host agrees to lose what was not saved. */
+  const leave = (run: () => void, closes?: Question["closes"]) => {
+    if (saving) return;
+    if (!dirty && !uploading) return run();
+    ask({ title: t("leaveTitle"), description: t("leaveDesc"), stay: t("leaveStay"), go: t("leaveConfirm"), tone: "stay", run, closes });
+  };
+  const backToList = () => leave(showList, "house");
+  const backToHouse = () => { if (house) leave(() => closeRow(house), "row"); };
+
+  useBackToClose(view !== "list" && !(asking && question?.closes === "house"), backToList);
+  useBackToClose(phoneOpen && !(asking && question?.closes === "row"), backToHouse);
+  // Back is caught above: nothing can be typed with no layer open.
+  const leaveGuard = useUnsavedChangesGuard(dirty || uploading, false);
+
+  useEffect(() => {
+    const id = focusNext.current;
+    if (!id) return;
+    focusNext.current = null;
+    const el = document.getElementById(id);
+    if (!id.endsWith("-heading")) return el?.focus({ preventScroll: isSplit() });
+    window.scrollTo(0, 0);
+    el?.focus({ preventScroll: true });
+  });
+
+  /** After a write: guests see it at once, and the page shows what is stored now. Null when that could not be read. */
+  const reload = async (homestayId: string) => {
+    refreshGuestPages();
+    try {
+      const next = await readHouses(homestayId, today);
+      setHouses(next);
+      return next;
+    } catch (error) {
+      console.error("Reload houses error:", error);
+      setLoadError(true);
+      return null;
+    }
   };
 
   useEffect(() => {
-    fetchData();
-  }, []);
+    const start = async () => {
+      const supabase = createClient();
+      // No user_id filter: RLS shows a login only its own host, or the one it is staff of (081),
+      // so the host read need not wait for getUser().
+      const [{ data: { user } }, { data: hostRow, error: hostError }] = await Promise.all([
+        supabase.auth.getUser(),
+        supabase.from("hosts").select("id, name").maybeSingle(),
+      ]);
+      if (!user) return;
+      if (hostError) throw hostError;
+      const host = hostRow as { id: string; name: string | null } | null;
+      const by = host?.name || user.id;
+      if (!host) return setAccount({ by, homestayId: null });
 
-  const fetchData = async () => {
-    const supabase = createClient();
-    // No user_id filter: RLS shows a login only its own host, or the one it is staff of (081),
-    // so the host read need not wait for getUser().
-    const [
-      {
-        data: { user },
-      },
-      { data: hostRow, error: hostError },
-    ] = await Promise.all([supabase.auth.getUser(), supabase.from("hosts").select("id, name").maybeSingle()]);
-    if (!user) return;
-    setUserId(user.id);
+      const { data, error } = await supabase.from("homestays").select("id").eq("host_id", host.id).limit(1).maybeSingle();
+      if (error) throw error;
+      const homestayId = (data as { id: string } | null)?.id ?? null;
+      if (homestayId) setHouses(await readHouses(homestayId, today));
+      setAccount({ by, homestayId });
+    };
+    start().catch(() => setLoadError(true));
+  }, [today]);
 
-    if (hostError) { setLoadError(true); setLoading(false); return; }
-
-    const host = hostRow as { id: string; name: string } | null;
-    if (!host) {
-      setLoading(false);
-      return;
-    }
-    setHostName(host.name);
-
-    const { data: homestayRow, error: homestayError } = await supabase
-      .from("homestays")
-      .select("id")
-      .eq("host_id", host.id)
-      .limit(1)
-      .maybeSingle();
-    if (homestayError) { setLoadError(true); setLoading(false); return; }
-
-    const homestay = homestayRow as { id: string } | null;
-    if (!homestay) {
-      setLoading(false);
-      return;
-    }
-
-    setHomestayId(homestay.id);
-
-    // Fetch rooms with seasonal + special prices + options + guest pricing in one joined query
-    const { data: roomRows, error: roomsError } = await supabase
-      .from("rooms")
-      .select("*, room_seasonal_prices(*), room_special_prices(*), room_options(*), room_guest_pricing(*)")
-      .eq("homestay_id", homestay.id)
-      .order("created_at", { ascending: true });
-    if (roomsError) { setLoadError(true); setLoading(false); return; }
-
-    if (roomRows) {
-      const roomsWithJoins = roomRows as unknown as (RoomData & { room_seasonal_prices: RoomSeasonalPrice[]; room_special_prices: RoomSpecialPrice[]; room_options: RoomOption[]; room_guest_pricing: RoomGuestPricing[] })[];
-      setRooms(roomsWithJoins.map(({ room_seasonal_prices: _, room_special_prices: _sp, room_options: _o, room_guest_pricing: _g, ...room }) => room as unknown as RoomData));
-
-      const grouped: Record<string, RoomSeasonalPrice[]> = {};
-      const specialGrouped: Record<string, RoomSpecialPrice[]> = {};
-      const optGrouped: Record<string, RoomOption[]> = {};
-      const tierGrouped: Record<string, RoomGuestPricing[]> = {};
-      for (const r of roomsWithJoins) {
-        if (r.room_seasonal_prices?.length) {
-          grouped[r.id] = r.room_seasonal_prices;
-        }
-        if (r.room_special_prices?.length) {
-          specialGrouped[r.id] = r.room_special_prices.sort((a, b) => a.sort_order - b.sort_order);
-        }
-        if (r.room_options?.length) {
-          optGrouped[r.id] = r.room_options.sort((a, b) => a.sort_order - b.sort_order);
-        }
-        if (r.room_guest_pricing?.length) {
-          tierGrouped[r.id] = r.room_guest_pricing.sort((a, b) => a.sort_order - b.sort_order);
-        }
-      }
-      setSeasonalPrices(grouped);
-      setSpecialPrices(specialGrouped);
-      setRoomOptions(optGrouped);
-      setGuestTiers(tierGrouped);
-    }
-    setLoading(false);
+  const set = (patch: Partial<Draft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([field]) => !(field in patch))));
   };
 
-  const reloadAfterSave = () => {
-    refreshGuestPages();
-    return fetchData();
-  };
-
-  const resetForm = () => {
-    setRoomName("");
-    setRoomDesc("");
-    setRoomPrice("");
-    setRoomMaxGuests("2");
-    setRoomQuantity("1");
-    setRoomImages([]);
-    setPriceError(false);
-    setUnadded([]);
-    setEditingRoom(null);
-    setPendingSeasons([]);
-    setPendingSpecials([]);
-    setPendingOptions([]);
-    setPendingTiers([]);
-    resetSeasonForm();
-    resetSpecialForm();
-    resetOptionForm();
-    resetTierForm();
-  };
-
-  const openCreateDialog = () => {
-    resetForm();
-    setDialogOpen(true);
-  };
-
-  const openEditDialog = (room: RoomData) => {
-    setEditingRoom(room);
-    setRoomName(room.name);
-    setRoomDesc(room.description || "");
-    setRoomPrice(room.price_per_night.toString());
-    setRoomMaxGuests(room.max_guests.toString());
-    setRoomQuantity(room.quantity.toString());
-    setRoomImages(room.images || []);
-    setPriceError(false);
-    setUnadded([]);
-    setDialogOpen(true);
-  };
-
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || !homestayId) return;
-
-    // Check if already at limit
-    if (roomImages.length >= 15) {
-      toast.error(t("errorImageLimitReached"));
-      if (fileInputRef.current) fileInputRef.current.value = "";
-      return;
-    }
-
-    // Calculate remaining slots
-    const remainingSlots = 15 - roomImages.length;
-    const filesToUpload = Array.from(files).slice(0, remainingSlots);
-
-    // Show warning if trying to upload more than allowed
-    if (files.length > remainingSlots) {
-      toast.error(t("errorImageLimit"));
-    }
+  const upload = async (files: File[]) => {
+    if (!account?.homestayId) return;
+    const mine = sessionRef.current;
+    const room = MAX_PHOTOS - draft.images.length;
+    if (files.length > room) toast.error(t("errorImageLimit"));
 
     setUploading(true);
-    const supabase = createClient();
-
+    const urls: string[] = [];
+    let failed = false;
     try {
-      let uploadedCount = 0;
-      for (const file of filesToUpload) {
-        const compressed = await compressImage(file, PHOTO_OPTIONS);
-        const ext = compressed.name.split(".").pop();
-        const path = `${homestayId}/rooms/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-
-        const { error } = await supabase.storage
-          .from("homestay-photos")
-          .upload(path, compressed);
-
+      const storage = createClient().storage.from("homestay-photos");
+      for (const file of files.slice(0, room)) {
+        const photo = await compressImage(file, PHOTO_OPTIONS);
+        const path = `${account.homestayId}/rooms/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${photo.name.split(".").pop()}`;
+        const { error } = await storage.upload(path, photo);
         if (error) {
           console.error("Upload error:", error);
-          toast.error(t("errorUpload"));
-          continue;
+          failed = true;
+        } else {
+          urls.push(storage.getPublicUrl(path).data.publicUrl);
         }
-
-        const {
-          data: { publicUrl },
-        } = supabase.storage.from("homestay-photos").getPublicUrl(path);
-
-        setRoomImages((prev) => [...prev, publicUrl]);
-        uploadedCount++;
-      }
-      if (uploadedCount > 0) {
-        toast.success(t("uploadSuccess"));
       }
     } catch {
-      toast.error(t("errorUpload"));
-    } finally {
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      failed = true;
     }
+    if (sessionRef.current !== mine) return; // the host left the photos meanwhile
+    setUploading(false);
+    if (urls.length > 0) {
+      setDraft((prev) => ({ ...prev, images: [...prev.images, ...urls] }));
+      toast.success(t("uploadSuccess"));
+    }
+    if (failed) toast.error(t("errorUpload"));
   };
 
-  const removeImage = (index: number) => {
-    showConfirm(tc("confirmRemoveImage"), async () => {
-      const prevImages = roomImages;
-      const next = prevImages.filter((_, i) => i !== index);
-      setRoomImages(next);
+  /** What the admin's activity log keeps about a price change. Guest groups and services have never been logged. */
+  const logPrice = (roomId: string, data: Record<string, unknown>) =>
+    logClientEvent({ homestay_id: account?.homestayId, entity_type: "room", entity_id: roomId, event_type: "PRICE_UPDATED", data });
 
-      // When editing an existing room, persist immediately so the change is not
-      // lost if the dialog is closed before "Save Room" — consistent with how
-      // seasons/options/tiers delete in this dialog. For a new room (no row yet)
-      // it stays staged and is saved on create.
-      if (!editingRoom) return;
-      try {
-        const supabase = createClient();
-        const { error } = await supabase
-          .from("rooms")
-          .update({ images: next, updated_by: hostName || userId } as never)
-          .eq("id", editingRoom.id);
-        if (error) {
-          toast.error(t("errorSave"));
-          console.error("Remove room image error:", error);
-          setRoomImages(prevImages); // revert on failure
-          return;
-        }
-        setRooms((prev) =>
-          prev.map((r) => (r.id === editingRoom.id ? { ...r, images: next } : r))
-        );
-        setSavedImages(next); // already written: not an unsaved edit
-      } catch {
-        toast.error(t("errorSave"));
-        setRoomImages(prevImages); // revert on failure
-      }
-    });
+  const create = async (homestayId: string, by: string) => {
+    const columns = columnsOf(draft, null);
+    const { data, error } = await createClient()
+      .from("rooms")
+      .insert({ ...columns, homestay_id: homestayId, created_by: by } as never)
+      .select("id")
+      .single();
+    if (error) throw error;
+    const { id } = data as { id: string };
+    logClientEvent({ homestay_id: homestayId, entity_type: "room", entity_id: id, event_type: "ROOM_CREATED", data: { name: draft.name.trim(), price_per_night: parseInt(draft.price) } });
+    const made = (await reload(homestayId))?.find((h) => h.id === id);
+    if (!made) return;
+    setFreshId(id);
+    openHouse(made);
+    toast.success(t("created"));
   };
 
-  const handleSaveRoom = async () => {
-    if (!homestayId) return;
-    if (!roomName.trim()) {
-      toast.error(t("errorName"));
-      return;
-    }
-    const price = parseRoomPrice(roomPrice);
-    if (price === null) {
-      setPriceError(true);
-      priceInputRef.current?.focus();
-      return;
-    }
-    const pending = unaddedSections({
-      tier: tierForm,
-      option: optionForm,
-      season: seasonForm,
-      special: specialForm,
-      editing: { tier: !!editingTier, option: !!editingOption, season: !!editingSeason, special: !!editingSpecial },
-    });
-    setUnadded(pending);
-    if (pending.length > 0) {
-      document.getElementById(`room-section-${pending[0]}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-      return;
-    }
+  const update = async (homestayId: string, by: string, at: House) => {
+    const { kind } = target;
+    const columns = columnsOf(draft, kind);
+    const supabase = createClient();
+    let { id } = target;
 
-    setSaving(true);
-    try {
-      const supabase = createClient();
-      const payload = {
-        homestay_id: homestayId,
-        name: roomName.trim(),
-        description: roomDesc.trim() || null,
-        price_per_night: price,
-        max_guests: parseInt(roomMaxGuests) || 2,
-        quantity: parseInt(roomQuantity) || 1,
-        images: roomImages,
-      };
-
-      if (editingRoom) {
-        const { error } = await supabase
-          .from("rooms")
-          .update({ ...payload, updated_by: hostName || userId } as never)
-          .eq("id", editingRoom.id);
-        if (error) {
-          toast.error(t("errorSave"));
-          console.error("Update room error:", error);
-          return;
-        }
-        logClientEvent({ homestay_id: homestayId, entity_type: "room", entity_id: editingRoom.id, event_type: "ROOM_UPDATED", data: { name: payload.name, price_per_night: payload.price_per_night } });
-        toast.success(t("updated"));
-      } else {
-        const { data: newRoom, error } = await supabase
-          .from("rooms")
-          .insert({ ...payload, created_by: hostName || userId } as never)
+    if (!isList(kind)) {
+      const { error } = await supabase.from("rooms").update({ ...columns, updated_by: by } as never).eq("id", at.id);
+      if (error) throw error;
+      const { name, price_per_night } = { ...at, ...columns };
+      logClientEvent({ homestay_id: homestayId, entity_type: "room", entity_id: at.id, event_type: "ROOM_UPDATED", data: { name, price_per_night } });
+    } else {
+      const isNew = id === null;
+      if (isNew) {
+        const { data, error } = await supabase
+          .from(LISTS[kind])
+          .insert({ ...columns, ...nextOrder(at, kind), room_id: at.id, created_by: by } as never)
           .select("id")
           .single();
-        if (error || !newRoom) {
-          toast.error(t("errorSave"));
-          console.error("Insert room error:", error);
-          return;
-        }
-
-        // Save pending seasonal prices for the new room
-        if (pendingSeasons.length > 0) {
-          const seasonPayloads = pendingSeasons.map((s) => ({
-            room_id: (newRoom as { id: string }).id,
-            name: s.name,
-            start_date: s.start_date,
-            end_date: s.end_date,
-            price_per_night: s.price_per_night,
-            created_by: hostName || userId,
-          }));
-          const { error: seasonError } = await supabase
-            .from("room_seasonal_prices")
-            .insert(seasonPayloads as never);
-          if (seasonError) {
-            console.error("Insert seasons error:", seasonError);
-          }
-        }
-
-        // Save pending special date prices for the new room
-        if (pendingSpecials.length > 0) {
-          const specialPayloads = pendingSpecials.map((s, idx) => ({
-            room_id: (newRoom as { id: string }).id,
-            name: s.name,
-            rule_type: s.rule_type,
-            weekdays: s.weekdays,
-            dates: s.dates,
-            start_date: s.start_date,
-            end_date: s.end_date,
-            surcharge: s.surcharge,
-            sort_order: idx,
-            created_by: hostName || userId,
-          }));
-          const { error: specialError } = await supabase
-            .from("room_special_prices")
-            .insert(specialPayloads as never);
-          if (specialError) {
-            console.error("Insert special prices error:", specialError);
-          }
-        }
-
-        // Save pending options for the new room
-        if (pendingOptions.length > 0) {
-          const optionPayloads = pendingOptions.map((o, idx) => ({
-            room_id: (newRoom as { id: string }).id,
-            name: o.name,
-            price: o.price,
-            pricing_type: o.pricing_type,
-            sort_order: idx,
-            created_by: hostName || userId,
-          }));
-          const { error: optionError } = await supabase
-            .from("room_options")
-            .insert(optionPayloads as never);
-          if (optionError) {
-            console.error("Insert options error:", optionError);
-          }
-        }
-
-        // Save pending guest pricing tiers for the new room
-        if (pendingTiers.length > 0) {
-          const tierPayloads = pendingTiers.map((tier, idx) => ({
-            room_id: (newRoom as { id: string }).id,
-            adults: tier.adults,
-            children: tier.children,
-            detail: tier.detail,
-            surcharge: tier.surcharge,
-            sort_order: idx,
-            created_by: hostName || userId,
-          }));
-          const { error: tierError } = await supabase
-            .from("room_guest_pricing")
-            .insert(tierPayloads as never);
-          if (tierError) {
-            console.error("Insert guest pricing error:", tierError);
-          }
-        }
-
-        logClientEvent({ homestay_id: homestayId, entity_type: "room", entity_id: (newRoom as { id: string }).id, event_type: "ROOM_CREATED", data: { name: payload.name, price_per_night: payload.price_per_night } });
-        toast.success(t("created"));
+        if (error) throw error;
+        id = (data as { id: string }).id;
+      } else {
+        const { error } = await supabase.from(LISTS[kind]).update({ ...columns, updated_by: by } as never).eq("id", id!);
+        if (error) throw error;
       }
+      if (kind === "season" || kind === "special") {
+        logPrice(at.id, { ...(isNew ? { action: "created" } : { [`${kind}_id`]: id }), ...columns });
+      }
+    }
 
-      setDialogOpen(false);
-      resetForm();
-      await reloadAfterSave();
-    } catch {
+    const next = (await reload(homestayId))?.find((h) => h.id === at.id);
+    if (!next) return;
+    const now = { kind, id };
+    // Phones go back to the house, where the row now reads the new value.
+    if (phoneOpen) closeRow(next, rowId(now));
+    else {
+      openRow(next, now, false);
+      focusNext.current = rowId(now);
+    }
+    toast.success(t("saved"));
+  };
+
+  const submit = async () => {
+    if (!account?.homestayId || saving || uploading) return;
+    const found = problems(draft, house && target, house);
+    const first = Object.keys(found)[0];
+    if (first) {
+      setErrors(found);
+      focusNext.current = `house-${first}`;
+      return;
+    }
+    setSaving(true);
+    try {
+      if (house) await update(account.homestayId, account.by, house);
+      else await create(account.homestayId, account.by);
+    } catch (error) {
+      console.error("Save house error:", error);
       toast.error(t("errorSave"));
     } finally {
       setSaving(false);
     }
   };
 
-  const handleToggleActive = async (roomId: string, isActive: boolean) => {
+  const cancel = () => {
+    if (!house) return;
+    if (phoneOpen) return closeRow(house);
+    // A new item is dropped with its form; a saved one goes back to what it was.
+    const back = isList(target.kind) && target.id === null ? PHOTOS : target;
+    openRow(house, back, false);
+    focusNext.current = rowId(back);
+  };
+
+  const setOpen = async (at: House, is_active: boolean) => {
+    if (!account) return;
     try {
-      const supabase = createClient();
-      const { error } = await supabase
-        .from("rooms")
-        .update({ is_active: isActive, updated_by: hostName || userId } as never)
-        .eq("id", roomId);
-      if (error) {
-        toast.error(t("errorToggle"));
-        console.error("Toggle room error:", error);
-        return;
-      }
-      setRooms((prev) =>
-        prev.map((r) => (r.id === roomId ? { ...r, is_active: isActive } : r))
-      );
+      const { error } = await createClient().from("rooms").update({ is_active, updated_by: account.by } as never).eq("id", at.id);
+      if (error) throw error;
+      setHouses((prev) => prev.map((h) => (h.id === at.id ? { ...h, is_active } : h)));
+      if (is_active) setFreshId(null);
       refreshGuestPages();
-      toast.success(isActive ? t("activated") : t("deactivated"));
-    } catch {
+      toast.success(t(is_active ? "opened" : "closed", { name: at.name }));
+    } catch (error) {
+      console.error("Toggle house error:", error);
       toast.error(t("errorToggle"));
     }
   };
 
-  const handleDeleteRoom = async (roomId: string) => {
+  const itemName = (at: House, kind: ListKind, id: string | null) => {
+    if (kind !== "tier") return at[LISTS[kind]].find((row) => row.id === id)?.name ?? "";
+    const tier = at.room_guest_pricing.find((row) => row.id === id);
+    return tier ? composeTierLabel({ ...tier, detail: null }, locale) : "";
+  };
+
+  const deleteItem = (at: House, kind: ListKind, id: string) =>
+    ask({
+      title: t("deleteTitle", { name: itemName(at, kind, id) }),
+      description: t("deleteItemDesc"),
+      stay: tc("cancel"),
+      go: tc("delete"),
+      tone: "delete",
+      run: async () => {
+        if (!account?.homestayId) return;
+        setSaving(true);
+        try {
+          const { error } = await createClient().from(LISTS[kind]).delete().eq("id", id);
+          if (error) throw error;
+          const next = (await reload(account.homestayId))?.find((h) => h.id === at.id);
+          if (!next) return;
+          closeRow(next, rowId({ kind, id: null }));
+          toast.success(t("deleted"));
+        } catch (error) {
+          console.error("Delete price error:", error);
+          toast.error(t("errorDelete"));
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
+
+  const deleteHouse = async (at: House) => {
     // Bookings keep their row but lose the house (ON DELETE SET NULL), so count them first.
     const supabase = createClient();
+    const bookings = () => supabase.from("bookings").select("id", { count: "exact", head: true }).eq("room_id", at.id);
     const [unfinished, all] = await Promise.all([
-      supabase.from("bookings").select("id", { count: "exact", head: true }).eq("room_id", roomId)
-        .in("status", ["pending", "verified", "confirmed"]).gte("check_out", billingTodayStr()),
-      supabase.from("bookings").select("id", { count: "exact", head: true }).eq("room_id", roomId),
+      bookings().in("status", ["pending", "verified", "confirmed"]).gte("check_out", billingTodayStr()),
+      bookings(),
     ]);
     if (unfinished.error || all.error) {
       toast.error(t("errorDelete"));
@@ -664,617 +517,82 @@ export default function RoomsPage() {
     }
     const verdict = roomDeleteVerdict({ unfinished: unfinished.count ?? 0, total: all.count ?? 0 });
     if (!verdict.allowed) {
-      setDeleteBlocked(true);
-      setConfirmMessage(t("deleteBlockedDesc", { count: verdict.unfinished }));
-      confirmCallbackRef.current = null;
-      setConfirmOpen(true);
-      return;
+      return ask({
+        title: t("deleteBlockedTitle", { name: at.name }),
+        description: t(at.is_active ? "deleteBlockedDesc" : "deleteBlockedClosedDesc", { count: verdict.unfinished }),
+        stay: t("goBack"),
+        ...(at.is_active ? { go: t("closeInstead"), tone: "go" as const, run: () => setOpen(at, false) } : { tone: "stay" as const }),
+      });
     }
-    const pastNote = verdict.past > 0 ? ` ${t("deletePastBookings", { count: verdict.past })}` : "";
-    showConfirm(t("confirmDelete") + pastNote, async () => {
-      try {
-        const { error } = await supabase.from("rooms").delete().eq("id", roomId);
+    ask({
+      title: t("deleteTitle", { name: at.name }),
+      description: [t("deleteHouseDesc"), verdict.past > 0 && t("deletePastBookings", { count: verdict.past })].filter(Boolean).join(" "),
+      stay: tc("cancel"),
+      go: tc("delete"),
+      tone: "delete",
+      run: async () => {
+        const { error } = await supabase.from("rooms").delete().eq("id", at.id);
         if (error) {
-          toast.error(isLinkedRowError(error) ? t("errorDeleteLinked") : t("errorDelete"));
-          console.error("Delete room error:", error);
+          console.error("Delete house error:", error);
+          toast.error(t(isLinkedRowError(error) ? "errorDeleteLinked" : "errorDelete"));
           return;
         }
-        logClientEvent({ homestay_id: homestayId, entity_type: "room", entity_id: roomId, event_type: "ROOM_DELETED", data: {} });
+        logClientEvent({ homestay_id: account?.homestayId, entity_type: "room", entity_id: at.id, event_type: "ROOM_DELETED", data: { name: at.name } });
         refreshGuestPages();
-        setRooms((prev) => prev.filter((r) => r.id !== roomId));
-        toast.success(t("deleted"));
-      } catch {
-        toast.error(t("errorDelete"));
-      }
+        setHouses((prev) => prev.filter((h) => h.id !== at.id));
+        showList();
+        focusNext.current = "list-heading";
+        toast.success(t("deletedHouse"));
+      },
     });
   };
 
-  // --- Seasonal pricing handlers ---
-  const resetSeasonForm = () => {
-    setSeasonForm({ name: "", start_date: "", end_date: "", price_per_night: "" });
-    setEditingSeason(null);
-  };
-
-  const startEditSeason = (season: RoomSeasonalPrice) => {
-    setEditingSeason(season);
-    setSeasonForm({
-      id: season.id,
-      name: season.name,
-      start_date: season.start_date,
-      end_date: season.end_date,
-      price_per_night: season.price_per_night.toString(),
-    });
-  };
-
-  const handleSaveSeason = async () => {
-    if (!seasonForm.name.trim()) { toast.error(t("errorSeasonName")); return; }
-    if (!seasonForm.start_date || !seasonForm.end_date || seasonForm.end_date < seasonForm.start_date) {
-      toast.error(t("errorSeasonDates")); return;
-    }
-    const price = parseInt(seasonForm.price_per_night);
-    if (!price || price <= 0) { toast.error(t("errorSeasonPrice")); return; }
-
-    // For new rooms — store pending seasons locally
-    if (!editingRoom) {
-      const hasOverlap = pendingSeasons.some((s) =>
-        seasonForm.start_date <= s.end_date && seasonForm.end_date >= s.start_date
-      );
-      if (hasOverlap) { toast.error(t("errorOverlap")); return; }
-
-      setPendingSeasons((prev) => [
-        ...prev,
-        {
-          name: seasonForm.name.trim(),
-          start_date: seasonForm.start_date,
-          end_date: seasonForm.end_date,
-          price_per_night: price,
-        },
-      ]);
-      toast.success(t("seasonCreated"));
-      resetSeasonForm();
-      return;
-    }
-
-    // For existing rooms — save to DB
-    const existing = seasonalPrices[editingRoom.id] || [];
-    const hasOverlap = existing.some((s) => {
-      if (editingSeason && s.id === editingSeason.id) return false;
-      return seasonForm.start_date <= s.end_date && seasonForm.end_date >= s.start_date;
-    });
-    if (hasOverlap) { toast.error(t("errorOverlap")); return; }
-
-    setSavingSeason(true);
+  /** Replaces the chosen lists of the chosen houses with this house's. */
+  const copy = async (from: House, kinds: ListKind[], ids: string[]) => {
+    if (!account?.homestayId) return;
+    const supabase = createClient();
+    let written = false;
+    let partial = false;
+    setSaving(true);
     try {
-      const supabase = createClient();
-      const payload = {
-        room_id: editingRoom.id,
-        name: seasonForm.name.trim(),
-        start_date: seasonForm.start_date,
-        end_date: seasonForm.end_date,
-        price_per_night: price,
-      };
-
-      if (editingSeason) {
-        const { error } = await supabase
-          .from("room_seasonal_prices")
-          .update({ ...payload, updated_by: hostName || userId } as never)
-          .eq("id", editingSeason.id);
-        if (error) { toast.error(t("errorSeasonSave")); console.error(error); return; }
-        logClientEvent({ homestay_id: homestayId, entity_type: "room", entity_id: editingRoom.id, event_type: "PRICE_UPDATED", data: { season_id: editingSeason.id, name: payload.name, price_per_night: payload.price_per_night, start_date: payload.start_date, end_date: payload.end_date } });
-        toast.success(t("seasonUpdated"));
-      } else {
-        const { error } = await supabase
-          .from("room_seasonal_prices")
-          .insert({ ...payload, created_by: hostName || userId } as never);
-        if (error) { toast.error(t("errorSeasonSave")); console.error(error); return; }
-        logClientEvent({ homestay_id: homestayId, entity_type: "room", entity_id: editingRoom.id, event_type: "PRICE_UPDATED", data: { action: "created", name: payload.name, price_per_night: payload.price_per_night, start_date: payload.start_date, end_date: payload.end_date } });
-        toast.success(t("seasonCreated"));
-      }
-
-      resetSeasonForm();
-      await reloadAfterSave();
-    } catch {
-      toast.error(t("errorSeasonSave"));
-    } finally {
-      setSavingSeason(false);
-    }
-  };
-
-  const handleDeleteSeason = (seasonId: string) => {
-    showConfirm(t("confirmDeleteSeason"), async () => {
-      try {
-        const supabase = createClient();
-        const { error } = await supabase.from("room_seasonal_prices").delete().eq("id", seasonId);
-        if (error) { toast.error(t("errorSeasonDelete")); console.error(error); return; }
-        toast.success(t("seasonDeleted"));
-        await reloadAfterSave();
-      } catch {
-        toast.error(t("errorSeasonDelete"));
-      }
-    });
-  };
-
-  // --- Special date pricing handlers ---
-  const resetSpecialForm = () => {
-    setSpecialForm(EMPTY_SPECIAL_FORM);
-    setEditingSpecial(null);
-  };
-
-  const startEditSpecial = (special: RoomSpecialPrice) => {
-    setEditingSpecial(special);
-    setSpecialForm({
-      id: special.id,
-      name: special.name,
-      rule_type: special.rule_type,
-      weekdays: special.weekdays ?? [],
-      dates: special.dates ?? [],
-      start_date: special.start_date ?? "",
-      end_date: special.end_date ?? "",
-      surcharge: special.surcharge.toString(),
-    });
-  };
-
-  const toggleSpecialWeekday = (day: number) => {
-    setSpecialForm((f) => ({
-      ...f,
-      weekdays: f.weekdays.includes(day)
-        ? f.weekdays.filter((d) => d !== day)
-        : [...f.weekdays, day],
-    }));
-  };
-
-  const toggleSpecialDate = (dateStr: string) => {
-    setSpecialForm((f) => ({
-      ...f,
-      dates: f.dates.includes(dateStr)
-        ? f.dates.filter((d) => d !== dateStr)
-        : [...f.dates, dateStr].sort(),
-    }));
-  };
-
-  const handleSaveSpecial = async () => {
-    if (!specialForm.name.trim()) { toast.error(t("errorSpecialName")); return; }
-    if (specialForm.rule_type === "weekday" && specialForm.weekdays.length === 0) {
-      toast.error(t("errorSpecialWeekdays")); return;
-    }
-    if (specialForm.rule_type === "date" && specialForm.dates.length === 0) {
-      toast.error(t("errorSpecialDates")); return;
-    }
-    if (
-      specialForm.rule_type === "weekday" &&
-      specialForm.start_date && specialForm.end_date &&
-      specialForm.end_date < specialForm.start_date
-    ) {
-      toast.error(t("errorSpecialWindow")); return;
-    }
-    const surcharge = parseInt(specialForm.surcharge);
-    if (!surcharge || surcharge <= 0) { toast.error(t("errorSpecialPrice")); return; }
-
-    // Weekday rules keep no dates and vice versa, so a host switching rule type
-    // mid-edit can't leave a stale payload behind that still matches nights.
-    const isWeekday = specialForm.rule_type === "weekday";
-    const rule = {
-      name: specialForm.name.trim(),
-      rule_type: specialForm.rule_type,
-      weekdays: isWeekday ? specialForm.weekdays : [],
-      dates: isWeekday ? [] : specialForm.dates,
-      start_date: isWeekday && specialForm.start_date ? specialForm.start_date : null,
-      end_date: isWeekday && specialForm.end_date ? specialForm.end_date : null,
-      surcharge,
-    };
-
-    // For new rooms — stage locally until the room row exists.
-    // Overlapping rules are legitimate here (precedence resolves them), so unlike
-    // seasons there is no overlap check.
-    if (!editingRoom) {
-      setPendingSpecials((prev) => [...prev, { ...rule, is_active: true, sort_order: prev.length }]);
-      toast.success(t("specialCreated"));
-      resetSpecialForm();
-      return;
-    }
-
-    setSavingSpecial(true);
-    try {
-      const supabase = createClient();
-
-      if (editingSpecial) {
-        const { error } = await supabase
-          .from("room_special_prices")
-          .update({ ...rule, room_id: editingRoom.id, updated_by: hostName || userId } as never)
-          .eq("id", editingSpecial.id);
-        if (error) { toast.error(t("errorSpecialSave")); console.error(error); return; }
-        logClientEvent({ homestay_id: homestayId, entity_type: "room", entity_id: editingRoom.id, event_type: "PRICE_UPDATED", data: { special_id: editingSpecial.id, name: rule.name, surcharge: rule.surcharge, rule_type: rule.rule_type } });
-        toast.success(t("specialUpdated"));
-      } else {
-        // One house at a time. Rolling a rule out to the rest is the shared
-        // "copy to other houses" flow, same as seasonal pricing.
-        const { error } = await supabase
-          .from("room_special_prices")
-          .insert({
-            ...rule,
-            room_id: editingRoom.id,
-            sort_order: (specialPrices[editingRoom.id] || []).length,
-            created_by: hostName || userId,
-          } as never);
-        if (error) { toast.error(t("errorSpecialSave")); console.error(error); return; }
-        logClientEvent({ homestay_id: homestayId, entity_type: "room", entity_id: editingRoom.id, event_type: "PRICE_UPDATED", data: { action: "created", name: rule.name, surcharge: rule.surcharge, rule_type: rule.rule_type } });
-        toast.success(t("specialCreated"));
-      }
-
-      resetSpecialForm();
-      await reloadAfterSave();
-    } catch {
-      toast.error(t("errorSpecialSave"));
-    } finally {
-      setSavingSpecial(false);
-    }
-  };
-
-  const handleDeleteSpecial = (specialId: string) => {
-    showConfirm(t("confirmDeleteSpecial"), async () => {
-      try {
-        const supabase = createClient();
-        const { error } = await supabase.from("room_special_prices").delete().eq("id", specialId);
-        if (error) { toast.error(t("errorSpecialDelete")); console.error(error); return; }
-        toast.success(t("specialDeleted"));
-        await reloadAfterSave();
-      } catch {
-        toast.error(t("errorSpecialDelete"));
-      }
-    });
-  };
-
-  // --- Room options handlers ---
-  const resetOptionForm = () => {
-    setOptionForm({ name: "", price: "", pricing_type: "per_night" });
-    setEditingOption(null);
-  };
-
-  const startEditOption = (option: RoomOption) => {
-    setEditingOption(option);
-    setOptionForm({ id: option.id, name: option.name, price: option.price.toString(), pricing_type: option.pricing_type });
-  };
-
-  const handleSaveOption = async () => {
-    if (!optionForm.name.trim()) { toast.error(t("errorOptionName")); return; }
-    const price = parseInt(optionForm.price);
-    if (isNaN(price) || price < 0) { toast.error(t("errorOptionPrice")); return; }
-
-    // For new rooms — store pending options locally
-    if (!editingRoom) {
-      setPendingOptions((prev) => [
-        ...prev,
-        { name: optionForm.name.trim(), price, pricing_type: optionForm.pricing_type, sort_order: prev.length, is_active: true },
-      ]);
-      toast.success(t("optionCreated"));
-      resetOptionForm();
-      return;
-    }
-
-    // For existing rooms — save to DB
-    setSavingOption(true);
-    try {
-      const supabase = createClient();
-      const payload = {
-        room_id: editingRoom.id,
-        name: optionForm.name.trim(),
-        price,
-        pricing_type: optionForm.pricing_type,
-        sort_order: (roomOptions[editingRoom.id] || []).length,
-      };
-
-      if (editingOption) {
-        const { error } = await supabase
-          .from("room_options")
-          .update({ ...payload, updated_by: hostName || userId } as never)
-          .eq("id", editingOption.id);
-        if (error) { toast.error(t("errorOptionSave")); console.error(error); return; }
-        toast.success(t("optionUpdated"));
-      } else {
-        const { error } = await supabase
-          .from("room_options")
-          .insert({ ...payload, created_by: hostName || userId } as never);
-        if (error) { toast.error(t("errorOptionSave")); console.error(error); return; }
-        toast.success(t("optionCreated"));
-      }
-
-      resetOptionForm();
-      await reloadAfterSave();
-    } catch {
-      toast.error(t("errorOptionSave"));
-    } finally {
-      setSavingOption(false);
-    }
-  };
-
-  const handleDeleteOption = (optionId: string) => {
-    showConfirm(t("confirmDeleteOption"), async () => {
-      try {
-        const supabase = createClient();
-        const { error } = await supabase.from("room_options").delete().eq("id", optionId);
-        if (error) { toast.error(t("errorOptionDelete")); console.error(error); return; }
-        toast.success(t("optionDeleted"));
-        await reloadAfterSave();
-      } catch {
-        toast.error(t("errorOptionDelete"));
-      }
-    });
-  };
-
-  // --- Guest pricing (composition tiers) handlers ---
-  const resetTierForm = () => {
-    setTierForm({ adults: "2", children: "0", detail: "", surcharge: "", useDefaultPrice: false });
-    setEditingTier(null);
-  };
-
-  const startEditTier = (tier: RoomGuestPricing) => {
-    setEditingTier(tier);
-    setTierForm({ id: tier.id, adults: tier.adults.toString(), children: tier.children.toString(), detail: tier.detail || "", surcharge: tier.surcharge.toString(), useDefaultPrice: tier.surcharge === 0 });
-  };
-
-  const handleSaveTier = async () => {
-    const adults = parseInt(tierForm.adults);
-    if (isNaN(adults) || adults < 1) { toast.error(t("errorTierAdults")); return; }
-    const children = isNaN(parseInt(tierForm.children)) ? 0 : parseInt(tierForm.children);
-    if (children < 0) { toast.error(t("errorTierChildren")); return; }
-    // "Use default price" means this composition charges the room's base price (no surcharge).
-    let surcharge = 0;
-    if (!tierForm.useDefaultPrice) {
-      surcharge = parseInt(tierForm.surcharge);
-      if (isNaN(surcharge) || surcharge < 0) { toast.error(t("errorTierSurcharge")); return; }
-    }
-    const detail = tierForm.detail.trim() || null;
-
-    // For new rooms — store pending tiers locally
-    if (!editingRoom) {
-      setPendingTiers((prev) => [
-        ...prev,
-        { adults, children, detail, surcharge, sort_order: prev.length, is_active: true },
-      ]);
-      toast.success(t("tierCreated"));
-      resetTierForm();
-      return;
-    }
-
-    // For existing rooms — save to DB
-    setSavingTier(true);
-    try {
-      const supabase = createClient();
-      const payload = {
-        room_id: editingRoom.id,
-        adults,
-        children,
-        detail,
-        surcharge,
-        sort_order: editingTier ? editingTier.sort_order : (guestTiers[editingRoom.id] || []).length,
-      };
-
-      if (editingTier) {
-        const { error } = await supabase
-          .from("room_guest_pricing")
-          .update({ ...payload, updated_by: hostName || userId } as never)
-          .eq("id", editingTier.id);
-        if (error) { toast.error(t("errorTierSave")); console.error(error); return; }
-        toast.success(t("tierUpdated"));
-      } else {
-        const { error } = await supabase
-          .from("room_guest_pricing")
-          .insert({ ...payload, created_by: hostName || userId } as never);
-        if (error) { toast.error(t("errorTierSave")); console.error(error); return; }
-        toast.success(t("tierCreated"));
-      }
-
-      resetTierForm();
-      await reloadAfterSave();
-    } catch {
-      toast.error(t("errorTierSave"));
-    } finally {
-      setSavingTier(false);
-    }
-  };
-
-  const handleDeleteTier = (tierId: string) => {
-    showConfirm(t("confirmDeleteTier"), async () => {
-      try {
-        const supabase = createClient();
-        const { error } = await supabase.from("room_guest_pricing").delete().eq("id", tierId);
-        if (error) { toast.error(t("errorTierDelete")); console.error(error); return; }
-        toast.success(t("tierDeleted"));
-        await reloadAfterSave();
-      } catch {
-        toast.error(t("errorTierDelete"));
-      }
-    });
-  };
-
-  // --- Copy a section to other rooms ---
-  const sectionRows = (section: CopySection, roomId: string) => {
-    if (section === "tiers") return guestTiers[roomId] || [];
-    if (section === "options") return roomOptions[roomId] || [];
-    if (section === "specials") return specialPrices[roomId] || [];
-    return seasonalPrices[roomId] || [];
-  };
-
-  // Build the insert payload for one target room: drop id/room_id/audit columns,
-  // re-index sort_order, and stamp the new owner.
-  const copyPayload = (section: CopySection, targetRoomId: string): Record<string, unknown>[] => {
-    if (!editingRoom) return [];
-    const created_by = hostName || userId;
-    if (section === "tiers") {
-      return (guestTiers[editingRoom.id] || []).map((tier, idx) => ({
-        room_id: targetRoomId,
-        adults: tier.adults,
-        children: tier.children,
-        detail: tier.detail,
-        surcharge: tier.surcharge,
-        sort_order: idx,
-        is_active: tier.is_active,
-        created_by,
-      }));
-    }
-    if (section === "options") {
-      return (roomOptions[editingRoom.id] || []).map((option, idx) => ({
-        room_id: targetRoomId,
-        name: option.name,
-        price: option.price,
-        pricing_type: option.pricing_type,
-        sort_order: idx,
-        is_active: option.is_active,
-        created_by,
-      }));
-    }
-    if (section === "specials") {
-      return (specialPrices[editingRoom.id] || []).map((special, idx) => ({
-        room_id: targetRoomId,
-        name: special.name,
-        rule_type: special.rule_type,
-        weekdays: special.weekdays,
-        dates: special.dates,
-        start_date: special.start_date,
-        end_date: special.end_date,
-        surcharge: special.surcharge,
-        sort_order: idx,
-        is_active: special.is_active,
-        created_by,
-      }));
-    }
-    return (seasonalPrices[editingRoom.id] || []).map((season) => ({
-      room_id: targetRoomId,
-      name: season.name,
-      start_date: season.start_date,
-      end_date: season.end_date,
-      price_per_night: season.price_per_night,
-      created_by,
-    }));
-  };
-
-  // Only offer the copy button on a saved room (a new one has no id yet, its rows are
-  // still pending), when another room exists, and when there is something to copy —
-  // copying an empty section would silently wipe the targets.
-  const canCopy = (section: CopySection) =>
-    !!editingRoom && rooms.length > 1 && sectionRows(section, editingRoom.id).length > 0;
-
-  const openCopyDialog = (section: CopySection) => {
-    if (!editingRoom) return;
-    setCopyTargets(new Set(rooms.filter((r) => r.id !== editingRoom.id).map((r) => r.id)));
-    setCopySection(section);
-  };
-
-  const toggleCopyTarget = (roomId: string) => {
-    setCopyTargets((prev) => {
-      const next = new Set(prev);
-      if (next.has(roomId)) next.delete(roomId);
-      else next.add(roomId);
-      return next;
-    });
-  };
-
-  const handleCopySection = async () => {
-    if (!copySection || !editingRoom) return;
-    const targetIds = [...copyTargets];
-    if (targetIds.length === 0) {
-      toast.error(t("copyErrorNoTarget"));
-      return;
-    }
-
-    setCopying(true);
-    try {
-      const supabase = createClient();
-      const table = COPY_TABLE[copySection];
-
-      // 1. Capture the rows about to be replaced (fresh read, not local state).
-      const { data: stale, error: staleError } = await supabase
-        .from(table)
-        .select("id")
-        .in("room_id", targetIds);
-      if (staleError) {
-        toast.error(t("copyError"));
-        console.error("Copy section (read existing) error:", staleError);
-        return;
-      }
-      const staleIds = (stale as { id: string }[] | null)?.map((r) => r.id) || [];
-
-      // 2. Insert the copies BEFORE deleting anything. The browser client has no
-      // transaction, so a failed insert after a delete would destroy the targets'
-      // data. This ordering degrades to visible duplicates instead, which the host
-      // can fix by hand.
-      const payloads = targetIds.flatMap((roomId) => copyPayload(copySection, roomId));
-      const { error: insertError } = await supabase.from(table).insert(payloads as never);
-      if (insertError) {
-        toast.error(t("copyError"));
-        console.error("Copy section (insert) error:", insertError);
-        return;
-      }
-
-      // 3. Only now drop the old rows, by explicit id.
-      let partial = false;
-      if (staleIds.length > 0) {
-        const { error: deleteError } = await supabase.from(table).delete().in("id", staleIds);
-        if (deleteError) {
-          partial = true;
-          console.error("Copy section (delete stale) error:", deleteError);
+      for (const kind of kinds) {
+        const table = LISTS[kind];
+        // 1. The rows about to be replaced: a fresh read, not what this page loaded.
+        const stale = await supabase.from(table).select("id").in("room_id", ids);
+        if (stale.error) throw stale.error;
+        // 2. Insert the copies BEFORE deleting anything. The browser client has no transaction, so a failed
+        // insert after a delete would destroy the other houses' prices; this way round leaves duplicates at worst.
+        const inserted = await supabase.from(table).insert(ids.flatMap((id) => copiesFor(from, kind, id).map((row) => ({ ...row, created_by: account.by }))) as never);
+        if (inserted.error) throw inserted.error;
+        written = true;
+        // 3. Only now drop the old rows, by id.
+        const old = ((stale.data ?? []) as { id: string }[]).map((row) => row.id);
+        if (old.length > 0) {
+          const dropped = await supabase.from(table).delete().in("id", old);
+          if (dropped.error) {
+            partial = true;
+            console.error("Copy prices (delete old) error:", dropped.error);
+          }
         }
+        logClientEvent({
+          homestay_id: account.homestayId, entity_type: "room", entity_id: from.id,
+          event_type: kind === "option" ? "ROOM_UPDATED" : "PRICE_UPDATED",
+          data: { copied_section: `${kind}s`, target_room_ids: ids },
+        });
       }
-
-      logClientEvent({
-        homestay_id: homestayId,
-        entity_type: "room",
-        entity_id: editingRoom.id,
-        event_type: copySection === "options" ? "ROOM_UPDATED" : "PRICE_UPDATED",
-        data: { copied_section: copySection, target_room_ids: targetIds },
-      });
-
-      if (partial) toast.warning(t("copyPartial"));
-      else toast.success(t("copySuccess", { count: targetIds.length }));
-
-      setCopySection(null);
-      await reloadAfterSave();
-    } catch {
-      toast.error(t("copyError"));
-    } finally {
       setCopying(false);
+      if (partial) toast.warning(t("copyPartial"));
+      else toast.success(t("copySuccess", { count: ids.length }));
+    } catch (error) {
+      console.error("Copy prices error:", error);
+      toast.error(t("copyError")); // the window stays: copying again replaces whatever was already written
+    } finally {
+      if (written) await reload(account.homestayId);
+      setSaving(false);
     }
   };
 
-  // "Use default price" tiers charge the room's normal nightly rate. With no date context here,
-  // show a range when seasonal or special rules exist, else the base price (getPriceRange
-  // handles both).
-  const defaultTierPriceLabel = useMemo(() => {
-    const base = parseInt(roomPrice) || 0;
-    const seasons = editingRoom ? (seasonalPrices[editingRoom.id] || []) : pendingSeasons;
-    const specials = editingRoom ? (specialPrices[editingRoom.id] || []) : pendingSpecials;
-    const { min, max } = getPriceRange({ basePricePerNight: base, seasons, specialPrices: specials });
-    return min !== max
-      ? `฿${min.toLocaleString()}–฿${max.toLocaleString()}`
-      : `฿${base.toLocaleString()}`;
-  }, [roomPrice, editingRoom, seasonalPrices, pendingSeasons, specialPrices, pendingSpecials]);
-
-  // Worked example under the surcharge field: base + surcharge = what a normal
-  // night becomes. Null until both numbers are present, so the field falls back
-  // to the static hint rather than showing "฿0 + ฿0".
-  const specialSurchargePreview = useMemo(() => {
-    const base = parseInt(roomPrice);
-    const add = parseInt(specialForm.surcharge);
-    if (!base || !add || add <= 0) return null;
-    return t("specialSurchargePreview", {
-      base: base.toLocaleString(),
-      add: add.toLocaleString(),
-      total: (base + add).toLocaleString(),
-    });
-  }, [roomPrice, specialForm.surcharge, t]);
-
-  // Derived values for the copy dialog
-  const otherRooms = editingRoom ? rooms.filter((r) => r.id !== editingRoom.id) : [];
-  const copySourceCount =
-    copySection && editingRoom ? sectionRows(copySection, editingRoom.id).length : 0;
-  const copyWillOverwrite = copySection
-    ? otherRooms.some((r) => copyTargets.has(r.id) && sectionRows(copySection, r.id).length > 0)
-    : false;
-  const allTargetsSelected =
-    otherRooms.length > 0 && otherRooms.every((r) => copyTargets.has(r.id));
-
-  // A failed load must not look like an empty account (rooms: "add your first house";
-  // homestay: an empty create form that could make a second homestay).
+  // A failed load must not look like an empty account.
   if (loadError) {
     return (
       <ErrorView
@@ -1288,1359 +606,351 @@ export default function RoomsPage() {
     );
   }
 
-  if (loading) {
+  if (!account) {
     return (
-      <div className="mx-auto max-w-3xl">
-        <div className="mb-6 flex items-center justify-between">
-          <Skeleton className="h-7 w-32" />
-          <Skeleton className="h-10 w-28 rounded-md" />
+      <div>
+        <div className="flex items-center justify-between">
+          <div className="space-y-2">
+            <Skeleton className="h-6 w-28" />
+            <Skeleton className="h-4 w-40" />
+          </div>
+          <Skeleton className="h-11 w-32 rounded-full lg:h-10" />
         </div>
-        <div className="space-y-4">
-          {[1, 2, 3].map((i) => (
-            <Card key={i}>
-              <CardContent className="p-4">
-                <div className="flex gap-4">
-                  <Skeleton className="h-24 w-32 shrink-0 rounded-lg" />
-                  <div className="flex-1 space-y-2">
-                    <Skeleton className="h-5 w-40" />
-                    <Skeleton className="h-4 w-full" />
-                    <div className="flex gap-4">
-                      <Skeleton className="h-4 w-20" />
-                      <Skeleton className="h-4 w-12" />
-                      <Skeleton className="h-4 w-16" />
-                    </div>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+        <Skeleton className="mt-4 h-[400px] w-full rounded-[18px] md:mt-5" />
       </div>
     );
   }
 
-  if (!homestayId) {
+  const leaving = (
+    <AskDialog
+      open={leaveGuard.pendingHref !== null}
+      title={t("leaveTitle")}
+      description={t("leaveDesc")}
+      stay={t("leaveStay")}
+      go={t("leaveConfirm")}
+      tone="stay"
+      onStay={leaveGuard.stay}
+      onGo={leaveGuard.leave}
+    />
+  );
+  const dialogs = (
+    <>
+      {leaving}
+      <AskDialog
+        open={asking}
+        title={question?.title ?? ""}
+        description={question?.description ?? ""}
+        stay={question?.stay ?? ""}
+        go={question?.go}
+        tone={question?.tone ?? "stay"}
+        onStay={() => setAsking(false)}
+        onGo={() => {
+          setAsking(false);
+          question?.run?.();
+        }}
+      />
+    </>
+  );
+  const error = (field: keyof Draft) => (errors[field] ? t(errors[field]) : undefined);
+
+  if (view === "new") {
     return (
-      <div className="py-20 text-center text-sm text-earth-600">
-        {t("noHomestay")}
+      <div className="mx-auto max-w-[560px]">
+        <BackToHouses onClick={backToList} />
+        <h1 id="new-heading" tabIndex={-1} className="mt-1 text-xl leading-[1.35] font-bold text-earth-900 outline-none">{t("addRoom")}</h1>
+        <p className="mt-1 text-sm text-earth-600">{t("newHouseHint")}</p>
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+          className={cn(CARD, "mt-4 grid gap-5 px-4 py-5 lg:p-6")}
+        >
+          <div key={session} inert={saving} className="grid gap-5">
+            <NewHouseFields draft={draft} set={set} error={error} />
+          </div>
+          <Button type="submit" disabled={saving} className={PRIMARY}>
+            {saving && <Loader2 className="animate-spin" aria-hidden />}
+            {t("createRoom")}
+          </Button>
+        </form>
+        {dialogs}
       </div>
     );
   }
+
+  const price = (h: House) => cardPrice(h.price_per_night, h.room_seasonal_prices, today);
+
+  if (!house) {
+    const units = (list: House[]) => list.reduce((sum, h) => sum + h.quantity, 0);
+    const add = (
+      <Button
+        id="add-house"
+        onClick={() => {
+          setView("new");
+          startDraft(BLANK);
+          focusNext.current = "new-heading";
+        }}
+        className={cn(PRIMARY, "shrink-0")}
+      >
+        <Plus aria-hidden />
+        {t("addRoom")}
+      </Button>
+    );
+    const empty = (title: string, hint: string | null, action: ReactNode) => (
+      <div className={cn(CARD, "mt-4 grid justify-items-center px-5 py-12 text-center")}>
+        <BedDouble className="h-8 w-8 text-earth-600" aria-hidden />
+        <h2 className="mt-3 text-base font-semibold text-earth-900">{title}</h2>
+        {hint && <p className="mt-1 text-sm text-earth-700">{hint}</p>}
+        <div className="mt-5">{action}</div>
+      </div>
+    );
+    const heading = <h1 id="list-heading" tabIndex={-1} className="text-xl leading-[1.35] font-bold text-earth-900 outline-none">{t("title")}</h1>;
+
+    return (
+      <div>
+        {!account.homestayId ? (
+          <>
+            {heading}
+            {empty(t("noHomestay"), null, <Button asChild className={PRIMARY}><Link href="/dashboard/homestay">{t("goToHomestay")}</Link></Button>)}
+          </>
+        ) : houses.length === 0 ? (
+          <>
+            {heading}
+            {empty(t("noRooms"), t("noRoomsHint"), add)}
+          </>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                {heading}
+                <p className="mt-0.5 text-sm text-earth-600 tabular-nums">{t("openCount", { open: units(houses.filter((h) => h.is_active)), total: units(houses) })}</p>
+              </div>
+              {add}
+            </div>
+            <ul className={cn(CARD, "mt-4 divide-y divide-earth-100 md:mt-5")}>
+              {houses.map((h) => {
+                const season = seasonOn(h.room_seasonal_prices, today);
+                return (
+                  <li key={h.id} className="flex items-center pr-2 md:pr-5">
+                    <button
+                      id={`house-${h.id}`}
+                      type="button"
+                      onClick={() => openHouse(h)}
+                      className={cn(
+                        "grid min-w-0 flex-1 cursor-pointer grid-cols-[76px_minmax(0,1fr)] items-center gap-x-3 rounded-[14px] py-3 pr-1 pl-3 text-left transition-colors hover:bg-earth-50 md:grid-cols-[104px_minmax(0,1fr)_minmax(0,220px)] md:gap-x-5 md:pr-3 md:pl-3.5",
+                        FOCUS_INSET,
+                      )}
+                    >
+                      <Photo house={h} sizes="104px" className="row-span-2 h-[76px] w-[76px] md:row-span-1 md:h-[72px] md:w-[104px]" />
+                      <span className="min-w-0 self-end md:self-center">
+                        <span className="flex items-center gap-0.5 text-base leading-[1.4] font-semibold text-earth-900">
+                          <span className="min-w-0 break-words">{h.name}</span>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-earth-600" aria-hidden />
+                        </span>
+                        <span className="block text-xs text-earth-600 tabular-nums">{t("guestsAndUnits", { guests: h.max_guests, units: h.quantity })}</span>
+                        {h.images.length === 0 && <span className="block text-xs font-medium text-amber-800">{t("noPhotos")}</span>}
+                      </span>
+                      <span className="min-w-0 self-start tabular-nums md:self-center">
+                        <span className="text-sm font-semibold text-earth-900 md:text-base">
+                          {fmtTHB(price(h))}
+                          <span className="text-xs font-normal text-earth-600">{t("perNight")}</span>
+                        </span>
+                        <span className="ml-1.5 text-xs text-earth-600 md:ml-0 md:block">
+                          {season ? season.name : t("normalPrice")}
+                          {season && <span className="max-md:hidden"> {t("seasonEnds", { date: fmtDateStr(season.end_date, "d MMM yyyy", locale) })}</span>}
+                        </span>
+                      </span>
+                    </button>
+                    <OpenSwitch house={h} onChange={(open) => setOpen(h, open)} />
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+        {dialogs}
+      </div>
+    );
+  }
+
+  const season = seasonOn(house.room_seasonal_prices, today);
+  const others = houses.filter((h) => h.id !== house.id);
+  const canCopy = others.length > 0 && LIST_KINDS.some((kind) => house[LISTS[kind]].length > 0);
+  const row = (to: Target) => ({
+    target: to,
+    current: to.kind === target.kind && to.id === target.id,
+    onOpen: () => {
+      if (to.kind === target.kind && to.id === target.id && isSplit()) return;
+      leave(() => openRow(house, to));
+    },
+  });
+  const addRow = (kind: ListKind) => <AddRow {...row({ kind, id: null })} title={t(ADD[kind])} note={house[LISTS[kind]].length === 0 ? t(ADD_HINT[kind]) : undefined} />;
+  const { kind, id } = target;
+  const heading = !isList(kind) ? t(TITLES[kind]) : t(id === null ? ADD[kind] : EDIT[kind]);
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-xl font-bold text-earth-900">{t("title")}</h1>
-        <Button
-          onClick={openCreateDialog}
-          className="hover:brightness-90 bg-brand"
-        >
-          <Plus className="mr-2 h-4 w-4" />
-          {t("addRoom")}
-        </Button>
-      </div>
-
-      {rooms.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-earth-200 py-16 text-center">
-          <BedDouble className="h-10 w-10 text-earth-500" />
-          <p className="mt-3 text-sm font-medium text-earth-600">{t("noRooms")}</p>
-          <Button
-            variant="outline"
-            className="mt-4"
-            onClick={openCreateDialog}
-          >
-            <Plus className="mr-2 h-4 w-4" />
-            {t("addFirst")}
-          </Button>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {rooms.map((room) => (
-            <Card key={room.id} className="overflow-hidden py-0 gap-0">
-              <div className="flex">
-                {/* A switched-off house dims its photo only: dimmed text failed contrast. */}
-                <div className={`relative w-24 shrink-0 sm:w-40 ${room.is_active ? "" : "opacity-60"}`}>
-                  {room.images[0] ? (
-                    <Image
-                      src={room.images[0]}
-                      alt={room.name}
-                      fill
-                      sizes="160px"
-                      className="object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center bg-earth-100">
-                      <ImageIcon className="h-8 w-8 text-earth-500" />
-                    </div>
-                  )}
-                </div>
-                <div className="flex-1 min-w-0 p-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="font-semibold text-earth-900">{room.name}</h2>
-                    {!room.is_active && (
-                      <span className="inline-flex items-center rounded-full bg-earth-100 px-2 py-0.5 text-xs font-medium text-earth-700">
-                        {t("inactive")}
-                      </span>
-                    )}
-                  </div>
-                  {room.description && (
-                    <p className="mt-0.5 text-sm text-earth-600 line-clamp-1">
-                      {room.description.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim()}
-                    </p>
-                  )}
-                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-earth-600">
-                    <span className="whitespace-nowrap font-medium text-brand">
-                      ฿{room.price_per_night.toLocaleString()}{tc("perNight")}
-                    </span>
-                    <span className="flex items-center gap-1 whitespace-nowrap">
-                      <Users className="h-3.5 w-3.5" />
-                      {room.max_guests}
-                    </span>
-                    <span className="whitespace-nowrap">
-                      {t("unitCount", { count: room.quantity })}
-                    </span>
-                    <span className="flex items-center gap-1 whitespace-nowrap">
-                      <ImageIcon className="h-3.5 w-3.5" />
-                      {room.images.length}
-                    </span>
-                  </div>
-                </div>
-              </div>
-              {/* Full card width: beside the photo the label wrapped onto three lines at 375px. */}
-              <div className="flex items-center justify-between gap-3 border-t border-earth-100 px-4 py-2">
-                <div className="flex items-center gap-2">
-                  <Switch
-                    id={`room-active-${room.id}`}
-                    checked={room.is_active}
-                    onCheckedChange={(checked) => handleToggleActive(room.id, checked)}
-                    aria-label={`${t("openForBooking")}: ${room.name}`}
-                  />
-                  <Label htmlFor={`room-active-${room.id}`} className="whitespace-nowrap text-sm font-normal text-earth-800">
-                    {t("openForBooking")}
-                  </Label>
-                </div>
-                {/* 44px on phones; delete kept apart from edit. */}
-                <div className="flex items-center gap-3">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-11 sm:h-9"
-                    aria-label={`${tc("edit")} ${room.name}`}
-                    onClick={() => openEditDialog(room)}
-                  >
-                    <Pencil className="mr-1 h-3.5 w-3.5" />
-                    {tc("edit")}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-11 w-11 text-red-600 hover:text-red-700 sm:h-9 sm:w-9"
-                    aria-label={`${tc("delete")} ${room.name}`}
-                    onClick={() => handleDeleteRoom(room.id)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-
-      {/* Create/Edit Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={(open) => (open ? setDialogOpen(true) : requestCloseDialog())}>
-        <DialogContent
-          className="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
-          // Keep this dialog open when interacting with the nested confirm
-          // dialog (delete image/season/option/tier). On touch devices the
-          // confirm dialog's closing tap would otherwise be treated as an
-          // outside-interaction and dismiss this edit dialog. Close it via the
-          // X button or Save/Cancel instead.
-          onPointerDownOutside={(e) => e.preventDefault()}
-          onInteractOutside={(e) => e.preventDefault()}
-          // Don't auto-focus the first field (room name) on open — avoids
-          // popping the mobile keyboard immediately.
-          onOpenAutoFocus={(e) => e.preventDefault()}
-        >
-          <DialogHeader>
-            <DialogTitle>
-              {editingRoom ? t("editRoom") : t("addRoom")}
-            </DialogTitle>
-            {/* Two save models while editing: say which is which instead of leaving hosts to guess. */}
-            {editingRoom && <DialogDescription className="text-sm text-earth-700">{t("saveModelEdit")}</DialogDescription>}
-          </DialogHeader>
-
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="rooms-roomName">{t("roomName")}</Label>
-              <Input id="rooms-roomName"
-                value={roomName}
-                onChange={(e) => setRoomName(e.target.value)}
-                placeholder={t("roomNamePlaceholder")}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label id="room-description-label">{t("roomDescription")}</Label>
-              <RichTextEditor
-                ariaLabelledBy="room-description-label"
-                value={roomDesc}
-                onChange={setRoomDesc}
-                placeholder={t("roomDescPlaceholder")}
-              />
-            </div>
-
-            <div className="grid grid-cols-3 gap-3">
-              <div className="space-y-2">
-                <Label htmlFor="room-price">{t("price")}</Label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-earth-600">
-                    ฿
-                  </span>
-                  <Input
-                    id="room-price"
-                    ref={priceInputRef}
-                    type="number"
-                    inputMode="numeric"
-                    min="1"
-                    className="pl-7"
-                    value={roomPrice}
-                    aria-invalid={priceError || undefined}
-                    aria-describedby={priceError ? "room-price-error" : undefined}
-                    onChange={(e) => {
-                      setRoomPrice(e.target.value);
-                      setPriceError(false);
-                    }}
-                  />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="rooms-maxGuests">{t("maxGuests")}</Label>
-                <Input id="rooms-maxGuests"
-                  type="number"
-                  min="1"
-                  value={roomMaxGuests}
-                  onChange={(e) => setRoomMaxGuests(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="rooms-quantity">{t("quantity")}</Label>
-                <Input id="rooms-quantity"
-                  type="number"
-                  min="1"
-                  value={roomQuantity}
-                  onChange={(e) => setRoomQuantity(e.target.value)}
-                />
-              </div>
-              {priceError && (
-                <p id="room-price-error" className="col-span-3 -mt-1 text-sm text-destructive">
-                  {t("errorPrice")}
-                </p>
-              )}
-            </div>
-
-            {/* Guest Pricing (composition tiers) Section */}
-            <div className="space-y-3 rounded-lg border p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4 text-brand" />
-                  <h3 id="room-section-tier" className="scroll-mt-4 text-sm font-semibold text-earth-900">{t("guestPricing")}</h3>
-                </div>
-                {canCopy("tiers") && (
-                  <button
-                    type="button"
-                    onClick={() => openCopyDialog("tiers")}
-                    className="shrink-0 text-xs font-medium text-brand transition-opacity hover:opacity-80"
-                  >
-                    {t("copyToOthers")}
-                  </button>
-                )}
-              </div>
-              <p className="text-xs text-earth-600">{t("guestPricingDesc")}</p>
-
-              {/* Tiers list — DB tiers for existing rooms, pending for new */}
-              {editingRoom ? (
-                (guestTiers[editingRoom.id] || []).length > 0 ? (
-                  <div className="space-y-2">
-                    {(guestTiers[editingRoom.id] || []).map((tier) => (
-                      <div
-                        key={tier.id}
-                        className="flex items-center justify-between rounded-md border bg-earth-50 px-3 py-2"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium text-earth-900">{composeTierLabel(tier, locale)}</p>
-                          <p className="text-xs text-earth-600">
-                            {tier.surcharge > 0 ? (
-                              <><span className="font-medium text-brand">+฿{tier.surcharge.toLocaleString()}</span>{tc("perNight")}</>
-                            ) : (
-                              <><span className="font-medium text-brand">{defaultTierPriceLabel}</span>{tc("perNight")}<span className="text-earth-600"> · {t("defaultPrice")}</span></>
-                            )}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7"
-                            aria-label={`${tc("edit")} ${composeTierLabel(tier, locale)}`} onClick={() => startEditTier(tier)}
-                          >
-                            <Pencil className="h-3 w-3" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-red-500 hover:text-red-700"
-                            aria-label={`${tc("delete")} ${composeTierLabel(tier, locale)}`} onClick={() => handleDeleteTier(tier.id)}
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs italic text-earth-600">{t("noTiers")}</p>
-                )
-              ) : (
-                pendingTiers.length > 0 ? (
-                  <div className="space-y-2">
-                    {pendingTiers.map((tier, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-center justify-between rounded-md border bg-earth-50 px-3 py-2"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium text-earth-900">{composeTierLabel(tier, locale)}</p>
-                          <p className="text-xs text-earth-600">
-                            {tier.surcharge > 0 ? (
-                              <><span className="font-medium text-brand">+฿{tier.surcharge.toLocaleString()}</span>{tc("perNight")}</>
-                            ) : (
-                              <><span className="font-medium text-brand">{defaultTierPriceLabel}</span>{tc("perNight")}<span className="text-earth-600"> · {t("defaultPrice")}</span></>
-                            )}
-                          </p>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-red-500 hover:text-red-700"
-                          aria-label={`${tc("delete")} ${composeTierLabel(tier, locale)}`} onClick={() => setPendingTiers((prev) => prev.filter((_, i) => i !== idx))}
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs italic text-earth-600">{t("noTiers")}</p>
-                )
-              )}
-
-              {/* Tier add/edit form */}
-              <div className="space-y-2 rounded-md border bg-white p-3">
-                <p className="text-xs font-medium text-earth-800">
-                  {editingTier ? t("editTier") : t("addTier")}
-                </p>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <Label htmlFor="rooms-tierAdults" className="text-xs">{t("tierAdults")}</Label>
-                    <Input id="rooms-tierAdults"
-                      type="number"
-                      min="1"
-                      value={tierForm.adults}
-                      onChange={(e) => setTierForm((f) => ({ ...f, adults: e.target.value }))}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="rooms-tierChildren" className="text-xs">{t("tierChildren")}</Label>
-                    <Input id="rooms-tierChildren"
-                      type="number"
-                      min="0"
-                      value={tierForm.children}
-                      onChange={(e) => setTierForm((f) => ({ ...f, children: e.target.value }))}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <Label htmlFor="rooms-tierDetail" className="text-xs">{t("tierDetail")}</Label>
-                  <Input id="rooms-tierDetail"
-                    placeholder={t("tierDetailPlaceholder")}
-                    value={tierForm.detail}
-                    onChange={(e) => setTierForm((f) => ({ ...f, detail: e.target.value }))}
-                  />
-                </div>
-                <div className="flex items-center justify-between rounded-md border bg-earth-50 px-3 py-2">
-                  <Label htmlFor="rooms-useDefaultPrice" className="text-xs font-medium text-earth-800">{t("useDefaultPrice")}</Label>
-                  <Switch
-                    id="rooms-useDefaultPrice"
-                    checked={tierForm.useDefaultPrice}
-                    onCheckedChange={(checked) => setTierForm((f) => ({ ...f, useDefaultPrice: checked }))}
-                    className="data-[state=checked]:bg-brand"
-                  />
-                </div>
-                {!tierForm.useDefaultPrice && (
-                  <div>
-                    <Label htmlFor="rooms-tierSurcharge" className="text-xs">{t("tierSurcharge")}</Label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-earth-600">฿</span>
-                      <Input id="rooms-tierSurcharge"
-                        type="number"
-                        min="0"
-                        className="pl-7"
-                        value={tierForm.surcharge}
-                        onChange={(e) => setTierForm((f) => ({ ...f, surcharge: e.target.value }))}
-                      />
-                    </div>
-                  </div>
-                )}
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    onClick={handleSaveTier}
-                    disabled={savingTier}
-                    className="hover:brightness-90 bg-brand"
-                  >
-                    {savingTier ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Plus className="mr-1 h-3 w-3" />}
-                    {editingTier ? t("saveTier") : t("addTier")}
-                  </Button>
-                  {editingTier && (
-                    <Button size="sm" variant="outline" onClick={resetTierForm}>
-                      <X className="mr-1 h-3 w-3" />
-                      {tc("cancel")}
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Room Options Section */}
-            <div className="space-y-3 rounded-lg border p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <ListPlus className="h-4 w-4 text-brand" />
-                  <h3 id="room-section-option" className="scroll-mt-4 text-sm font-semibold text-earth-900">{t("roomOptions")}</h3>
-                </div>
-                {canCopy("options") && (
-                  <button
-                    type="button"
-                    onClick={() => openCopyDialog("options")}
-                    className="shrink-0 text-xs font-medium text-brand transition-opacity hover:opacity-80"
-                  >
-                    {t("copyToOthers")}
-                  </button>
-                )}
-              </div>
-              <p className="text-xs text-earth-600">{t("roomOptionsDesc")}</p>
-
-              {/* Options list — DB options for existing rooms, pending for new */}
-              {editingRoom ? (
-                (roomOptions[editingRoom.id] || []).length > 0 ? (
-                  <div className="space-y-2">
-                    {(roomOptions[editingRoom.id] || []).map((option) => (
-                      <div
-                        key={option.id}
-                        className="flex items-center justify-between rounded-md border bg-earth-50 px-3 py-2"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium text-earth-900">{option.name}</p>
-                          <p className="text-xs text-earth-600">
-                            <span className="font-medium text-brand">+฿{option.price.toLocaleString()}{option.pricing_type === "per_time" ? tc("perStay") : tc("perNight")}</span>
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7"
-                            aria-label={`${tc("edit")} ${option.name}`} onClick={() => startEditOption(option)}
-                          >
-                            <Pencil className="h-3 w-3" />
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-red-500 hover:text-red-700"
-                            aria-label={`${tc("delete")} ${option.name}`} onClick={() => handleDeleteOption(option.id)}
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs italic text-earth-600">{t("noOptions")}</p>
-                )
-              ) : (
-                pendingOptions.length > 0 ? (
-                  <div className="space-y-2">
-                    {pendingOptions.map((option, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-center justify-between rounded-md border bg-earth-50 px-3 py-2"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium text-earth-900">{option.name}</p>
-                          <p className="text-xs text-earth-600">
-                            <span className="font-medium text-brand">+฿{option.price.toLocaleString()}{option.pricing_type === "per_time" ? tc("perStay") : tc("perNight")}</span>
-                          </p>
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-red-500 hover:text-red-700"
-                          aria-label={`${tc("delete")} ${option.name}`} onClick={() => setPendingOptions((prev) => prev.filter((_, i) => i !== idx))}
-                        >
-                          <Trash2 className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs italic text-earth-600">{t("noOptions")}</p>
-                )
-              )}
-
-              {/* Option add/edit form */}
-              <div className="space-y-2 rounded-md border bg-white p-3">
-                <p className="text-xs font-medium text-earth-800">
-                  {editingOption ? t("editOption") : t("addOption")}
-                </p>
-                <Input
-                  placeholder={t("optionNamePlaceholder")}
-                  value={optionForm.name}
-                  onChange={(e) => setOptionForm((f) => ({ ...f, name: e.target.value }))}
-                />
-                <div>
-                  <Label htmlFor="rooms-optionPrice" className="text-xs">{t("optionPrice")}</Label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-earth-600">฿</span>
-                    <Input id="rooms-optionPrice"
-                      type="number"
-                      className="pl-7"
-                      value={optionForm.price}
-                      onChange={(e) => setOptionForm((f) => ({ ...f, price: e.target.value }))}
-                    />
-                  </div>
-                </div>
-                <div>
-                  <Label className="text-xs">{t("pricingType")}</Label>
-                  <div className="mt-1 inline-flex rounded-md border bg-earth-50 p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setOptionForm((f) => ({ ...f, pricing_type: "per_night" }))}
-                      className={`rounded px-3 py-1 text-xs font-medium transition-colors ${optionForm.pricing_type === "per_night" ? "bg-white text-brand shadow-sm" : "text-earth-700 hover:text-earth-900"}`}
-                    >
-                      {t("pricingTypePerNight")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setOptionForm((f) => ({ ...f, pricing_type: "per_time" }))}
-                      className={`rounded px-3 py-1 text-xs font-medium transition-colors ${optionForm.pricing_type === "per_time" ? "bg-white text-brand shadow-sm" : "text-earth-700 hover:text-earth-900"}`}
-                    >
-                      {t("pricingTypePerStay")}
-                    </button>
-                  </div>
-                </div>
-                <div className="flex gap-2">
-                  <Button
-                    size="sm"
-                    onClick={handleSaveOption}
-                    disabled={savingOption}
-                    className="hover:brightness-90 bg-brand"
-                  >
-                    {savingOption ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Plus className="mr-1 h-3 w-3" />}
-                    {editingOption ? t("saveOption") : t("addOption")}
-                  </Button>
-                  {editingOption && (
-                    <Button size="sm" variant="outline" onClick={resetOptionForm}>
-                      <X className="mr-1 h-3 w-3" />
-                      {tc("cancel")}
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Seasonal Pricing Section */}
-              <div className="space-y-3 rounded-lg border p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <CalendarDays className="h-4 w-4 text-brand" />
-                    <h3 id="room-section-season" className="scroll-mt-4 text-sm font-semibold text-earth-900">{t("seasonalPricing")}</h3>
-                  </div>
-                  {canCopy("seasons") && (
-                    <button
-                      type="button"
-                      onClick={() => openCopyDialog("seasons")}
-                      className="shrink-0 text-xs font-medium text-brand transition-opacity hover:opacity-80"
-                    >
-                      {t("copyToOthers")}
-                    </button>
-                  )}
-                </div>
-                <p className="text-xs text-earth-600">{t("seasonalPricingDesc")}</p>
-
-                {/* Seasons list — DB seasons for existing rooms, pending for new */}
-                {editingRoom ? (
-                  (seasonalPrices[editingRoom.id] || []).length > 0 ? (
-                    <div className="space-y-2">
-                      {(seasonalPrices[editingRoom.id] || []).map((season) => (
-                        <div
-                          key={season.id}
-                          className="flex items-center justify-between rounded-md border bg-earth-50 px-3 py-2"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium text-earth-900">{season.name}</p>
-                            <p className="text-xs text-earth-600">
-                              {fmtDate(season.start_date)} → {fmtDate(season.end_date)} · <span className="font-medium text-brand">฿{season.price_per_night.toLocaleString()}</span>{tc("perNight")}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7"
-                              aria-label={`${tc("edit")} ${season.name}`} onClick={() => startEditSeason(season)}
-                            >
-                              <Pencil className="h-3 w-3" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 text-red-500 hover:text-red-700"
-                              aria-label={`${tc("delete")} ${season.name}`} onClick={() => handleDeleteSeason(season.id)}
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </Button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs italic text-earth-600">{t("noSeasons")}</p>
-                  )
-                ) : (
-                  pendingSeasons.length > 0 ? (
-                    <div className="space-y-2">
-                      {pendingSeasons.map((season, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center justify-between rounded-md border bg-earth-50 px-3 py-2"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium text-earth-900">{season.name}</p>
-                            <p className="text-xs text-earth-600">
-                              {fmtDate(season.start_date)} → {fmtDate(season.end_date)} · <span className="font-medium text-brand">฿{season.price_per_night.toLocaleString()}</span>{tc("perNight")}
-                            </p>
-                          </div>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-red-500 hover:text-red-700"
-                            aria-label={`${tc("delete")} ${season.name}`} onClick={() => setPendingSeasons((prev) => prev.filter((_, i) => i !== idx))}
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs italic text-earth-600">{t("noSeasons")}</p>
-                  )
-                )}
-
-                {/* Season add/edit form */}
-                <div className="space-y-2 rounded-md border bg-white p-3">
-                  <p className="text-xs font-medium text-earth-800">
-                    {editingSeason ? t("editSeason") : t("addSeason")}
-                  </p>
-                  <Input
-                    placeholder={t("seasonNamePlaceholder")}
-                    value={seasonForm.name}
-                    onChange={(e) => setSeasonForm((f) => ({ ...f, name: e.target.value }))}
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <Label className="text-xs">{t("startDate")}</Label>
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <Button
-                            variant="outline"
-                            className="w-full justify-start text-left text-sm font-normal"
-                          >
-                            <CalendarDays className="mr-2 h-3.5 w-3.5 text-earth-600" />
-                            {seasonForm.start_date
-                              ? fmtDate(seasonForm.start_date)
-                              : <span className="text-earth-600">{t("startDate")}</span>}
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-auto p-0" align="start">
-                          <Calendar
-                            mode="single"
-                            selected={seasonForm.start_date ? parse(seasonForm.start_date, "yyyy-MM-dd", new Date()) : undefined}
-                            onSelect={(date) => {
-                              if (date) setSeasonForm((f) => ({ ...f, start_date: format(date, "yyyy-MM-dd") }));
-                            }}
-                            locale={locale === "th" ? thLocale : undefined}
-                            formatters={locale === "th" ? {
-                              formatCaption: (date) => {
-                                const month = date.toLocaleDateString("th-TH", { month: "long" });
-                                const beYear = date.getFullYear() + 543;
-                                return `${month} ${beYear}`;
-                              },
-                            } : undefined}
-                          />
-                        </PopoverContent>
-                      </Popover>
-                    </div>
-                    <div>
-                      <Label className="text-xs">{t("endDate")}</Label>
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <Button
-                            variant="outline"
-                            className="w-full justify-start text-left text-sm font-normal"
-                          >
-                            <CalendarDays className="mr-2 h-3.5 w-3.5 text-earth-600" />
-                            {seasonForm.end_date
-                              ? fmtDate(seasonForm.end_date)
-                              : <span className="text-earth-600">{t("endDate")}</span>}
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-auto p-0" align="start">
-                          <Calendar
-                            mode="single"
-                            selected={seasonForm.end_date ? parse(seasonForm.end_date, "yyyy-MM-dd", new Date()) : undefined}
-                            onSelect={(date) => {
-                              if (date) setSeasonForm((f) => ({ ...f, end_date: format(date, "yyyy-MM-dd") }));
-                            }}
-                            locale={locale === "th" ? thLocale : undefined}
-                            formatters={locale === "th" ? {
-                              formatCaption: (date) => {
-                                const month = date.toLocaleDateString("th-TH", { month: "long" });
-                                const beYear = date.getFullYear() + 543;
-                                return `${month} ${beYear}`;
-                              },
-                            } : undefined}
-                          />
-                        </PopoverContent>
-                      </Popover>
-                    </div>
-                  </div>
-                  <div>
-                    <Label htmlFor="rooms-seasonPrice" className="text-xs">{t("seasonPrice")}</Label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-earth-600">฿</span>
-                      <Input id="rooms-seasonPrice"
-                        type="number"
-                        className="pl-7"
-                        value={seasonForm.price_per_night}
-                        onChange={(e) => setSeasonForm((f) => ({ ...f, price_per_night: e.target.value }))}
-                      />
-                    </div>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      onClick={handleSaveSeason}
-                      disabled={savingSeason}
-                      className="hover:brightness-90 bg-brand"
-                    >
-                      {savingSeason ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Plus className="mr-1 h-3 w-3" />}
-                      {editingSeason ? t("saveSeason") : t("addSeason")}
-                    </Button>
-                    {editingSeason && (
-                      <Button size="sm" variant="outline" onClick={resetSeasonForm}>
-                        <X className="mr-1 h-3 w-3" />
-                        {tc("cancel")}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-            {/* Special Date Pricing Section */}
-              <div className="space-y-3 rounded-lg border p-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <CalendarRange className="h-4 w-4 text-brand" />
-                    <h3 id="room-section-special" className="scroll-mt-4 text-sm font-semibold text-earth-900">{t("specialPricing")}</h3>
-                  </div>
-                  {canCopy("specials") && (
-                    <button
-                      type="button"
-                      onClick={() => openCopyDialog("specials")}
-                      className="shrink-0 text-xs font-medium text-brand transition-opacity hover:opacity-80"
-                    >
-                      {t("copyToOthers")}
-                    </button>
-                  )}
-                </div>
-                <p className="text-xs text-earth-600">{t("specialPricingDesc")}</p>
-
-                {/* Rules list — DB rules for existing rooms, pending for new */}
-                {editingRoom ? (
-                  (specialPrices[editingRoom.id] || []).length > 0 ? (
-                    <div className="space-y-2">
-                      {(specialPrices[editingRoom.id] || []).map((special) => (
-                        <div
-                          key={special.id}
-                          className="flex items-center justify-between rounded-md border bg-earth-50 px-3 py-2"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium text-earth-900">{special.name}</p>
-                            <p className="text-xs text-earth-600">
-                              {formatSpecialPriceRule(special, locale)} · <span className="font-medium text-brand">+฿{special.surcharge.toLocaleString()}</span>{tc("perNight")}
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-1">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7"
-                              aria-label={`${tc("edit")} ${special.name}`} onClick={() => startEditSpecial(special)}
-                            >
-                              <Pencil className="h-3 w-3" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-7 w-7 text-red-500 hover:text-red-700"
-                              aria-label={`${tc("delete")} ${special.name}`} onClick={() => handleDeleteSpecial(special.id)}
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </Button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs italic text-earth-600">{t("noSpecials")}</p>
-                  )
-                ) : (
-                  pendingSpecials.length > 0 ? (
-                    <div className="space-y-2">
-                      {pendingSpecials.map((special, idx) => (
-                        <div
-                          key={idx}
-                          className="flex items-center justify-between rounded-md border bg-earth-50 px-3 py-2"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-medium text-earth-900">{special.name}</p>
-                            <p className="text-xs text-earth-600">
-                              {formatSpecialPriceRule(special, locale)} · <span className="font-medium text-brand">+฿{special.surcharge.toLocaleString()}</span>{tc("perNight")}
-                            </p>
-                          </div>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 text-red-500 hover:text-red-700"
-                            aria-label={`${tc("delete")} ${special.name}`} onClick={() => setPendingSpecials((prev) => prev.filter((_, i) => i !== idx))}
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-xs italic text-earth-600">{t("noSpecials")}</p>
-                  )
-                )}
-
-                {/* Special price add/edit form */}
-                <div className="space-y-3 rounded-md border bg-white p-3">
-                  <div>
-                    <Label htmlFor="rooms-specialName" className="text-xs">{t("specialName")}</Label>
-                    <Input id="rooms-specialName"
-                      placeholder={t("specialNamePlaceholder")}
-                      value={specialForm.name}
-                      onChange={(e) => setSpecialForm((f) => ({ ...f, name: e.target.value }))}
-                      className="mt-1"
-                    />
-                  </div>
-
-                  {/* Rule type */}
-                  <div>
-                    <Label className="text-xs">{t("specialRuleType")}</Label>
-                    <div className="mt-1 inline-flex rounded-md border bg-earth-50 p-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setSpecialForm((f) => ({ ...f, rule_type: "weekday" }))}
-                        className={`rounded px-3 py-1 text-xs font-medium transition-colors ${specialForm.rule_type === "weekday" ? "bg-white text-brand shadow-sm" : "text-earth-700 hover:text-earth-900"}`}
-                      >
-                        {t("specialRuleWeekday")}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSpecialForm((f) => ({ ...f, rule_type: "date" }))}
-                        className={`rounded px-3 py-1 text-xs font-medium transition-colors ${specialForm.rule_type === "date" ? "bg-white text-brand shadow-sm" : "text-earth-700 hover:text-earth-900"}`}
-                      >
-                        {t("specialRuleDate")}
-                      </button>
-                    </div>
-                  </div>
-
-                  {specialForm.rule_type === "weekday" ? (
-                    <>
-                      {/* Presets */}
-                      <div>
-                        <Label className="text-xs">{t("specialWeekdays")}</Label>
-                        <div className="mt-1 flex flex-wrap gap-1.5">
-                          {WEEKDAY_PRESETS.map((preset) => (
-                            <button
-                              key={preset.key}
-                              type="button"
-                              onClick={() => setSpecialForm((f) => ({ ...f, weekdays: [...preset.days] }))}
-                              className="rounded-full border px-2.5 py-1 text-xs font-medium text-earth-700 transition-colors hover:border-brand hover:text-brand"
-                            >
-                              {t(preset.key)}
-                            </button>
-                          ))}
-                        </div>
-                        {/* Individual day toggles */}
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {WEEKDAY_ORDER.map((day) => {
-                            const on = specialForm.weekdays.includes(day);
-                            return (
-                              <button
-                                key={day}
-                                type="button"
-                                onClick={() => toggleSpecialWeekday(day)}
-                                aria-pressed={on}
-                                className={`h-8 min-w-9 rounded-md border px-2 text-xs font-medium transition-colors ${on ? "border-brand bg-brand text-white" : "bg-white text-earth-700 hover:border-brand hover:text-brand"}`}
-                              >
-                                {WEEKDAY_SHORT[locale === "th" ? "th" : "en"][day]}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-
-                      {/* Optional window */}
-                      <div>
-                        <Label className="text-xs">{t("specialWindow")}</Label>
-                        <p className="mb-1 text-xs text-earth-600">{t("specialWindowHint")}</p>
-                        <div className="grid grid-cols-2 gap-2">
-                          <Popover>
-                            <PopoverTrigger asChild>
-                              <Button variant="outline" className="w-full justify-start text-left text-sm font-normal">
-                                <CalendarDays className="mr-2 h-3.5 w-3.5 text-earth-600" />
-                                {specialForm.start_date
-                                  ? fmtDate(specialForm.start_date)
-                                  : <span className="text-earth-600">{t("startDate")}</span>}
-                              </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0" align="start">
-                              <Calendar
-                                mode="single"
-                                selected={specialForm.start_date ? parse(specialForm.start_date, "yyyy-MM-dd", new Date()) : undefined}
-                                onSelect={(date) => {
-                                  if (date) setSpecialForm((f) => ({ ...f, start_date: format(date, "yyyy-MM-dd") }));
-                                }}
-                                locale={locale === "th" ? thLocale : undefined}
-                                formatters={locale === "th" ? {
-                                  formatCaption: (date) => {
-                                    const month = date.toLocaleDateString("th-TH", { month: "long" });
-                                    const beYear = date.getFullYear() + 543;
-                                    return `${month} ${beYear}`;
-                                  },
-                                } : undefined}
-                              />
-                            </PopoverContent>
-                          </Popover>
-                          <Popover>
-                            <PopoverTrigger asChild>
-                              <Button variant="outline" className="w-full justify-start text-left text-sm font-normal">
-                                <CalendarDays className="mr-2 h-3.5 w-3.5 text-earth-600" />
-                                {specialForm.end_date
-                                  ? fmtDate(specialForm.end_date)
-                                  : <span className="text-earth-600">{t("endDate")}</span>}
-                              </Button>
-                            </PopoverTrigger>
-                            <PopoverContent className="w-auto p-0" align="start">
-                              <Calendar
-                                mode="single"
-                                selected={specialForm.end_date ? parse(specialForm.end_date, "yyyy-MM-dd", new Date()) : undefined}
-                                onSelect={(date) => {
-                                  if (date) setSpecialForm((f) => ({ ...f, end_date: format(date, "yyyy-MM-dd") }));
-                                }}
-                                locale={locale === "th" ? thLocale : undefined}
-                                formatters={locale === "th" ? {
-                                  formatCaption: (date) => {
-                                    const month = date.toLocaleDateString("th-TH", { month: "long" });
-                                    const beYear = date.getFullYear() + 543;
-                                    return `${month} ${beYear}`;
-                                  },
-                                } : undefined}
-                              />
-                            </PopoverContent>
-                          </Popover>
-                        </div>
-                        {(specialForm.start_date || specialForm.end_date) && (
-                          <button
-                            type="button"
-                            onClick={() => setSpecialForm((f) => ({ ...f, start_date: "", end_date: "" }))}
-                            className="mt-1.5 text-xs font-medium text-earth-600 transition-colors hover:text-brand"
-                          >
-                            {t("specialWindowClear")}
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  ) : (
-                    /* Specific dates */
-                    <div>
-                      <Label className="text-xs">{t("specialDates")}</Label>
-                      <Popover>
-                        <PopoverTrigger asChild>
-                          <Button variant="outline" className="mt-1 w-full justify-start text-left text-sm font-normal">
-                            <CalendarDays className="mr-2 h-3.5 w-3.5 text-earth-600" />
-                            {specialForm.dates.length > 0
-                              ? t("specialDatesCount", { count: specialForm.dates.length })
-                              : <span className="text-earth-600">{t("specialDatesPick")}</span>}
-                          </Button>
-                        </PopoverTrigger>
-                        <PopoverContent className="w-auto p-0" align="start">
-                          <Calendar
-                            mode="multiple"
-                            selected={specialForm.dates.map((d) => parse(d, "yyyy-MM-dd", new Date()))}
-                            onSelect={(dates) =>
-                              setSpecialForm((f) => ({
-                                ...f,
-                                dates: (dates ?? []).map((d) => format(d, "yyyy-MM-dd")).sort(),
-                              }))
-                            }
-                            locale={locale === "th" ? thLocale : undefined}
-                            formatters={locale === "th" ? {
-                              formatCaption: (date) => {
-                                const month = date.toLocaleDateString("th-TH", { month: "long" });
-                                const beYear = date.getFullYear() + 543;
-                                return `${month} ${beYear}`;
-                              },
-                            } : undefined}
-                          />
-                        </PopoverContent>
-                      </Popover>
-                      {specialForm.dates.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1.5">
-                          {specialForm.dates.map((d) => (
-                            <span
-                              key={d}
-                              className="inline-flex items-center gap-1 rounded-full border bg-earth-50 py-1 pl-2.5 pr-1 text-xs text-earth-800"
-                            >
-                              {fmtDate(d)}
-                              <button
-                                type="button"
-                                onClick={() => toggleSpecialDate(d)}
-                                aria-label={tc("delete")}
-                                className="rounded-full p-0.5 text-earth-600 transition-colors hover:bg-earth-200 hover:text-red-600"
-                              >
-                                <X className="h-3 w-3" />
-                              </button>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  <div>
-                    <Label htmlFor="rooms-specialSurcharge" className="text-xs">{t("specialSurcharge")}</Label>
-                    <div className="relative">
-                      <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-earth-600">+฿</span>
-                      <Input id="rooms-specialSurcharge"
-                        type="number"
-                        className="pl-9"
-                        value={specialForm.surcharge}
-                        onChange={(e) => setSpecialForm((f) => ({ ...f, surcharge: e.target.value }))}
-                      />
-                    </div>
-                    {/* Spell the arithmetic out. The whole point of this tier is that the
-                        number ADDS to whatever sits under the night, and a bare number in
-                        a box is exactly what got read as a replacement price before. */}
-                    <p className="mt-1 text-xs text-earth-600">
-                      {specialSurchargePreview ?? t("specialSurchargeHint")}
-                    </p>
-                  </div>
-
-                  <p className="text-xs text-earth-600">{t("specialPrecedenceHint")}</p>
-
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      onClick={handleSaveSpecial}
-                      disabled={savingSpecial}
-                      className="hover:brightness-90 bg-brand"
-                    >
-                      {savingSpecial ? <Loader2 className="mr-1 h-3 w-3 animate-spin" /> : <Plus className="mr-1 h-3 w-3" />}
-                      {editingSpecial ? t("saveSpecial") : t("addSpecial")}
-                    </Button>
-                    {editingSpecial && (
-                      <Button size="sm" variant="outline" onClick={resetSpecialForm}>
-                        <X className="mr-1 h-3 w-3" />
-                        {tc("cancel")}
-                      </Button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-            {/* Image upload */}
-            <div className="space-y-2">
-              <Label>{t("roomImages")}</Label>
-              <button
-                type="button"
-                disabled={uploading}
-                className="flex w-full cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-earth-200 p-6 transition-colors hover:border-brand/40 hover:bg-brand/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 disabled:cursor-wait"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                {uploading ? (
-                  <Loader2 className="h-6 w-6 animate-spin text-earth-600" />
-                ) : (
-                  <>
-                    <Upload className="h-6 w-6 text-earth-600" />
-                    <span className="mt-2 block text-sm text-earth-700">{t("clickUpload")}</span>
-                  </>
-                )}
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
-                onChange={handleImageUpload}
-              />
-
-              {roomImages.length > 0 && (
-                <div className="mt-2 grid grid-cols-3 gap-2">
-                  {roomImages.map((img, i) => (
-                    <div
-                      key={i}
-                      className="group relative overflow-hidden rounded-lg border"
-                    >
-                      <Image
-                        src={img}
-                        alt={`Room image ${i + 1}`}
-                        width={200}
-                        height={80}
-                        className="h-20 w-full object-cover"
-                      />
-                      <button
-                        aria-label={tc("removeImage")} onClick={() => removeImage(i)}
-                        className="absolute right-1 top-1 rounded-full bg-black/60 p-1.5 text-white opacity-100 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100"
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Save stays in reach at the bottom of the scrolling dialog */}
-            <div className="sticky -bottom-6 z-10 -mx-6 -mb-6 border-t border-earth-200 bg-white px-6 pt-3 pb-4">
-              {unadded.length > 0 && (
-                <p role="alert" className="mb-2 text-sm text-red-700">
-                  {t("unaddedItems", {
-                    sections: unadded
-                      .map((k) => t(({ tier: "guestPricing", option: "roomOptions", season: "seasonalPricing", special: "specialPricing" } as const)[k]))
-                      .join(", "),
-                  })}
-                </p>
-              )}
-              <Button
-                onClick={handleSaveRoom}
-                disabled={saving}
-                className="w-full hover:brightness-90 bg-brand"
-              >
-                {saving ? (
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                ) : (
-                  <Save className="mr-2 h-4 w-4" />
-                )}
-                {editingRoom ? t("saveRoom") : t("createRoom")}
-              </Button>
+    <div className={cn(phoneOpen && PHONE_SCREEN)}>
+      <div className={cn(phoneOpen && "max-lg:hidden")}>
+        <BackToHouses onClick={backToList} />
+        <div className="lg:mt-2 lg:flex lg:items-center lg:justify-between lg:gap-6">
+          <div className="mt-1 flex min-w-0 items-center gap-3 lg:mt-0">
+            <Photo house={house} sizes="64px" className="h-16 w-16" />
+            <div className="min-w-0">
+              <h1 id="house-heading" tabIndex={-1} className="text-xl leading-[1.35] font-bold break-words text-earth-900 outline-none lg:text-[22px]">{house.name}</h1>
+              <p className="mt-0.5 text-sm text-earth-600 tabular-nums">{t(house.is_active ? "guestsSee" : "priceWhenOpen", { price: fmtTHB(price(house)) })}</p>
             </div>
           </div>
-        </DialogContent>
-      </Dialog>
-
-      {/* Close the house dialog with unsaved edits */}
-      <Dialog
-        open={discardOpen || leaveGuard.pendingHref !== null}
-        onOpenChange={(open) => {
-          if (open) return;
-          setDiscardOpen(false);
-          leaveGuard.stay();
-        }}
-      >
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>{t("discardTitle")}</DialogTitle>
-            <DialogDescription className="text-sm text-earth-700">{editingRoom ? t("discardDescEdit") : t("discardDesc")}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex gap-2 sm:justify-end">
-            <Button
-              variant="outline"
-              onClick={() => {
-                setDiscardOpen(false);
-                setDialogOpen(false);
-                if (leaveGuard.pendingHref !== null) leaveGuard.leave(); // Back: carry on going back
-              }}
-            >
-              {t("discardConfirm")}
-            </Button>
-            <Button
-              onClick={() => {
-                setDiscardOpen(false);
-                leaveGuard.stay();
-              }}
-              className="hover:brightness-90 bg-brand"
-            >
-              {t("discardKeep")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Confirm Delete Dialog */}
-      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              {!deleteBlocked && <Trash2 className="h-4 w-4 text-red-500" />}
-              {deleteBlocked ? t("deleteBlockedTitle") : t("confirmDeleteTitle")}
-            </DialogTitle>
-            <DialogDescription className="text-sm text-earth-700">
-              {confirmMessage}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="flex gap-2 sm:justify-end">
-            {deleteBlocked ? (
-              <Button variant="outline" onClick={() => setConfirmOpen(false)}>
-                {tc("close")}
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-3 lg:mt-0 lg:shrink-0 lg:gap-x-5">
+            <OpenSwitch house={house} inline onChange={(open) => setOpen(house, open)} />
+            {canCopy && (
+              <Button variant="outline" onClick={() => leave(() => { startDraft(saved); setCopying(true); })} className={PILL_BUTTON}>
+                <Copy aria-hidden />
+                {t("copyToOthers")}
               </Button>
-            ) : (
-              <>
-                <Button
-                  variant="outline"
-                  onClick={() => setConfirmOpen(false)}
-                >
-                  {tc("cancel")}
-                </Button>
-                <Button
-                  variant="destructive"
-                  onClick={() => {
-                    setConfirmOpen(false);
-                    confirmCallbackRef.current?.();
-                  }}
-                >
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  {tc("delete")}
-                </Button>
-              </>
             )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+          </div>
+        </div>
+        {freshId === house.id && !house.is_active && <p className="mt-3 rounded-xl bg-amber-50 px-3.5 py-3 text-xs leading-[1.6] text-amber-800">{t("freshNote")}</p>}
+      </div>
 
-      {/* Copy a section to other rooms */}
-      <Dialog
-        open={copySection !== null}
-        onOpenChange={(open) => {
-          if (!open) setCopySection(null);
-        }}
+      <div
+        className={cn(
+          "mt-5 lg:grid lg:grid-cols-[340px_minmax(0,1fr)] lg:items-start lg:gap-6 xl:grid-cols-[392px_minmax(0,1fr)]",
+          phoneOpen && "max-lg:mt-0 max-lg:flex max-lg:flex-1 max-lg:flex-col",
+        )}
       >
-        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-sm">
-          {copySection && editingRoom && (
-            <>
-              <DialogHeader>
-                <DialogTitle className="flex items-center gap-2">
-                  <Copy className="h-4 w-4 text-brand" />
-                  {t(COPY_TITLE_KEY[copySection])}
-                </DialogTitle>
-                <DialogDescription className="text-sm text-earth-700">
-                  {t("copyDesc", { count: copySourceCount, room: editingRoom.name })}
-                </DialogDescription>
-              </DialogHeader>
+        <nav aria-label={t("sectionsOf", { name: house.name })} className={cn("space-y-5 lg:space-y-[18px]", phoneOpen && "max-lg:hidden")}>
+          <Group title={t("groupHouse")}>
+            <Row
+              {...row(PHOTOS)}
+              title={t("photos")}
+              note={house.images.length > 0 ? t("photoCount", { count: house.images.length }) : t("noPhotos")}
+              tone={house.images.length > 0 ? undefined : "missing"}
+            />
+            <Row
+              {...row({ kind: "basic", id: null })}
+              title={t("basic")}
+              note={[t("basicSummary", { guests: house.max_guests, units: house.quantity }), !house.description && t("noDescription")].filter(Boolean).join(" · ")}
+            />
+          </Group>
+          <Group title={t(GROUP.season)}>
+            <Row
+              {...row({ kind: "base", id: null })}
+              title={t("normalPrice")}
+              note={t(season ? "otherNights" : "inUseNow")}
+              tone={season ? undefined : "now"}
+              amount={fmtTHB(house.price_per_night)}
+            />
+            {house.room_seasonal_prices.map((s) => {
+              const past = s.end_date < today;
+              const now = s.id === season?.id;
+              return (
+                <Row
+                  key={s.id}
+                  {...row({ kind: "season", id: s.id })}
+                  title={s.name}
+                  note={[past ? t("ended") : now && t("inUseNow"), fmtRange(s.start_date, s.end_date, locale)].filter(Boolean).join(" · ")}
+                  tone={past ? "past" : now ? "now" : undefined}
+                  amount={fmtTHB(s.price_per_night)}
+                />
+              );
+            })}
+            {addRow("season")}
+          </Group>
+          <Group title={t(GROUP.special)} note={t("specialGroupNote")}>
+            {house.room_special_prices.map((s) => (
+              <Row
+                key={s.id}
+                {...row({ kind: "special", id: s.id })}
+                title={s.name}
+                note={s.rule_type === "date" && s.dates.length > 3 ? t("dayCount", { count: s.dates.length }) : whenText(s, locale)}
+                amount={`+${fmtTHB(s.surcharge)}`}
+              />
+            ))}
+            {addRow("special")}
+          </Group>
+          <Group
+            title={t(GROUP.tier)}
+            note={house.room_guest_pricing.length === 0 ? undefined : t(hasDefaultPriceTier(house.room_guest_pricing) ? "tiersPickOne" : "tiersAddOn")}
+          >
+            {house.room_guest_pricing.map((tier) => (
+              <Row
+                key={tier.id}
+                {...row({ kind: "tier", id: tier.id })}
+                title={itemName(house, "tier", tier.id)}
+                note={tier.detail ?? undefined}
+                amount={tier.surcharge === 0 ? t("normalPrice") : `+${fmtTHB(tier.surcharge)}`}
+              />
+            ))}
+            {addRow("tier")}
+          </Group>
+          <Group title={t(GROUP.option)}>
+            {house.room_options.map((option) => (
+              <Row
+                key={option.id}
+                {...row({ kind: "option", id: option.id })}
+                title={option.name}
+                note={t(option.pricing_type === "per_night" ? "pricingTypePerNight" : "pricingTypePerStay")}
+                amount={`+${fmtTHB(option.price)}`}
+              />
+            ))}
+            {addRow("option")}
+          </Group>
+          <button
+            type="button"
+            onClick={() => leave(() => { startDraft(saved); deleteHouse(house); })}
+            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-full pr-3 pl-1 text-sm font-medium text-red-700 underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none"
+          >
+            <Trash2 className="h-[18px] w-[18px]" aria-hidden />
+            {t("deleteHouse")}
+          </button>
+        </nav>
 
-              <div className="space-y-2">
-                <label className="flex cursor-pointer items-center gap-3 rounded-md px-1 py-1.5">
-                  <input
-                    type="checkbox"
-                    checked={allTargetsSelected}
-                    onChange={() =>
-                      setCopyTargets(
-                        allTargetsSelected ? new Set() : new Set(otherRooms.map((r) => r.id))
-                      )
-                    }
-                    className="h-4 w-4 rounded border-earth-300 text-brand focus:ring-brand"
-                  />
-                  <span className="text-sm font-medium text-earth-900">
-                    {t("copySelectAll", { count: otherRooms.length })}
-                  </span>
-                </label>
-
-                <div className="space-y-1.5 border-t pt-2">
-                  {otherRooms.map((room) => {
-                    const existing = sectionRows(copySection, room.id).length;
-                    const checked = copyTargets.has(room.id);
-                    return (
-                      <label
-                        key={room.id}
-                        className={`flex cursor-pointer items-center gap-3 rounded-md border px-3 py-2 transition-colors ${
-                          checked ? "border-brand bg-brand/5" : "border-earth-200 bg-earth-50"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleCopyTarget(room.id)}
-                          className="h-4 w-4 rounded border-earth-300 text-brand focus:ring-brand"
-                        />
-                        <span className="min-w-0 flex-1 truncate text-sm font-medium text-earth-900">
-                          {room.name}
-                        </span>
-                        <span className="shrink-0 text-xs text-earth-600">
-                          {existing > 0
-                            ? t("copyTargetCount", { count: existing })
-                            : t("copyTargetEmpty")}
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-
-                {copyWillOverwrite && (
-                  <p className="flex items-start gap-1.5 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-700">
-                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    {t("copyReplaceWarning")}
-                  </p>
-                )}
-              </div>
-
-              <DialogFooter className="flex gap-2 sm:justify-end">
-                <Button variant="outline" onClick={() => setCopySection(null)} disabled={copying}>
-                  {tc("cancel")}
-                </Button>
-                <Button
-                  onClick={handleCopySection}
-                  disabled={copying || copyTargets.size === 0}
-                  className="hover:brightness-90 bg-brand"
-                >
-                  {copying ? (
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  ) : (
-                    <Copy className="mr-2 h-4 w-4" />
-                  )}
-                  {t("copyAction")}
-                </Button>
-              </DialogFooter>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+        <EditPanel
+          title={heading}
+          open={phoneOpen}
+          session={session}
+          dirty={dirty}
+          saving={saving}
+          uploading={uploading}
+          labels={{ back: t("backToHouse"), unsaved: t("unsavedChanges"), save: tc("save"), cancel: tc("cancel") }}
+          action={
+            isList(kind) &&
+            id !== null && (
+              <button
+                type="button"
+                aria-label={t("deleteItem", { name: itemName(house, kind, id) })}
+                disabled={saving}
+                onClick={() => deleteItem(house, kind, id)}
+                className="-mr-2.5 grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-full text-red-700 hover:bg-red-50 focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none lg:-mr-2 lg:h-10 lg:w-10"
+              >
+                <Trash2 className="h-[18px] w-[18px]" aria-hidden />
+              </button>
+            )
+          }
+          onBack={backToHouse}
+          onCancel={cancel}
+          onSubmit={submit}
+        >
+          <HouseForm
+            house={house}
+            target={target}
+            today={today}
+            errors={errors}
+            draft={draft}
+            set={set}
+            photos={{
+              uploading,
+              onUpload: upload,
+              onRemove: (run) => ask({ title: t("confirmDeleteTitle"), description: tc("confirmRemoveImage"), stay: tc("cancel"), go: tc("delete"), tone: "delete", run }),
+            }}
+          />
+        </EditPanel>
+      </div>
+      <CopyDialog open={copying} house={house} others={others} busy={saving} onCopy={(kinds, ids) => copy(house, kinds, ids)} onClose={() => setCopying(false)} />
+      {dialogs}
     </div>
   );
 }

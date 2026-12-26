@@ -430,7 +430,7 @@ const PAYOUT_FIELDS = [
 type PayoutKey = (typeof PAYOUT_FIELDS)[number][0];
 
 function PayoutView({ config }: { config: BillingConfig }) {
-  // The same fallback as SlipPaymentFields: hosts get the QR while the bank details are incomplete.
+  // The same fallback as payMethod (platform-payment.ts): hosts get the QR while the bank details are incomplete.
   const bankShown = config.payment_display === "bank" && !!config.bank_name && !!config.bank_account_number;
   const bankLine = [config.bank_name, config.bank_account_name].filter(Boolean).join(" · ");
   return (

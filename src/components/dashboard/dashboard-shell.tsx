@@ -20,6 +20,9 @@ interface DashboardShellProps {
 export function DashboardShell({ children }: DashboardShellProps) {
   const pathname = usePathname();
   const isPending = pathname === "/dashboard/pending";
+  // The billing page says all of this itself, with the way to fix it; the wallet page only what is owed.
+  const onBilling = pathname === "/dashboard/billing";
+  const saysWhatIsOwed = onBilling || pathname === "/dashboard/wallet";
   const t = useTranslations("billing");
   const tc = useTranslations("common");
   const tNav = useTranslations("dashboardNav");
@@ -159,7 +162,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
         </header>
 
         {/* Plan expiry banner — grace period */}
-        {expiryInfo?.phase === "grace" && (
+        {!onBilling && expiryInfo?.phase === "grace" && (
           <div className="mx-4 sm:mx-6 lg:mx-8 mt-4">
             <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 flex items-center gap-3">
               <div className="rounded-lg bg-amber-100 p-2 shrink-0">
@@ -181,7 +184,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
 
         {/* Fixed-rate banner — unpaid invoice past its due date */}
         {/* Red banners with a button: on phones (max-sm) the button wraps under the text, which then gets the full width. */}
-        {blockingInvoice && (
+        {!saysWhatIsOwed && blockingInvoice && (
           <div className="mx-4 sm:mx-6 lg:mx-8 mt-4">
             <div role="status" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 flex items-center gap-3 max-sm:flex-wrap">
               <div className="rounded-lg bg-red-100 p-2 shrink-0">
@@ -207,7 +210,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
         )}
 
         {/* Commission owner: the wallet stayed negative past the grace days. */}
-        {role === "owner" && walletBlocked && (
+        {!saysWhatIsOwed && role === "owner" && walletBlocked && (
           <div className="mx-4 sm:mx-6 lg:mx-8 mt-4">
             <div role="status" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 flex items-center gap-3 max-sm:flex-wrap">
               <div className="rounded-lg bg-red-100 p-2 shrink-0">
@@ -220,7 +223,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
               </div>
               {/* Button asChild: one control, not a button inside a link (two tab stops). */}
               <Button asChild size="sm" className="bg-red-600 hover:bg-red-700 text-white text-sm shrink-0 max-sm:h-10 max-sm:ml-11">
-                <Link href="/dashboard/wallet">{t("topUpNow")}</Link>
+                <Link href="/dashboard/wallet?topup=1">{t("topUpNow")}</Link>
               </Button>
             </div>
           </div>
@@ -243,7 +246,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
         )}
 
         {/* Plan expiry banner — blocked */}
-        {expiryInfo?.phase === "blocked" && (
+        {!onBilling && expiryInfo?.phase === "blocked" && (
           <div className="mx-4 sm:mx-6 lg:mx-8 mt-4">
             <div role="status" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 flex items-center gap-3 max-sm:flex-wrap">
               <div className="rounded-lg bg-red-100 p-2 shrink-0">

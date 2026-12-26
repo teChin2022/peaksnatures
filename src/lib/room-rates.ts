@@ -8,6 +8,11 @@ export function upcomingSeasons<T extends { end_date: string }>(seasons: T[], to
   return seasons.filter((s) => s.end_date >= today);
 }
 
+/** The season covering a day. The dashboard blocks overlapping seasons, so the first match is the only one (as findSeason). */
+export function seasonOn<T extends Pick<SeasonEntry, "start_date" | "end_date">>(seasons: T[], day: string): T | undefined {
+  return seasons.find((s) => s.start_date <= day && day <= s.end_date);
+}
+
 /**
  * A house's price tonight, the one its card shows on /, /[slug] and /book:
  * the season covering `today` (a Bangkok YYYY-MM-DD, billingTodayStr), else
@@ -16,8 +21,7 @@ export function upcomingSeasons<T extends { end_date: string }>(seasons: T[], to
  * guest happens to look. The rate table lists them.
  */
 export function cardPrice(basePricePerNight: number, seasons: SeasonEntry[], today: string): number {
-  // The dashboard blocks overlapping seasons, so the first match is the only one (as findSeason).
-  return seasons.find((s) => s.start_date <= today && today <= s.end_date)?.price_per_night ?? basePricePerNight;
+  return seasonOn(seasons, today)?.price_per_night ?? basePricePerNight;
 }
 
 /**

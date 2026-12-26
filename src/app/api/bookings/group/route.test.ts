@@ -458,6 +458,21 @@ describe("POST /api/bookings/group", () => {
       expect((await post(fromForm({ easyslip_verified: false, quick: true }))).status).toBe(201);
     });
 
+    // Guest input: only an address /api/verify-slip gave out is kept, and a paying guest is never refused over it.
+    it.each([
+      ["the one we gave out", "pending/55555555-5555-4555-8555-555555555555/slip.jpg", "pending/55555555-5555-4555-8555-555555555555/slip.jpg"],
+      ["a malformed one", "https://x.test/payment-slips/%", null],
+      ["another host's billing slip", "wallet/host-2/a.jpg", null],
+    ])("books a paid guest whatever the slip address, and stores %s only if it is ours", async (_, sent, stored) => {
+      const supabase = mockClient("normal");
+      const res = await post(
+        fromForm({ slip_hash: "a".repeat(64), slip_trans_ref: "TR1", payment_slip_url: sent, easyslip_response: null, easyslip_verified: true }),
+      );
+
+      expect(res.status).toBe(201);
+      expect(supabase.rpc).toHaveBeenCalledWith("create_booking_group_atomic", expect.objectContaining({ p_status: "confirmed", p_payment_slip_url: stored }));
+    });
+
     it("is accepted as a verified normal booking, unchanged", async () => {
       const supabase = mockClient("normal");
       const res = await post(

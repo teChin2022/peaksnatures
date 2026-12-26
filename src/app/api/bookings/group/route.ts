@@ -21,6 +21,7 @@ import { getDepositForMonth } from "@/lib/get-deposit";
 import { logEvent, EventType } from "@/lib/history-log";
 import { deductCommission } from "@/lib/billing";
 import { claimVerifiedSlip, releaseVerifiedSlip } from "@/lib/verified-slips";
+import { guestSlipPath } from "@/lib/slip-path";
 import { isHostApproved } from "@/lib/public-host";
 import { guardGuestBookingMode, quickBookingRateLimit } from "../guest-quick";
 import { computeCommissionAmount, computePromoDiscount, evaluatePromoCode } from "@/lib/promo-codes";
@@ -309,7 +310,7 @@ export async function POST(req: NextRequest) {
       p_easyslip_verified: slipVerified,
       p_payment_slip_hash: data.slip_hash ?? null,
       p_slip_trans_ref: data.slip_trans_ref || null,
-      p_payment_slip_url: data.payment_slip_url || null,
+      p_payment_slip_url: guestSlipPath(data.payment_slip_url),
       p_easyslip_response: data.easyslip_response || null,
       p_payment_type: paymentType,
       p_amount_paid: amountPaid,

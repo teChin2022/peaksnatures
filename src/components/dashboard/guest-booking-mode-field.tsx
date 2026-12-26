@@ -1,6 +1,5 @@
 "use client";
 
-import { Zap } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { GuestBookingMode } from "@/types/database";
 import { GUEST_BOOKING_MODES, hostContactLink } from "@/lib/quick-booking";
@@ -18,8 +17,8 @@ const DESC_KEY = {
 /**
  * Which booking flows this host opens to guests (hosts.guest_booking_mode). A
  * controlled field: the homestay page owns the value and saves it with the
- * other host-level terms. `facebookUrl` is the page's own Facebook field, read
- * live so the host sees what a guest will get before saving.
+ * booking-mode topic. `facebookUrl` is the saved Facebook link: it decides what a
+ * guest sees after a quick booking.
  */
 export function GuestBookingModeField({
   value,
@@ -40,12 +39,8 @@ export function GuestBookingModeField({
         : "guestBookingModeContactNone";
 
   return (
-    <fieldset className="border-t pt-4 space-y-3">
-      <legend className="sr-only">{t("guestBookingMode")}</legend>
-      <div className="flex items-center gap-2 text-sm font-medium" aria-hidden="true">
-        <Zap className="h-4 w-4 text-brand" />
-        {t("guestBookingMode")}
-      </div>
+    <fieldset>
+      <legend className="mb-1.5 text-sm font-semibold text-earth-900">{t("guestBookingMode")}</legend>
 
       <div className="space-y-2">
         {GUEST_BOOKING_MODES.map((mode) => {
@@ -53,8 +48,8 @@ export function GuestBookingModeField({
           return (
             <label
               key={mode}
-              className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 transition-colors ${
-                selected ? "border-brand bg-brand-50" : "border-earth-200 hover:border-earth-300"
+              className={`flex cursor-pointer items-start gap-3 rounded-[14px] border p-3.5 transition-colors ${
+                selected ? "border-brand bg-brand-50" : "border-earth-300 hover:border-earth-500"
               }`}
             >
               <input
@@ -63,11 +58,11 @@ export function GuestBookingModeField({
                 value={mode}
                 checked={selected}
                 onChange={() => onChange(mode)}
-                className="mt-0.5 h-4 w-4 shrink-0 accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                className="mt-px h-5 w-5 shrink-0 cursor-pointer appearance-none rounded-full border border-earth-500 bg-white checked:border-[6px] checked:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               />
               <span className="space-y-0.5">
-                <span className="block text-sm font-medium text-earth-900">{t(LABEL_KEY[mode])}</span>
-                <span className="block text-xs text-earth-600">{t(DESC_KEY[mode])}</span>
+                <span className="block text-sm font-semibold text-earth-900">{t(LABEL_KEY[mode])}</span>
+                <span className="block text-xs leading-[1.55] text-earth-700">{t(DESC_KEY[mode])}</span>
               </span>
             </label>
           );
@@ -75,7 +70,7 @@ export function GuestBookingModeField({
       </div>
 
       {value !== "normal" && (
-        <div className="space-y-1.5 rounded-xl bg-amber-50 p-3 text-xs text-amber-800" data-testid="quick-mode-notes">
+        <div className="mt-5 space-y-1.5 rounded-xl bg-amber-50 px-3.5 py-3 text-xs leading-[1.6] text-amber-800" data-testid="quick-mode-notes">
           <p>{t("guestBookingModeQuickNote")}</p>
           <p>{t(contactKey)}</p>
         </div>

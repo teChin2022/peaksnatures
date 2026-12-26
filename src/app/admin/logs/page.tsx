@@ -1,465 +1,526 @@
 "use client";
 
-import { useState, useEffect, useCallback, Fragment } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { ScrollText, Loader2, Filter, X } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Banknote, CalendarDays, ChevronDown, ChevronRight, Home, ListFilter, Loader2, ScrollText, Settings, TriangleAlert, User, X } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
-import { PageHeader } from "@/components/admin/page-header";
-import { StatusBadge, statusLabel } from "@/components/admin/status-badge";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/admin/empty-state";
 import { LoadError, NETWORK_ERROR, actionFailed } from "@/components/admin/load-error";
-import { PHONE_TAP, TABLE, TABLE_CARD, TABLE_WRAP, TBODY, TD, TD_LEAD, TD_TRAIL, TH, TH_ROW, TR } from "@/components/admin/table-classes";
+import { PageHeader } from "@/components/admin/page-header";
+import { TABLE_CARD } from "@/components/admin/table-classes";
+import { BILLING_TIME_ZONE, billingTodayStr } from "@/lib/billing-dates";
+import { fmtBangkokTime } from "@/lib/format-date";
+import { EventType, LOG_TOPICS, PROBLEM_EVENTS, TOPIC_EVENTS, eventLabel, topicEvents, type LogTopic } from "@/lib/history-event-types";
+import { logDetails, logSummary, logTitle, type LogEntry } from "@/lib/log-entry";
 import { cn } from "@/lib/utils";
-import { fmtDate } from "@/lib/format-date";
-import { toast } from "sonner";
-import { EventType, eventLabel, logFields } from "@/lib/history-event-types";
 
-interface LogRow {
+interface LogRow extends LogEntry {
   id: string;
-  entity_type: string;
-  event_type: string;
-  actor_type: string;
-  entity_label: string;
-  entity_context: string | null;
-  actor_label: string;
-  data: Record<string, unknown>;
+  place: string | null;
+  done_by: string;
+  host_id: string | null;
+  booking_id: string | null;
   ip_address: string | null;
   created_at: string;
 }
 
 interface LogsResponse {
   data: LogRow[];
-  hasMore: boolean;
   nextCursor: string | null;
   /** Present when filtered by host_id; null for a host that no longer exists. */
-  host?: { id: string; name: string } | null;
+  host?: { name: string } | null;
+  /** Present for one booking's story; no guest when its row is gone. */
+  booking?: { guest: string | null };
 }
+
+/** The answer to one query. `key` says which, so an older answer never shows under newer filters. */
+type Loaded = { key: string } & ({ failed: true } | (LogsResponse & { failed?: false }));
+
+const PAGE_SIZE = 50;
+
+// ============================================================
+// Filters: the URL holds them, so a reload, a link and Back all agree
+// ============================================================
+
+const NO_FILTERS = { topic: "", event_type: "", host_id: "", actor_type: "", until: "", booking_id: "" };
+type Filters = typeof NO_FILTERS;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type LogFilters = { eventType: string; entityType: string; actorType: string; hostId: string };
+const ACTORS = { guest: "Guest", host: "Host", admin: "Admin", system: "System" };
+const EVENTS: readonly string[] = Object.values(EventType);
 
-// Every event the server can write, so billing, staff and payment events are filterable too.
-const EVENT_TYPE_OPTIONS = Object.values(EventType);
-
-const ENTITY_TYPE_OPTIONS = ["booking", "booking_hold", "homestay", "room", "host", "review", "blocked_date", "seasonal_price", "billing", "admin", "system"];
-
-const ACTOR_TYPE_OPTIONS = ["guest", "host", "admin", "system"];
-
-type EventTone = "brand" | "earth" | "amber" | "destructive" | "muted";
-
-const POSITIVE_EVENTS = new Set([
-  "BOOKING_CREATED", "BOOKING_CONFIRMED", "BALANCE_PAID",
-  "HOST_APPROVED", "BOOKING_DATE_CHANGE_APPROVED",
-]);
-const NEGATIVE_EVENTS = new Set([
-  "BOOKING_CANCELLED", "BOOKING_REJECTED", "HOST_REJECTED",
-  "FAILED_LOGIN", "ROOM_DELETED", "BOOKING_DATE_CHANGE_REJECTED",
-  "PLATFORM_PAYMENT_REJECTED", "BILLING_RETRY_EXHAUSTED", "ADMIN_ACCESS_DENIED",
-]);
-const WARNING_EVENTS = new Set([
-  "PROPERTY_TOGGLED", "BLOCKED_DATE_ADDED", "BLOCKED_DATE_REMOVED",
-  "BOOKING_DATE_CHANGE_REQUESTED", "PASSWORD_CHANGED", "HOST_REGISTERED",
-  "INVOICE_OVERDUE", "WALLET_LOW_BALANCE", "BILLING_CONFIG_UPDATED",
-]);
-const MUTED_EVENTS = new Set(["HOST_LOGOUT"]);
-
-function getEventTone(eventType: string): EventTone {
-  if (POSITIVE_EVENTS.has(eventType)) return "brand";
-  if (NEGATIVE_EVENTS.has(eventType)) return "destructive";
-  if (WARNING_EVENTS.has(eventType)) return "amber";
-  if (MUTED_EVENTS.has(eventType)) return "muted";
-  return "earth";
-}
-
-const ACTOR_TONES: Record<string, EventTone> = {
-  guest:  "earth",
-  host:   "brand",
-  admin:  "earth",
-  system: "muted",
+/** A malformed value in the link is ignored; the route would refuse it. */
+const VALID: Record<keyof Filters, (v: string) => boolean> = {
+  topic: (v) => (LOG_TOPICS as readonly string[]).includes(v),
+  event_type: (v) => EVENTS.includes(v),
+  host_id: (v) => UUID.test(v),
+  actor_type: (v) => v in ACTORS,
+  until: (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)),
+  booking_id: (v) => UUID.test(v),
 };
 
-/** Field borders are earth-500 app-wide (2026-11-16); 44px and 16px text on phones (no iOS zoom). */
-const FILTER_SELECT =
-  "h-11 w-full cursor-pointer rounded-md border border-earth-500 bg-white px-3 text-base text-earth-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand md:h-9 md:text-sm";
-
-export default function AdminLogsPage() {
-  const [logs, setLogs] = useState<LogRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [hasMore, setHasMore] = useState(false);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [showFilters, setShowFilters] = useState(false);
-  const [selectedLog, setSelectedLog] = useState<LogRow | null>(null);
-
-  // Overview's "Needs attention" links here with ?event_type=…
-  const searchParams = useSearchParams();
-  const router = useRouter();
-  const [eventType, setEventType] = useState(searchParams.get("event_type") ?? "");
-  const [entityType, setEntityType] = useState(searchParams.get("entity_type") ?? "");
-  const [actorType, setActorType] = useState(searchParams.get("actor_type") ?? "");
-  // A host page's "All activity" links here with ?host_id=… (a malformed id is ignored, the route would 400).
-  const [hostId, setHostId] = useState(() => {
-    const id = searchParams.get("host_id") ?? "";
-    return UUID.test(id) ? id : "";
-  });
-  const [hostName, setHostName] = useState<string | null>(null);
-
-  const fetchLogs = useCallback(async (cursor: string | null, append: boolean, filters: LogFilters) => {
-    if (append) setLoadingMore(true); else setLoading(true);
-    try {
-      const params = new URLSearchParams({ limit: "20" });
-      if (cursor) params.set("before", cursor);
-      if (filters.eventType) params.set("event_type", filters.eventType);
-      if (filters.entityType) params.set("entity_type", filters.entityType);
-      if (filters.actorType) params.set("actor_type", filters.actorType);
-      if (filters.hostId) params.set("host_id", filters.hostId);
-
-      const r = await fetch(`/api/admin/logs?${params}`);
-      if (r.ok) {
-        const res: LogsResponse = await r.json();
-        if (res.host !== undefined) setHostName(res.host?.name ?? "Unknown host");
-        setLogs((prev) => append ? [...prev, ...res.data] : res.data);
-        setHasMore(res.hasMore);
-        setNextCursor(res.nextCursor);
-      }
-      // A failed "Load More" keeps the rows already shown; only a first load swaps in the error.
-      if (append) { if (!r.ok) toast.error(actionFailed("load more logs")); } else setLoadFailed(!r.ok);
-    } catch {
-      if (append) toast.error(NETWORK_ERROR); else setLoadFailed(true);
-    } finally {
-      setLoading(false);
-      setLoadingMore(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchLogs(null, false, { eventType, entityType, actorType, hostId });
-    // Keep the URL in step, so a reload after clearing does not bring a filter back.
-    const qs = new URLSearchParams(
-      Object.entries({ event_type: eventType, entity_type: entityType, actor_type: actorType, host_id: hostId }).filter(([, v]) => v),
-    ).toString();
-    router.replace(qs ? `/admin/logs?${qs}` : "/admin/logs", { scroll: false });
-  }, [fetchLogs, router, eventType, entityType, actorType, hostId]);
-
-  const handleLoadMore = () => {
-    fetchLogs(nextCursor, true, { eventType, entityType, actorType, hostId });
+function readFilters(params: { get(key: string): string | null }): Filters {
+  const read = (key: keyof Filters) => {
+    const v = params.get(key) ?? "";
+    return v && VALID[key](v) ? v : "";
   };
+  return { topic: read("topic"), event_type: read("event_type"), host_id: read("host_id"), actor_type: read("actor_type"), until: read("until"), booking_id: read("booking_id") };
+}
 
-  const handleClearFilters = () => {
-    setEventType("");
-    setEntityType("");
-    setActorType("");
-    setHostId("");
-  };
+const search = (values: Record<string, string>) => new URLSearchParams(Object.entries(values).filter(([, v]) => v)).toString();
 
-  const hasActiveFilters = eventType || entityType || actorType || hostId;
+/** The native History API: Next updates useSearchParams from it without a trip to the server. */
+function go(filters: Filters, how: "push" | "replace" = "replace") {
+  const qs = search(filters);
+  window.history[how === "push" ? "pushState" : "replaceState"](null, "", qs ? `/admin/logs?${qs}` : "/admin/logs");
+}
 
-  const formatDate = (iso: string) => fmtDate(new Date(iso), "MMM d, yyyy · HH:mm", "en");
+function apiQuery({ until, booking_id, ...filters }: Filters): string {
+  const limit = String(PAGE_SIZE);
+  if (booking_id) return search({ limit, booking_id });
+  // "This day and older" is everything before the next Bangkok midnight.
+  const before = until && new Date(Date.parse(`${until}T00:00:00+07:00`) + 86_400_000).toISOString();
+  return search({ limit, ...filters, before });
+}
 
-  const renderDataSummary = (data: Record<string, unknown>) => {
-    const fields = logFields(data);
-    if (fields.length === 0) return null;
-    return (
-      <div className="mt-1.5 flex flex-wrap gap-1">
-        {fields.slice(0, 4).map((f) => (
-          <span key={f.key} className="inline-flex items-center rounded bg-earth-50 px-1.5 py-0.5 text-xs text-earth-600">
-            <span className="font-medium text-earth-700 mr-0.5" title={f.key}>{f.label}:</span>
-            {f.value.slice(0, 40)}
-          </span>
-        ))}
-        {fields.length > 4 && (
-          <span className="text-xs text-earth-600">+{fields.length - 4} more</span>
-        )}
-      </div>
-    );
-  };
+const fetchLogs = async (query: string, signal?: AbortSignal): Promise<LogsResponse | null> => {
+  const r = await fetch(`/api/admin/logs?${query}`, { signal });
+  return r.ok ? r.json() : null;
+};
 
-  const renderDataDetail = (data: Record<string, unknown>) => {
-    const fields = logFields(data, true);
-    if (fields.length === 0) return <p className="text-sm text-earth-600">No metadata.</p>;
-    return (
-      <dl className="grid grid-cols-[minmax(7rem,auto)_1fr] gap-x-3 gap-y-1.5 text-sm">
-        {fields.map((f) => (
-          <Fragment key={f.key}>
-            <dt className="text-xs text-earth-600 pt-0.5 break-words" title={f.key}>{f.label}</dt>
-            <dd className="text-earth-800 break-words whitespace-pre-wrap">{f.value}</dd>
-          </Fragment>
+// ============================================================
+// How an entry looks
+// ============================================================
+
+const TOPICS: { key: LogTopic; label: string }[] = [
+  { key: "problems", label: "Problems" },
+  { key: "bookings", label: "Bookings" },
+  { key: "homestays", label: "Homestays" },
+  { key: "money", label: "Money" },
+  { key: "accounts", label: "Accounts" },
+];
+const TOPIC_ICONS: Record<keyof typeof TOPIC_EVENTS, LucideIcon> = { bookings: CalendarDays, homestays: Home, money: Banknote, accounts: User };
+const TOPIC_OF = Object.entries(TOPIC_EVENTS) as [keyof typeof TOPIC_EVENTS, readonly string[]][];
+/** Routine entries, quieter so the rest stands out. */
+const QUIET: readonly string[] = [EventType.HOST_LOGIN, EventType.HOST_LOGOUT, EventType.ADMIN_LOGIN, EventType.BILLING_RUN_FINISHED];
+
+const ICONS: Partial<Record<string, LucideIcon>> = {
+  ...Object.fromEntries(TOPIC_OF.flatMap(([topic, events]) => events.map((e) => [e, TOPIC_ICONS[topic]]))),
+  [EventType.BILLING_RUN_FINISHED]: Settings,
+  ...Object.fromEntries(PROBLEM_EVENTS.map((e) => [e, TriangleAlert])),
+};
+
+/** What to do about an entry, where there is something to do. */
+const NEXT_STEPS: Partial<Record<string, { say?: string; href?: string; link?: string }>> = {
+  [EventType.PLATFORM_PAYMENT_REJECTED]: {
+    say: "The bank slip was real, but the platform did not accept it. The host cannot send the same slip again, so settle it by hand.",
+    href: "/admin/billing/rejected",
+    link: "Settle in Rejected payments",
+  },
+  [EventType.BILLING_RETRY_EXHAUSTED]: { say: "The system has stopped trying. Check the wallet and adjust it by hand." },
+  [EventType.BILLING_RUN_FAILED]: { say: "The run stopped before it finished, so some hosts may not have been billed." },
+  [EventType.INVOICE_OVERDUE]: { href: "/admin/billing?status=overdue", link: "Open Billing" },
+};
+
+const exactTime = new Intl.DateTimeFormat("en-US", {
+  timeZone: BILLING_TIME_ZONE,
+  month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+});
+
+/** "Today, December 26", "Thursday, December 24"; the year only when it is not this one. */
+function dayLabel(day: string, today: string): string {
+  const date = new Date(day);
+  const fmt = (options: Intl.DateTimeFormatOptions) => date.toLocaleDateString("en-US", { timeZone: "UTC", ...options });
+  const monthDay = fmt({ month: "long", day: "numeric", ...(day.slice(0, 4) !== today.slice(0, 4) && { year: "numeric" }) });
+  const ago = (Date.parse(today) - Date.parse(day)) / 86_400_000;
+  return `${ago === 0 ? "Today" : ago === 1 ? "Yesterday" : fmt({ weekday: "long" })}, ${monthDay}`;
+}
+
+const FOCUS = "focus:outline-none focus-visible:ring-2 focus-visible:ring-brand";
+/** Every column on one line from xl, where the page is wide enough; two or three lines below that. */
+const COLUMNS = "xl:grid-cols-[42px_16px_196px_minmax(0,1fr)_158px_118px_16px] xl:gap-x-3.5 xl:px-5";
+const STEP_LINK = cn("inline-flex min-h-11 cursor-pointer items-center gap-0.5 rounded text-sm font-medium text-brand underline-offset-4 hover:underline md:min-h-9", FOCUS);
+const PILL = "h-11 cursor-pointer rounded-full border-earth-500 bg-white px-5 text-earth-900 hover:bg-earth-50";
+
+/** Opens a booking's story; absent when already in one. */
+type OpenStory = ((bookingId: string) => void) | undefined;
+
+function Entry({ log, onStory }: { log: LogRow; onStory: OpenStory }) {
+  const { changes, facts } = logDetails(log);
+  const { say, href, link } = NEXT_STEPS[log.event_type] ?? {};
+  const rows = [
+    ...facts,
+    ...(log.ip_address ? [{ label: "IP address", value: log.ip_address }] : []),
+    { label: "Time", value: exactTime.format(new Date(log.created_at)) },
+  ];
+  return (
+    <div id={`log-${log.id}`} className="bg-earth-50 pr-4 pb-3.5 pl-[42px] text-sm text-earth-800 xl:pt-1 xl:pr-5 xl:pl-[106px]">
+      {say && <p className="mb-2.5 max-w-[62ch]">{say}</p>}
+      {changes.length > 0 && (
+        <table className="mb-2.5 w-full xl:w-auto xl:min-w-[560px]">
+          <thead>
+            <tr className="text-left text-xs text-earth-600">
+              {["Changed", "Before", "After"].map((h) => (
+                <th key={h} scope="col" className="pr-3 pb-1 font-medium xl:pr-8">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {changes.map((c, i) => (
+              <tr key={i} className="border-t border-earth-200 align-top">
+                <td className="py-1.5 pr-3 text-earth-600 xl:w-[210px]">{c.label}</td>
+                <td className="py-1.5 pr-3 break-words xl:pr-8">{c.was}</td>
+                <td className="py-1.5 font-semibold break-words text-earth-900 xl:pr-8">{c.now}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <dl className="grid grid-cols-[minmax(0,132px)_minmax(0,1fr)] gap-x-3 gap-y-[5px] xl:grid-cols-[196px_minmax(0,1fr)] xl:gap-x-3.5">
+        {rows.map((f, i) => (
+          <div key={i} className="contents">
+            <dt className="text-earth-600">{f.label}</dt>
+            <dd className="min-w-0 wrap-anywhere">{f.value}</dd>
+          </div>
         ))}
       </dl>
-    );
+      <div className="mt-2 flex flex-wrap gap-x-5">
+        {href && <Link href={href} className={STEP_LINK}>{link}<ChevronRight className="size-4" aria-hidden /></Link>}
+        {log.booking_id && onStory && (
+          <button type="button" onClick={() => onStory(log.booking_id!)} className={STEP_LINK}>
+            Everything about this booking<ChevronRight className="size-4" aria-hidden />
+          </button>
+        )}
+        {log.host_id && <Link href={`/admin/hosts/${log.host_id}`} className={STEP_LINK}>Open host<ChevronRight className="size-4" aria-hidden /></Link>}
+      </div>
+    </div>
+  );
+}
+
+function Row({ log, open, onToggle, onStory }: { log: LogRow; open: boolean; onToggle: () => void; onStory: OpenStory }) {
+  const problem = PROBLEM_EVENTS.includes(log.event_type);
+  const quiet = QUIET.includes(log.event_type);
+  const summary = logSummary(log);
+  const Icon = ICONS[log.event_type] ?? ScrollText;
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={open ? `log-${log.id}` : undefined}
+        className={cn(
+          "grid w-full cursor-pointer grid-cols-[16px_minmax(0,1fr)_auto] gap-x-2.5 gap-y-px px-4 py-[11px] text-left text-sm text-earth-800 transition-colors hover:bg-earth-50 xl:min-h-11 xl:items-center xl:py-[9px]",
+          COLUMNS, FOCUS, "focus-visible:ring-inset", open && "bg-earth-50",
+        )}
+      >
+        <span className="col-start-3 row-start-1 text-xs leading-[21px] tabular-nums text-earth-600 xl:col-start-1 xl:text-sm">{fmtBangkokTime(log.created_at).slice(-5)}</span>
+        <Icon className={cn("col-start-1 row-start-1 mt-[3px] size-4 xl:col-start-2 xl:mt-0", problem ? "text-red-700" : "text-earth-600")} aria-hidden />
+        <span className={cn("col-start-2 row-start-1 xl:col-start-3", quiet ? "text-earth-700" : "font-semibold text-earth-900 xl:font-medium", problem && "text-red-700 xl:font-semibold")}>
+          {logTitle(log)}
+        </span>
+        {summary && <span title={summary} className="col-span-2 col-start-2 row-start-2 wrap-anywhere xl:col-span-1 xl:col-start-4 xl:row-start-1 xl:truncate">{summary}</span>}
+        <span className="col-start-2 row-start-3 text-xs leading-[1.6] text-earth-600 xl:col-start-5 xl:row-start-1 xl:truncate xl:text-sm xl:text-earth-800">
+          {log.place}
+          <span className="xl:hidden">{log.place && " · "}{log.done_by}</span>
+        </span>
+        <span className="hidden truncate xl:col-start-6 xl:row-start-1 xl:block">{log.done_by}</span>
+        <ChevronRight className={cn("col-start-3 row-start-3 size-4 self-center justify-self-end text-earth-600 transition-transform motion-reduce:transition-none xl:col-start-7 xl:row-start-1", open && "rotate-90")} aria-hidden />
+      </button>
+      {open && <Entry log={log} onStory={onStory} />}
+    </li>
+  );
+}
+
+// ============================================================
+// The filter fields
+// ============================================================
+
+const FIELD = "block min-w-0 text-xs font-medium text-earth-700 lg:w-[190px]";
+
+function SelectField({ id, label, value, onChange, children }: { id: string; label: string; value: string; onChange: (v: string) => void; children: React.ReactNode }) {
+  return (
+    <div className={FIELD}>
+      <label htmlFor={id}>{label}</label>
+      <div className="relative mt-1">
+        <select
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className={cn("h-11 w-full cursor-pointer appearance-none truncate rounded-md border border-input bg-white pr-8 pl-2.5 text-base font-normal text-earth-900 md:h-9 md:text-sm", FOCUS)}
+        >
+          {children}
+        </select>
+        <ChevronDown className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2 text-earth-600" aria-hidden />
+      </div>
+    </div>
+  );
+}
+
+/** Keeps what is being typed: a year half typed ("0202") is a valid date, and must not filter or reset the field. */
+function DayField({ value, today, onChange }: { value: string; today: string; onChange: (v: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  const [seen, setSeen] = useState(value);
+  if (seen !== value) {
+    setSeen(value);
+    setDraft(value);
+  }
+  return (
+    <div className={FIELD}>
+      <label htmlFor="log-until">This day and older</label>
+      <Input
+        id="log-until"
+        type="date"
+        max={today}
+        value={draft}
+        onChange={(e) => {
+          const day = e.target.value;
+          setDraft(day);
+          if (day === "" || (day >= "2020" && day <= today)) onChange(day);
+        }}
+        className="mt-1 h-11 bg-white px-2.5 font-normal text-earth-900 md:h-9"
+      />
+    </div>
+  );
+}
+
+type HostOption = { id: string; name: string; homestay: { name: string } | null };
+
+function FilterFields({ filters, open, hostName, today }: { filters: Filters; open: boolean; hostName: string; today: string }) {
+  const [hosts, setHosts] = useState<HostOption[]>([]);
+  useEffect(() => {
+    // Without the list, the host picker still offers the host already chosen.
+    fetch("/api/admin/hosts?limit=100")
+      .then((r) => (r.ok ? r.json() : { data: [] }))
+      .then((res: { data: HostOption[] }) => setHosts(res.data))
+      .catch(() => {});
+  }, []);
+
+  const set = (patch: Partial<Filters>) => go({ ...filters, ...patch });
+  const offered = filters.topic ? topicEvents(filters.topic as LogTopic) : EVENTS;
+
+  return (
+    <div className={cn("mt-3 grid-cols-2 gap-3 rounded-xl border border-earth-100 bg-white p-3.5 md:mt-3.5 md:grid md:border-0 md:bg-transparent md:p-0 lg:flex lg:items-end", open ? "grid" : "hidden")}>
+      <SelectField id="log-event" label="Event" value={filters.event_type} onChange={(event_type) => set({ event_type })}>
+        <option value="">All events</option>
+        {TOPIC_OF.map(([topic, events]) => {
+          const shown = events.filter((e) => offered.includes(e));
+          return shown.length > 0 && (
+            <optgroup key={topic} label={TOPICS.find((t) => t.key === topic)!.label}>
+              {shown.map((e) => <option key={e} value={e}>{eventLabel(e)}</option>)}
+            </optgroup>
+          );
+        })}
+      </SelectField>
+      <SelectField id="log-host" label="Host" value={filters.host_id} onChange={(host_id) => set({ host_id })}>
+        <option value="">All hosts</option>
+        {filters.host_id && !hosts.some((h) => h.id === filters.host_id) && <option value={filters.host_id}>{hostName}</option>}
+        {hosts.map((h) => <option key={h.id} value={h.id}>{h.homestay ? `${h.name} · ${h.homestay.name}` : h.name}</option>)}
+      </SelectField>
+      <SelectField id="log-actor" label="Done by" value={filters.actor_type} onChange={(actor_type) => set({ actor_type })}>
+        <option value="">Anyone</option>
+        {Object.entries(ACTORS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+      </SelectField>
+      <DayField value={filters.until} today={today} onChange={(until) => set({ until })} />
+      {activeCount(filters) > 0 && (
+        <button
+          type="button"
+          onClick={() => {
+            go({ ...NO_FILTERS, topic: filters.topic });
+            document.getElementById("log-event")?.focus(); // this button is about to go
+          }}
+          className={cn(STEP_LINK, "col-span-2 justify-self-start px-1")}
+        >
+          Clear filters
+        </button>
+      )}
+    </div>
+  );
+}
+
+const activeCount = (f: Filters) => [f.event_type, f.host_id, f.actor_type, f.until].filter(Boolean).length;
+
+// ============================================================
+// The page
+// ============================================================
+
+export default function AdminLogsPage() {
+  const filters = readFilters(useSearchParams());
+  const query = apiQuery(filters);
+  const [attempt, setAttempt] = useState(0);
+  const key = `${query}#${attempt}`;
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
+
+  useEffect(() => {
+    const abort = new AbortController();
+    fetchLogs(query, abort.signal)
+      .then((res) => {
+        if (!abort.signal.aborted) setLoaded(res ? { key, ...res } : { key, failed: true });
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setLoaded({ key, failed: true });
+      });
+    return () => abort.abort();
+  }, [query, key]);
+
+  const now = loaded?.key === key ? loaded : null;
+  const logs = now && !now.failed ? now : null;
+  const story = filters.booking_id !== "";
+  const count = activeCount(filters);
+  const today = billingTodayStr();
+
+  const loadMore = async () => {
+    if (!logs?.nextCursor) return;
+    setLoadingMore(true);
+    try {
+      const more = new URLSearchParams(query);
+      more.set("before", logs.nextCursor);
+      const res = await fetchLogs(more.toString());
+      // The rows already shown stay, whatever happens to the older ones.
+      if (!res) toast.error(actionFailed("load older logs"));
+      else setLoaded((prev) => (prev?.key === key && !prev.failed ? { ...prev, data: [...prev.data, ...res.data], nextCursor: res.nextCursor } : prev));
+    } catch {
+      toast.error(NETWORK_ERROR);
+    } finally {
+      setLoadingMore(false);
+    }
   };
+
+  const toggle = (id: string) =>
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  // A step into the booking, so Back returns to this list.
+  const openStory: OpenStory = story ? undefined : (booking_id) => go({ ...filters, booking_id }, "push");
+
+  const days = new Map<string, LogRow[]>();
+  for (const log of logs?.data ?? []) {
+    const day = billingTodayStr(new Date(log.created_at));
+    days.set(day, [...(days.get(day) ?? []), log]);
+  }
 
   return (
     <div>
       <PageHeader
-        subtitle="Activity audit trail"
-        title="History Logs"
+        title="Logs"
+        subtitle="Newest first, Bangkok time"
+        className="mb-4 flex-nowrap items-center md:mb-5"
         actions={
-          <Button
-            size="sm"
-            onClick={() => setShowFilters(!showFilters)}
-            aria-expanded={showFilters}
-            className={cn(
-              "cursor-pointer",
-              PHONE_TAP,
-              showFilters
-                ? "bg-brand hover:bg-brand-hover text-white"
-                : "bg-white border border-earth-200 text-earth-700 hover:bg-earth-50 hover:text-brand"
-            )}
-          >
-            <Filter className="h-4 w-4 mr-1.5" />
-            Filters
-            {hasActiveFilters && (
-              <span className="ml-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1 text-xs text-brand font-bold">
-                {[eventType, entityType, actorType, hostId].filter(Boolean).length}
-              </span>
-            )}
-          </Button>
+          !story && (
+            <Button
+              variant="outline"
+              onClick={() => setShowFilters(!showFilters)}
+              aria-expanded={showFilters}
+              className={cn(PILL, "gap-2 px-3.5 md:hidden")}
+            >
+              <ListFilter className="size-4 text-earth-600" aria-hidden />
+              Filters
+              {count > 0 && <span className="rounded-full bg-brand px-[7px] text-xs leading-5 font-semibold text-white">{count}</span>}
+            </Button>
+          )
         }
       />
 
-      {showFilters && (
-        <Card className="mb-4 border-earth-100">
-          <CardContent className="p-4">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label htmlFor="log-filter-event" className="text-xs font-medium text-earth-700 mb-1 block">Event Type</label>
-                <select
-                  id="log-filter-event"
-                  value={eventType}
-                  onChange={(e) => setEventType(e.target.value)}
-                  className={FILTER_SELECT}
-                >
-                  <option value="">All events</option>
-                  {EVENT_TYPE_OPTIONS.map((e) => (
-                    <option key={e} value={e}>{eventLabel(e)}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="log-filter-entity" className="text-xs font-medium text-earth-700 mb-1 block">Entity Type</label>
-                <select
-                  id="log-filter-entity"
-                  value={entityType}
-                  onChange={(e) => setEntityType(e.target.value)}
-                  className={FILTER_SELECT}
-                >
-                  <option value="">All entities</option>
-                  {ENTITY_TYPE_OPTIONS.map((e) => (
-                    <option key={e} value={e}>{statusLabel(e)}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="log-filter-actor" className="text-xs font-medium text-earth-700 mb-1 block">Actor Type</label>
-                <select
-                  id="log-filter-actor"
-                  value={actorType}
-                  onChange={(e) => setActorType(e.target.value)}
-                  className={FILTER_SELECT}
-                >
-                  <option value="">All actors</option>
-                  {ACTOR_TYPE_OPTIONS.map((a) => (
-                    <option key={a} value={a}>{statusLabel(a)}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            {hasActiveFilters && (
-              <div className="mt-3 flex justify-end">
-                <Button variant="ghost" size="sm" onClick={handleClearFilters} className={cn("text-xs cursor-pointer text-earth-600 hover:text-brand", PHONE_TAP)}>
-                  Clear all filters
-                </Button>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
-      {/* With the panel closed (e.g. arriving from an Overview link), still say what is filtered.
-          The host filter has no field in the panel, so its chip shows either way. */}
-      {((!showFilters && hasActiveFilters) || hostId) && (
-        <div className="mb-4 flex flex-wrap items-center gap-2" aria-label="Active filters">
-          {[
-            { name: "Host", value: hostId, shown: hostName ?? "…", clear: () => setHostId("") },
-            { name: "Event", value: eventType, shown: eventLabel(eventType), clear: () => setEventType("") },
-            { name: "Entity", value: entityType, shown: statusLabel(entityType), clear: () => setEntityType("") },
-            { name: "Actor", value: actorType, shown: statusLabel(actorType), clear: () => setActorType("") },
-          ]
-            .filter((f) => f.value && (!showFilters || f.name === "Host"))
-            .map((f) => (
-              <span
-                key={f.name}
-                className="inline-flex items-center gap-1 rounded-full border border-earth-200 bg-white py-1 pl-3 pr-1 text-xs text-earth-800"
-              >
-                <span className="text-earth-600">{f.name}:</span>
-                <span>{f.shown}</span>
-                <button
-                  type="button"
-                  onClick={f.clear}
-                  aria-label={`Remove ${f.name.toLowerCase()} filter`}
-                  className="flex size-6 cursor-pointer items-center justify-center rounded-full text-earth-600 hover:bg-earth-50 hover:text-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-brand max-md:size-9"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </span>
-            ))}
+      {story ? (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-earth-200 bg-brand-50 py-1 pr-1 pl-4 text-sm text-earth-900 md:py-0">
+          <p>{logs?.booking?.guest ? <>Everything about the booking of <b className="font-semibold">{logs.booking.guest}</b></> : "Everything about this booking"}</p>
+          {/* Focused because the link that opened this is gone from the page. */}
+          <button type="button" autoFocus onClick={() => go({ ...filters, booking_id: "" })} className={cn(STEP_LINK, "gap-1.5 px-3 whitespace-nowrap md:min-h-11")}>
+            <X className="size-4" aria-hidden />
+            Show all logs
+          </button>
         </div>
-      )}
-
-      {loading ? (
-        <div className="space-y-2">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} className="skeleton-warm h-12 w-full rounded-xl" />
-          ))}
-        </div>
-      ) : loadFailed ? (
-        <LoadError what="logs" onRetry={() => fetchLogs(null, false, { eventType, entityType, actorType, hostId })} />
-      ) : logs.length === 0 ? (
-        <EmptyState
-          icon={ScrollText}
-          title="No logs found"
-          description={hasActiveFilters ? "Nothing matches these filters." : "Platform activity will be recorded here as it happens."}
-          action={
-            hasActiveFilters ? (
-              <Button variant="outline" size="sm" onClick={handleClearFilters} className="cursor-pointer">
-                Clear filters
-              </Button>
-            ) : undefined
-          }
-        />
       ) : (
         <>
-          {/* Rows on phones, a table from md (owner, 2026-11-20); one markup for both. */}
-          <Card className={TABLE_CARD}>
-            <CardContent className="p-0">
-              <div className={TABLE_WRAP}>
-                <table className={cn(TABLE, "md:min-w-[680px]")}>
-                  <thead>
-                    <tr className={TH_ROW}>
-                      <th scope="col" className={TH}>Time</th>
-                      <th scope="col" className={TH}>Event</th>
-                      <th scope="col" className={TH}>Subject</th>
-                      <th scope="col" className={cn(TH, "hidden lg:table-cell")}>By</th>
-                      <th scope="col" className={TH}>Details</th>
-                    </tr>
-                  </thead>
-                  <tbody className={TBODY}>
-                    {logs.map((log) => (
-                      // Row click is a mouse shortcut; the Event button is the keyboard path.
-                      <tr
-                        key={log.id}
-                        onClick={() => setSelectedLog(log)}
-                        className={cn(TR, "cursor-pointer hover:bg-earth-50/60")}
-                      >
-                        <td className={cn(TD_TRAIL, "whitespace-nowrap text-xs tabular-nums text-earth-600")}>
-                          {formatDate(log.created_at)}
-                        </td>
-                        <td className={TD_LEAD}>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setSelectedLog(log);
-                            }}
-                            aria-label={`Details for ${eventLabel(log.event_type)}`}
-                            className="flex cursor-pointer flex-wrap items-center gap-1.5 rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                          >
-                            <StatusBadge
-                              status={log.event_type}
-                              tone={getEventTone(log.event_type)}
-                              label={eventLabel(log.event_type)}
-                            />
-                            <StatusBadge
-                              status={log.actor_type}
-                              tone={ACTOR_TONES[log.actor_type] ?? "muted"}
-                            />
-                          </button>
-                        </td>
-                        <td className={cn(TD, "font-medium max-md:mt-1")}>
-                          {log.entity_label}
-                          {log.entity_context && (
-                            <span className="block text-xs font-normal text-earth-600">{log.entity_context}</span>
-                          )}
-                          {/* Below lg the By column folds in here. */}
-                          <span className="block text-xs font-normal text-earth-600 lg:hidden">by {log.actor_label}</span>
-                        </td>
-                        <td className="hidden px-4 py-3 text-xs text-earth-600 lg:table-cell">
-                          {log.actor_label}
-                          {log.ip_address && <span className="block text-earth-600">{log.ip_address}</span>}
-                        </td>
-                        <td className={cn(TD, "md:max-w-md")}>{renderDataSummary(log.data)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-
-          {hasMore && (
-            <div className="mt-4 flex justify-center">
-              <Button variant="outline" size="sm" className={cn("cursor-pointer border-earth-200", PHONE_TAP)} onClick={handleLoadMore} disabled={loadingMore}>
-                {loadingMore && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                Load More
-              </Button>
-            </div>
-          )}
+          <div role="group" aria-label="Topic" className="flex gap-1.5 py-0.5 max-sm:-mx-4 max-sm:overflow-x-auto max-sm:px-4 max-sm:[scrollbar-width:none] md:gap-2">
+            {[{ key: "", label: "All" }, ...TOPICS].map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                aria-pressed={filters.topic === t.key}
+                // The chosen event may not belong to the new topic.
+                onClick={() => go({ ...filters, topic: t.key, event_type: "" })}
+                className={cn(
+                  "h-11 shrink-0 cursor-pointer rounded-full border px-3 text-sm font-medium transition-colors focus-visible:ring-offset-1 md:h-9 md:px-3.5",
+                  FOCUS,
+                  filters.topic === t.key ? "border-brand bg-brand text-white" : "border-earth-200 bg-white text-earth-700 hover:border-earth-500",
+                )}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <FilterFields filters={filters} open={showFilters} hostName={logs?.host?.name ?? (logs ? "Unknown host" : "…")} today={today} />
         </>
       )}
 
-      <Dialog open={!!selectedLog} onOpenChange={(open) => { if (!open) setSelectedLog(null); }}>
-        <DialogContent className="max-w-lg">
-          {selectedLog && (
-            <>
-              <DialogHeader>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <StatusBadge
-                    status={selectedLog.event_type}
-                    tone={getEventTone(selectedLog.event_type)}
-                    label={eventLabel(selectedLog.event_type)}
-                  />
-                  <StatusBadge
-                    status={selectedLog.actor_type}
-                    tone={ACTOR_TONES[selectedLog.actor_type] ?? "muted"}
-                  />
+      <div className="mt-4">
+        {!now ? (
+          <Card className={TABLE_CARD} aria-busy="true" aria-label="Loading logs">
+            <div className="divide-y divide-earth-100">
+              {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+                <div key={i} className="space-y-2 px-4 py-3.5">
+                  <div className="skeleton-warm h-3 w-full" />
+                  <div className="skeleton-warm h-3 w-3/5" />
                 </div>
-                <DialogTitle className="text-base text-earth-900">{selectedLog.entity_label}</DialogTitle>
-                {selectedLog.entity_context && (
-                  <DialogDescription className="text-earth-600">{selectedLog.entity_context}</DialogDescription>
-                )}
-              </DialogHeader>
-
-              <div className="space-y-1.5 text-sm border-y border-earth-100 py-3">
-                <div className="flex gap-2">
-                  <span className="w-16 shrink-0 text-earth-600">Actor</span>
-                  <span className="text-earth-800">by {selectedLog.actor_label}</span>
-                </div>
-                {selectedLog.ip_address && (
-                  <div className="flex gap-2">
-                    <span className="w-16 shrink-0 text-earth-600">IP</span>
-                    <span className="text-earth-800 tabular-nums">{selectedLog.ip_address}</span>
-                  </div>
-                )}
-                <div className="flex gap-2">
-                  <span className="w-16 shrink-0 text-earth-600">Time</span>
-                  <span className="text-earth-800 tabular-nums">{formatDate(selectedLog.created_at)}</span>
-                </div>
+              ))}
+            </div>
+          </Card>
+        ) : now.failed ? (
+          <LoadError what="logs" onRetry={() => setAttempt(attempt + 1)} />
+        ) : now.data.length === 0 ? (
+          <EmptyState
+            title="No logs found"
+            description={count > 0 || filters.topic || story ? "Nothing matches these filters." : "Platform activity will be recorded here as it happens."}
+            action={
+              (count > 0 || filters.topic || story) && (
+                <Button variant="outline" className={PILL} onClick={() => go(NO_FILTERS)}>Clear filters</Button>
+              )
+            }
+          />
+        ) : (
+          <>
+            <Card className={TABLE_CARD}>
+              <div aria-hidden className={cn("hidden border-b border-earth-200 py-[9px] text-xs font-medium text-earth-600 xl:grid", COLUMNS)}>
+                <span>Time</span>
+                <span className="col-start-3">What happened</span>
+                <span>Details</span>
+                <span>Homestay or host</span>
+                <span>Done by</span>
               </div>
-
-              <div>
-                <h3 className="text-xs font-medium uppercase tracking-wide text-earth-600 mb-2">Metadata</h3>
-                <div className="max-h-[50vh] overflow-y-auto pr-1">
-                  {renderDataDetail(selectedLog.data)}
-                </div>
+              {[...days].map(([day, rows], i) => (
+                <section key={day}>
+                  <h2 className={cn("border-b border-earth-100 bg-earth-50 px-4 py-[7px] text-xs leading-[1.6] font-semibold text-earth-700 xl:px-5 xl:py-1.5", i > 0 && "border-t border-t-earth-200")}>
+                    {dayLabel(day, today)}
+                  </h2>
+                  <ul className="divide-y divide-earth-100">
+                    {rows.map((log) => <Row key={log.id} log={log} open={open.has(log.id)} onToggle={() => toggle(log.id)} onStory={openStory} />)}
+                  </ul>
+                </section>
+              ))}
+            </Card>
+            {now.nextCursor && (
+              <div className="mt-4 flex justify-center">
+                <Button variant="outline" className={PILL} onClick={loadMore} disabled={loadingMore}>
+                  {loadingMore && <Loader2 className="size-4 animate-spin" aria-hidden />}
+                  Show older
+                </Button>
               </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }

@@ -1,10 +1,28 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { revalidateTag } from "next/cache";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
-import { pinAttemptKey, pinAttemptLimit } from "@/lib/security-pin";
-import bcrypt from "bcryptjs";
+import { z } from "zod";
+import { digitsOf, isBankAccount, isHostPhone, isPromptpayId } from "@/lib/host-details";
+import { refusePin } from "@/lib/security-pin";
+import { isValidEmail } from "@/lib/utils";
 import { logEvent, EventType } from "@/lib/history-log";
 import { guestPageTags } from "@/lib/guest-page-tags";
+
+const text = z.string().trim();
+const schema = z
+  .object({
+    pin: z.string().min(1),
+    email: text.refine(isValidEmail).optional(),
+    phone: text.refine(isHostPhone).transform(digitsOf).optional(),
+    promptpay_id: text.refine(isPromptpayId).transform(digitsOf).optional(),
+    payment_display: z.enum(["qr", "bank"]).optional(),
+    bank_name: text.min(1).max(60).optional(),
+    bank_account_number: text.max(30).refine(isBankAccount).optional(),
+    bank_account_name: text.min(1).max(120).optional(),
+    require_otp: z.boolean().optional(),
+  })
+  // Guests told to transfer to a bank need the whole account.
+  .refine((d) => d.payment_display !== "bank" || (d.bank_name && d.bank_account_number && d.bank_account_name));
 
 function maskEmail(email: string): string {
   const [local, domain] = email.split("@");
@@ -29,15 +47,13 @@ export async function POST(req: NextRequest) {
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    // Per-host PIN tries (src/lib/security-pin.ts, audit F-13).
-    const pinLimited = await pinAttemptLimit.checkKey(pinAttemptKey(user.id));
-    if (pinLimited) return pinLimited;
 
-    const { pin, email, phone, promptpay_id, payment_display, bank_name, bank_account_number, bank_account_name, require_otp } = await req.json();
-
-    if (!pin || typeof pin !== "string") {
-      return NextResponse.json({ error: "PIN is required" }, { status: 400 });
+    const parsed = schema.safeParse(await req.json().catch(() => null));
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid input" }, { status: 400 });
     }
+    // Only the fields that were sent; turning login OTP off is a downgrade, so it is behind the PIN too (audit F-11/F-13).
+    const { pin, ...fields } = parsed.data;
 
     const serviceClient = createServiceRoleClient();
 
@@ -57,33 +73,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No PIN set" }, { status: 400 });
     }
 
-    const isValid = await bcrypt.compare(pin, host.security_pin_hash);
-    if (!isValid) {
-      return NextResponse.json({ error: "Incorrect PIN" }, { status: 403 });
-    }
+    const refused = await refusePin(user.id, pin, host.security_pin_hash);
+    if (refused) return refused;
 
-    // Build update object with only the fields that were provided
-    const updateData: Record<string, string | null> = {};
-    if (email !== undefined) updateData.email = email.trim();
-    if (phone !== undefined) updateData.phone = phone.trim() || null;
-    if (promptpay_id !== undefined) updateData.promptpay_id = promptpay_id.trim();
-    if (payment_display !== undefined) updateData.payment_display = payment_display;
-    if (bank_name !== undefined) updateData.bank_name = bank_name || null;
-    if (bank_account_number !== undefined) updateData.bank_account_number = bank_account_number || null;
-    if (bank_account_name !== undefined) updateData.bank_account_name = bank_account_name || null;
-    // Behind the PIN: turning login OTP off is a downgrade (audit F-11/F-13).
-    const otpUpdate = typeof require_otp === "boolean" ? { require_otp } : {};
-
-    if (Object.keys(updateData).length === 0 && !("require_otp" in otpUpdate)) {
+    const changed = Object.keys(fields);
+    if (changed.length === 0) {
       return NextResponse.json({ error: "No fields to update" }, { status: 400 });
     }
-
-    updateData.updated_by = host.name;
 
     const pageTags = await guestPageTags(serviceClient, host.id);
     const { error } = await serviceClient
       .from("hosts")
-      .update({ ...updateData, ...otpUpdate } as never)
+      .update({ ...fields, updated_by: host.name } as never)
       .eq("id", host.id);
 
     if (error) {
@@ -102,17 +103,16 @@ export async function POST(req: NextRequest) {
         eventType: EventType.PROFILE_UPDATED,
         actorType: "host",
         actorId: user.id,
-        data: { fields_updated: Object.keys({ ...updateData, ...otpUpdate }).filter(k => k !== "updated_by"), sensitive: true },
+        data: { fields_updated: changed, sensitive: true },
         req,
       });
     });
 
     // Return masked values
     const result: Record<string, string> = {};
-    if (updateData.email) result.email = maskEmail(updateData.email);
-    if (updateData.phone) result.phone = maskPhone(updateData.phone);
-    else if (phone !== undefined) result.phone = "";
-    if (updateData.promptpay_id) result.promptpay_id = maskPromptpay(updateData.promptpay_id);
+    if (fields.email) result.email = maskEmail(fields.email);
+    if (fields.phone) result.phone = maskPhone(fields.phone);
+    if (fields.promptpay_id) result.promptpay_id = maskPromptpay(fields.promptpay_id);
 
     return NextResponse.json({ success: true, masked: result });
   } catch (err) {

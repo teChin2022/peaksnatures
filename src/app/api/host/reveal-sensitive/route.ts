@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
-import { pinAttemptKey, pinAttemptLimit } from "@/lib/security-pin";
-import bcrypt from "bcryptjs";
+import { refusePin } from "@/lib/security-pin";
 
 export async function POST(req: Request) {
   try {
@@ -10,9 +9,6 @@ export async function POST(req: Request) {
     if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    // Per-host PIN tries (src/lib/security-pin.ts, audit F-13).
-    const pinLimited = await pinAttemptLimit.checkKey(pinAttemptKey(user.id));
-    if (pinLimited) return pinLimited;
 
     const { pin } = await req.json();
 
@@ -44,10 +40,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "No PIN set" }, { status: 400 });
     }
 
-    const isValid = await bcrypt.compare(pin, host.security_pin_hash);
-    if (!isValid) {
-      return NextResponse.json({ error: "Incorrect PIN" }, { status: 403 });
-    }
+    const refused = await refusePin(user.id, pin, host.security_pin_hash);
+    if (refused) return refused;
 
     return NextResponse.json({
       email: host.email,

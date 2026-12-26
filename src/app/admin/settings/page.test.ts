@@ -257,7 +257,7 @@ describe("Admin settings: where hosts pay", () => {
     expect(text()).not.toContain("Change where hosts pay?");
   });
 
-  // The hosts' payment dialog (SlipPaymentFields) falls back to the QR while the bank details are incomplete.
+  // The hosts' pay step (payMethod) falls back to the QR while the bank details are incomplete.
   it("marks the account hosts really see", async () => {
     expect(await showing({})).toBe("PromptPay QR");
     expect(await showing({ payment_display: "bank" })).toBe("Bank transfer");

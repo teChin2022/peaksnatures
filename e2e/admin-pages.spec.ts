@@ -49,7 +49,7 @@ const PAGES: [string, string][] = [
   ["/admin/billing/rejected", "Rejected payments"],
   ["/admin/revenue", "Revenue"],
   ["/admin/promo-codes", "Promo Codes"],
-  ["/admin/logs", "History Logs"],
+  ["/admin/logs", "Logs"],
   ["/admin/settings", "Settings"],
 ];
 
@@ -141,7 +141,25 @@ test("a host's activity opens in Logs, filtered to that host", async ({ page }) 
 
   await allActivity.click();
   await expect(page).toHaveURL(/\/admin\/logs\?host_id=[0-9a-f-]{36}$/);
-  await expect(page.locator('[aria-label="Active filters"]')).toContainText("Host:");
+  if (!(await page.getByLabel("Host", { exact: true }).isVisible())) await page.getByRole("button", { name: /^Filters/ }).click();
+  await expect(page.getByLabel("Host", { exact: true })).not.toHaveValue("");
+});
+
+// Redesigned 2026-12-26: topics and filters live in the URL, and an entry opens in place.
+test("logs: a topic goes in the URL, and an entry opens in place", async ({ page }) => {
+  await openAdmin(page, "/admin/logs");
+  const asked = page.waitForRequest((r) => r.url().includes("/api/admin/logs?") && r.url().includes("topic=money"));
+  await page.getByRole("button", { name: "Money", exact: true }).click();
+  await asked;
+  await expect(page).toHaveURL(/\/admin\/logs\?topic=money$/);
+
+  await page.getByRole("button", { name: "All", exact: true }).click();
+  const entry = page.locator("main li > button").first();
+  await expect(entry.or(page.getByText("No logs found"))).toBeVisible();
+  test.skip((await entry.count()) === 0, "nothing has been logged yet");
+  await entry.click();
+  await expect(entry).toHaveAttribute("aria-expanded", "true");
+  await expect(page.locator("main dt", { hasText: /^Time$/ })).toBeVisible();
 });
 
 // Read first, edit per section (2026-12-25). Writes nothing: the refused rate and the unconfirmed account never reach the API.

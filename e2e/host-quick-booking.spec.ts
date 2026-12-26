@@ -5,7 +5,8 @@ import { HOST_STATE, T, openDashboard, requireHost, startHostSession, type HostS
  * จองด่วน from the 2026-12-16 critique (F1, F6, F8): the ticked house's taken
  * nights are greyed in the date picker, a clash is named under the houses, and
  * nights selected on the calendar carry into the dialog. 2026-12-25: several
- * houses in one booking, several bookings in a row. Reads the test host's real
+ * houses in one booking, several bookings in a row. 2026-12-26: the calendar's
+ * house rows, blocking and opening nights, and its way to a booking. Reads the test host's real
  * houses; the taken nights and the booking write are stubbed.
  *
  *   E2E_HOST_STATE=e2e/.auth/host.json npx playwright test host-quick-booking --workers=1
@@ -164,27 +165,104 @@ test("quick booking: two houses go in one save, then the form is ready for the n
   await expect(dialog).toHaveCount(0);
 });
 
-test("calendar: nights selected there open the quick booking with those dates", async ({ page }) => {
+const C = T.dashboardCalendar;
+
+/** A free night of the calendar's rows: its button, house and date. */
+async function freeNights(page: Page) {
+  // "บ้านริมธาร คืนวันที่ 28 ธ.ค. ว่าง": a blocked night's label ends with its reason instead.
+  const free = page.getByRole("button", { name: new RegExp(`คืนวันที่ .+ ${C.freeNight.split(" ").at(-1)}$`) });
+  await free.first().waitFor({ timeout: 20_000 }).catch(() => {});
+  const ids = await free.evaluateAll((els) => els.map((el) => el.id));
+  return ids.map((id) => ({ id, house: id.slice(6, 42), date: id.slice(43, 53) }));
+}
+
+const dayAfter = (date: string, days: number) => new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** Two free nights in a row in one house, a week further on when this one has none. */
+async function freePair(page: Page) {
+  for (let week = 0; week < 4; week++) {
+    const nights = await freeNights(page);
+    for (const first of nights) {
+      const second = nights.find((n) => n.house === first.house && n.date === dayAfter(first.date, 1));
+      if (second) return [first, second];
+    }
+    await page.getByRole("button", { name: C.nextWeek }).click();
+  }
+  return null;
+}
+
+test("calendar: nights tapped in a house open the booking form with that house and those dates", async ({ page }) => {
   await openDashboard(page, "/dashboard/calendar");
+  const pair = await freePair(page);
+  test.skip(!pair, "The test host has no two free nights in a row for a month.");
+  const [first, second] = pair!;
 
-  // Two free nights in a row after today, in the month on screen.
-  const days = page.locator("button[aria-pressed='false']");
-  await expect(days.first()).toBeVisible();
-  const labels = await days.evaluateAll((els) => els.map((el) => el.getAttribute("aria-label") ?? ""));
-  const todayNum = Number(bangkokDay().slice(8));
-  // A free day's label is only its date; booked or closed days add ", …".
-  const free = labels.map((l) => ({ l, d: Number(l.split(" ")[0]) })).filter((x) => !x.l.includes(",") && x.d > todayNum);
-  const pair = free.find((x, k) => free[k + 1]?.d === x.d + 1);
-  test.skip(!pair, "no two free nights in a row left this month");
-
-  // By label: a clicked day leaves the aria-pressed='false' list, shifting its indexes.
-  await page.getByRole("button", { name: pair!.l, exact: true }).click();
-  await page.getByRole("button", { name: free[free.indexOf(pair!) + 1].l, exact: true }).click();
-  await page.getByRole("button", { name: T.dashboardCalendar.recordStay }).click();
+  await page.locator(`[id="${first.id}"]`).click();
+  await page.locator(`[id="${second.id}"]`).click();
+  const tray = page.locator("main section[aria-live]");
+  await expect(tray).toContainText("2 คืน");
+  // On phones the tray sits over the page: the tapped night must stay in sight above it.
+  const [night, box] = await Promise.all([page.locator(`[id="${second.id}"]`).boundingBox(), tray.boundingBox()]);
+  expect(night!.y + night!.height).toBeLessThanOrEqual(box!.y);
+  await tray.getByRole("button", { name: C.quickBooking }).click();
 
   const dialog = page.getByRole("dialog");
-  await expect(dialog.locator("#qb-checkin")).toContainText(new RegExp(`^${pair!.d} `));
-  await expect(dialog.locator("#qb-checkout")).toContainText(new RegExp(`^${pair!.d + 2} `));
+  await expect(dialog.locator("#qb-checkin")).toContainText(new RegExp(`^${Number(first.date.slice(8))} `));
+  await expect(dialog.locator("#qb-checkout")).toContainText(new RegExp(`^${Number(dayAfter(first.date, 2).slice(8))} `));
+  await expect(dialog.locator(`[data-house="${first.house}"]`).getByRole("checkbox")).toBeChecked();
+});
+
+test("calendar: a house's nights are blocked with a reason, then opened again", async ({ page }) => {
+  let held = true;
+  await session!.stubWrite("POST", /\/api\/blocked-dates$/, (request) => {
+    const { dates, reason, room_id } = request.postDataJSON() as { dates: string[]; reason: string; room_id: string };
+    if (held) return { status: 409, body: { error: "DATES_HELD", dates } };
+    return { status: 201, body: { blocked: dates.map((date) => ({ id: `e2e-${date}`, date, reason, room_id })) } };
+  });
+  await session!.stubWrite("DELETE", /\/api\/blocked-dates$/, () => ({ body: { unblocked: [] } }));
+
+  await openDashboard(page, "/dashboard/calendar");
+  const pair = await freePair(page);
+  test.skip(!pair, "The test host has no two free nights in a row for a month.");
+  const [first, second] = pair!;
+  await page.locator(`[id="${first.id}"]`).click();
+  await page.locator(`[id="${second.id}"]`).click();
+  await page.getByRole("button", { name: C.blockDate }).click();
+
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel(T.dashboard.reasonLabel).fill("ซ่อมหลังคา");
+  const go = dialog.getByRole("button", { name: C.blockNights.replace("{count}", "2") });
+  await go.click();
+  await expect(dialog.getByRole("alert")).toHaveText(C.errorDatesHeld);
+  held = false;
+  await go.click();
+  await expect(dialog).toHaveCount(0);
+
+  const blocked = page.locator(`[id="night-${first.house}-${first.date}-0"]`);
+  await expect(blocked).toHaveAccessibleName(/ซ่อมหลังคา$/);
+  await blocked.click();
+  await page.getByRole("button", { name: C.unblockRun.replace("{count}", "2") }).click();
+  await expect(blocked).not.toHaveAccessibleName(/ซ่อมหลังคา$/);
+
+  const nights = { dates: [first.date, second.date], room_id: first.house };
+  expect(session!.writes).toMatchObject([
+    { key: "POST /api/blocked-dates", body: { ...nights, reason: "ซ่อมหลังคา" } },
+    { key: "POST /api/blocked-dates", body: { ...nights, reason: "ซ่อมหลังคา" } },
+    { key: "DELETE /api/blocked-dates", body: nights },
+  ]);
+});
+
+test("calendar: a booking's bar opens that booking on the bookings page", async ({ page }) => {
+  await openDashboard(page, "/dashboard/calendar");
+  const bar = page.locator("button[id^=stay-]").first();
+  await bar.waitFor({ timeout: 20_000 }).catch(() => {});
+  test.skip((await bar.count()) === 0, "The test host has no booking this week.");
+  await bar.click();
+  const tray = page.locator("main section[aria-live]");
+  const guest = (await tray.getByRole("heading").locator("span").first().textContent())!;
+  await tray.getByRole("link", { name: C.openBooking }).click();
+  await expect(page).toHaveURL(/\/dashboard\/bookings\?booking=/);
+  await expect(page.locator("#booking-heading")).toHaveText(guest);
 });
 
 test("bookings: an OTA reference kept in the notes shows in the detail and is searched", async ({ page }) => {
@@ -200,12 +278,13 @@ test("bookings: an OTA reference kept in the notes shows in the detail and is se
   await openDashboard(page, "/dashboard/bookings?tab=all");
 
   const panel = page.locator("[role=tabpanel][data-state=active]");
-  const details = panel.getByRole("button", { name: D.viewDetails }).first();
-  await details.waitFor({ timeout: 20_000 }).catch(() => {});
-  test.skip((await details.count()) === 0, "The test host has no booking at all.");
-  await details.click();
-  await expect(page.getByRole("dialog")).toContainText(`Agoda ${REF}`);
-  await page.keyboard.press("Escape");
+  const first = panel.locator("button[id^=booking-]").first();
+  await first.waitFor({ timeout: 20_000 }).catch(() => {});
+  test.skip((await first.count()) === 0, "The test host has no booking at all.");
+  await first.click();
+  await expect(page.getByRole("article")).toContainText(`Agoda ${REF}`);
+  const back = page.getByRole("button", { name: D.backToBookings });
+  if (await back.isVisible()) await back.click(); // phones: the booking takes the list's place
 
   const searched = page.waitForRequest((r) => r.url().includes("/rest/v1/bookings") && decodeURIComponent(r.url()).includes(`notes.ilike.%${REF}%`));
   await page.getByPlaceholder(D.searchGuestPlaceholder).fill(REF);
@@ -227,13 +306,14 @@ test("bookings: a booking the host recorded shows where it came from, not 'no sl
   await openDashboard(page, "/dashboard/bookings?tab=all");
 
   const panel = page.locator("[role=tabpanel][data-state=active]");
-  const details = panel.getByRole("button", { name: D.viewDetails }).first();
-  await details.waitFor({ timeout: 20_000 }).catch(() => {});
-  test.skip((await details.count()) === 0, "The test host has no booking at all.");
-  await details.click();
-  const dialog = page.getByRole("dialog");
-  await expect(dialog).toContainText(D.bookingRecordedFrom.replace("{source}", D.sourceAgoda));
-  await expect(dialog).not.toContainText(D.noSlip);
+  const first = panel.locator("button[id^=booking-]").first();
+  await first.waitFor({ timeout: 20_000 }).catch(() => {});
+  test.skip((await first.count()) === 0, "The test host has no booking at all.");
+  await expect(first).toContainText(D.sourceAgoda);
+  await first.click();
+  const booking = page.getByRole("article");
+  await expect(booking).toContainText(D.bookingRecordedFrom.replace("{source}", D.sourceAgoda));
+  await expect(booking).not.toContainText(D.noSlip);
 });
 
 test("quick booking: a blocked host is told on opening, with no form to fill", async ({ page }) => {

@@ -51,6 +51,28 @@ describe("GET /api/host/wallet/transactions", () => {
     expect(sc.builderFor("wallet_transactions", 1).range).toHaveBeenCalledWith(100, 149);
   });
 
+  // The page used to filter the rows it had loaded, and said "none yet" when the first top-up was further down.
+  it.each([["in", "gt"], ["out", "lt"]])("lists and counts only money %s", async (flow, method) => {
+    const sc = withTransactions();
+    expect((await get({ flow })).status).toBe(200);
+    for (const query of [0, 1]) expect(sc.builderFor("wallet_transactions", query)[method]).toHaveBeenCalledWith("amount", 0);
+  });
+
+  it("filters nothing unless asked, and refuses a filter it does not know", async () => {
+    const sc = withTransactions();
+    await get();
+    for (const method of ["gt", "lt"]) expect(sc.builderFor("wallet_transactions", 1)[method]).not.toHaveBeenCalled();
+    await expect(readJson(await get({ flow: "topup" }))).resolves.toEqual({ status: 400, body: { error: "Invalid flow" } });
+  });
+
+  // A count that failed used to be sent as 0, as if there were nothing more to load.
+  it("reports 500 when the rows cannot be counted", async () => {
+    signIn(mocks, {
+      tables: { hosts: { data: { id: "host-1" } }, wallet_transactions: [{ error: { message: "boom" } }, { data: [txn] }] },
+    });
+    expect((await get()).status).toBe(500);
+  });
+
   it("returns an empty ledger rather than null", async () => {
     signIn(mocks, {
       tables: { hosts: { data: { id: "host-1" } }, wallet_transactions: [{}, { data: null }] },

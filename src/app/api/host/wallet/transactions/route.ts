@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import {
   createServerSupabaseClient,
   createServiceRoleClient,
 } from "@/lib/supabase/server";
+
+/** Only money that came in, or only money that went out. */
+const flowSchema = z.enum(["in", "out"]).nullable();
 
 export async function GET(req: NextRequest) {
   try {
@@ -32,20 +36,33 @@ export async function GET(req: NextRequest) {
     const page = Math.max(1, parseInt(url.searchParams.get("page") || "1"));
     const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get("limit") || "20")));
     const offset = (page - 1) * limit;
+    const flow = flowSchema.safeParse(url.searchParams.get("flow"));
+    if (!flow.success) {
+      return NextResponse.json({ error: "Invalid flow" }, { status: 400 });
+    }
 
-    const { count: total } = await sc
+    let counting = sc
       .from("wallet_transactions")
       .select("id", { count: "exact", head: true })
       .eq("host_id", (host as { id: string }).id);
-
-    const { data: transactions, error } = await sc
+    let listing = sc
       .from("wallet_transactions")
       .select("*")
-      .eq("host_id", (host as { id: string }).id)
+      .eq("host_id", (host as { id: string }).id);
+    if (flow.data === "in") {
+      counting = counting.gt("amount", 0);
+      listing = listing.gt("amount", 0);
+    } else if (flow.data === "out") {
+      counting = counting.lt("amount", 0);
+      listing = listing.lt("amount", 0);
+    }
+
+    const { count: total, error: countError } = await counting;
+    const { data: transactions, error } = await listing
       .order("created_at", { ascending: false })
       .range(offset, offset + limit - 1);
 
-    if (error) {
+    if (error || countError) {
       return NextResponse.json({ error: "Failed to fetch transactions" }, { status: 500 });
     }
 

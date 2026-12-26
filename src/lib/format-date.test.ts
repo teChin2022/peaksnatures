@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtBangkokTime, fmtDate, fmtDateStr } from "@/lib/format-date";
+import { fmtBangkokTime, fmtDate, fmtDateStr, fmtRange, fmtStay } from "@/lib/format-date";
 
 const FEB_15 = new Date(2026, 1, 15); // a Sunday
 
@@ -58,5 +58,21 @@ describe("fmtBangkokTime", () => {
 
   it("rolls the date over at Bangkok midnight", () => {
     expect(fmtBangkokTime("2026-11-18T17:30:00Z")).toBe("Nov 19, 2026, 00:30");
+  });
+});
+
+describe("fmtStay", () => {
+  it("names the month once, or twice when the stay crosses into the next", () => {
+    expect(fmtStay("2026-12-28", "2026-12-30", "th")).toBe("28–30 ธ.ค.");
+    expect(fmtStay("2026-12-31", "2027-01-02", "th")).toBe("31 ธ.ค.–2 ม.ค.");
+    expect(fmtStay("2026-12-28", "2026-12-30", "en")).toBe("28–30 Dec");
+  });
+});
+
+describe("fmtRange", () => {
+  it("names the month and year once when both ends share them", () => {
+    expect(fmtRange("2026-11-01", "2027-02-28", "th")).toBe("1 พ.ย. 2569 – 28 ก.พ. 2570");
+    expect(fmtRange("2027-06-01", "2027-09-30", "th")).toBe("1 มิ.ย. – 30 ก.ย. 2570");
+    expect(fmtRange("2027-04-10", "2027-04-16", "en")).toBe("10 – 16 Apr 2027");
   });
 });

@@ -1,33 +1,12 @@
 "use client";
 
-import * as React from "react";
 import { useEffect, useState } from "react";
-import { Eye, Percent, CalendarX } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useLocale, useTranslations } from "next-intl";
+import { Skeleton } from "@/components/ui/skeleton";
 import type { DemandStage } from "@/lib/demand-events";
 import type { DemandStats } from "@/lib/demand-stats";
 import { fmtDateStr } from "@/lib/format-date";
 import { cn } from "@/lib/utils";
-
-export interface DemandPanelLabels {
-  title: string;
-  subtitle: string;
-  funnelTitle: string;
-  topDatesTitle: string;
-  topDatesHint: string;
-  stages: Record<DemandStage, string>;
-  /** Rows under "booked": standard bookings and quick bookings. */
-  bookedStandard: string;
-  bookedQuick: string;
-  sessions: string;
-  conversion: string;
-  lostDemand: string;
-  soldOutSuffix: string;
-  empty: string;
-  /** The request failed: not the same as "no demand yet". */
-  error: string;
-  ranges: { d7: string; d30: string; d90: string };
-}
 
 export const RANGES = [7, 30, 90] as const;
 type Range = (typeof RANGES)[number];
@@ -74,6 +53,19 @@ export interface FunnelRow {
   dropPct: number | null;
 }
 
+const STAGE_KEYS = {
+  page_view: "demandStagePageView",
+  calendar_view: "demandStageCalendarView",
+  dates_selected: "demandStageDatesSelected",
+  step_dates: "demandStageStep1",
+  step_details: "demandStageStep2",
+  step_payment: "demandStageStep3",
+  slip_uploaded: "demandStageSlip",
+  booking_submitted: "demandStageDone",
+  bookedStandard: "demandBookedStandard",
+  bookedQuick: "demandBookedQuick",
+} as const satisfies Record<FunnelRow["key"], string>;
+
 /** The funnel as both dashboards list it. */
 export function funnelRows(stats: DemandStats): FunnelRow[] {
   // The slip row is a side row: quick booking uploads no slip on the page, so it gets no
@@ -97,192 +89,127 @@ export function funnelRows(stats: DemandStats): FunnelRow[] {
   });
 }
 
-/**
- * One horizontal bar row. Both charts in this panel render through it so their
- * label, track and trailing columns line up exactly — previously each loop
- * carried its own widths and the two charts' bars started and ended at
- * different x-positions.
- */
-function BarRow({
-  label,
-  value,
-  trailing,
-  indent,
-  children,
-}: {
-  label: string;
-  value: string;
-  /** A side row that is part of the row above, not a step of its own. */
-  indent?: boolean;
-  /** Right-most column: drop-off % on the funnel, sold-out count on the dates. */
-  trailing?: React.ReactNode;
-  /** The bar fill, rendered inside the shared track. */
-  children: React.ReactNode;
-}) {
+const H3 = "text-sm font-semibold text-earth-900";
+const EMPTY = "px-4 py-10 text-center text-sm text-earth-600";
+/** Phones: words on one line, the bar full width under them. From md: one row, each list setting its own columns. */
+const ROW = "mt-3 grid grid-cols-[minmax(0,1fr)_auto_56px] items-center gap-x-3 gap-y-1 text-xs tabular-nums";
+const TRACK = "col-span-full row-start-2 flex h-2.5 gap-0.5 md:col-span-1 md:col-start-2 md:row-start-1";
+const width = (n: number, max: number) => ({ width: `${Math.max(1, (n / max) * 100)}%` });
+
+function Demand({ stats }: { stats: DemandStats }) {
+  const t = useTranslations("dashboard");
+  const locale = useLocale();
+  // Not simply page_view: its dwell delay lets a later stage out-count it now and then.
+  const top = Math.max(0, ...stats.funnel.map((f) => f.sessions));
+  if (top === 0) return <p className={EMPTY}>{t("demandEmpty")}</p>;
+  const maxRequested = Math.max(1, ...stats.topDates.map((d) => d.requested));
+
   return (
-    // Phones: label, value and trailing on one line, the bar full width under them
-    // (beside a 112px label the bar was ~40px and unreadable). From sm: one row.
-    <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-3 gap-y-1 sm:flex sm:gap-3">
-      <span className={cn("truncate text-xs text-earth-600 sm:w-40 sm:shrink-0", indent && "pl-3")}>{label}</span>
-      <div className="col-span-3 row-start-2 h-4 overflow-hidden rounded bg-earth-50 sm:h-5 sm:flex-1">{children}</div>
-      <span className="w-12 shrink-0 text-right text-xs font-medium tabular-nums text-earth-900">
-        {value}
-      </span>
-      <span className="w-14 shrink-0 text-right text-xs tabular-nums">{trailing}</span>
-    </div>
+    <>
+      <div className="grid grid-cols-3 divide-x divide-earth-100 border-b border-earth-200">
+        {[
+          [t("demandSessions"), stats.totals.sessions.toLocaleString()],
+          [t("demandConversion"), `${stats.totals.conversionPct}%`],
+          [t("demandLost"), stats.totals.lostDemand.toLocaleString()],
+        ].map(([label, value]) => (
+          <div key={label} className="p-3 first:pl-4 md:px-5 md:py-3.5 md:first:pl-5">
+            <p className="text-xs text-earth-600">{label}</p>
+            <p className="text-xl leading-[1.4] font-semibold tabular-nums text-earth-900 md:text-[22px]">{value}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="grid divide-y divide-earth-200 xl:grid-cols-2 xl:divide-x xl:divide-y-0">
+        <div className="p-4 md:p-5">
+          <h3 className={H3}>{t("demandFunnelTitle")}</h3>
+          <p className="text-xs text-earth-600">{t("demandFunnelHint")}</p>
+          {funnelRows(stats).map((row) => (
+            <div key={row.key} className={cn(ROW, "md:grid-cols-[132px_minmax(0,1fr)_36px_44px]")}>
+              <span className={row.side ? "pl-3 text-earth-600" : "text-earth-700"}>{t(STAGE_KEYS[row.key])}</span>
+              <div className={TRACK}>
+                <div className={cn("rounded-r", row.side ? "bg-brand/65" : "bg-brand")} style={width(row.sessions, top)} />
+              </div>
+              <span className="text-right font-medium text-earth-900">{row.sessions.toLocaleString()}</span>
+              <span className="text-right text-earth-600">{row.dropPct !== null && `−${row.dropPct}%`}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="p-4 md:p-5">
+          <h3 className={H3}>{t("demandTopDatesTitle")}</h3>
+          <p className="mt-0.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-earth-600">
+            {[
+              ["bg-brand", t("demandHouseFree")],
+              ["bg-amber-600", t("demandHouseFull")],
+            ].map(([color, label]) => (
+              <span key={label} className="flex items-center gap-1.5">
+                <span className={cn("h-2.5 w-2.5 rounded-[3px]", color)} aria-hidden />
+                {label}
+              </span>
+            ))}
+          </p>
+          {stats.topDates.length === 0 && <p className={EMPTY}>{t("demandEmpty")}</p>}
+          {stats.topDates.map((d) => (
+            <div key={d.date} className={cn(ROW, "md:grid-cols-[52px_minmax(0,1fr)_28px_56px]")}>
+              <span className="text-earth-700">{fmtDateStr(d.date, "d MMM", locale)}</span>
+              <div className={TRACK}>
+                {d.requested > d.unavailable && (
+                  <div className="bg-brand last:rounded-r" style={width(d.requested - d.unavailable, maxRequested)} />
+                )}
+                {d.unavailable > 0 && <div className="rounded-r bg-amber-600" style={width(d.unavailable, maxRequested)} />}
+              </div>
+              <span className="text-right font-medium text-earth-900">{d.requested.toLocaleString()}</span>
+              <span className="text-right text-earth-600">{d.unavailable > 0 && `${d.unavailable} ${t("demandSoldOut")}`}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </>
   );
 }
 
 /**
- * Guest demand funnel on the host dashboard (ภาพรวม tab). The admin's Platform
+ * Guest demand on the host's overview: the bookings that did NOT happen. The admin's Platform
  * Dashboard lays the same figures out its own way (admin-demand-section.tsx);
  * useDemandStats and funnelRows are shared, so the two never disagree.
- *
- * The bars are plain divs rather than recharts: eight labelled horizontal rows
- * with a count, a percentage and a drop-off read better and behave better on
- * mobile than a chart component, and cost no hydration.
  */
-export function DemandPanel({
-  endpoint,
-  labels,
-  locale = "en",
-}: {
-  endpoint: string;
-  labels: DemandPanelLabels;
-  locale?: string;
-}) {
+export function DemandPanel({ endpoint }: { endpoint: string }) {
+  const t = useTranslations("dashboard");
   const { days, setDays, loading, failed, stats } = useDemandStats(endpoint);
 
-  const rangeLabel = { 7: labels.ranges.d7, 30: labels.ranges.d30, 90: labels.ranges.d90 };
-  // Scale to the largest stage rather than assuming page_view is it: the
-  // page_view dwell delay means a stage can, in odd sessions, out-count it.
-  const top = Math.max(0, ...(stats?.funnel ?? []).map((f) => f.sessions));
-  const hasData = top > 0;
-  const maxRequested = Math.max(1, ...(stats?.topDates ?? []).map((d) => d.requested));
-  const barWidth = (n: number) => `${top > 0 ? Math.max(1, (n / top) * 100) : 0}%`;
-
   return (
-    <Card className="border border-earth-100 shadow-sm rounded-2xl">
-      <CardHeader className="pb-2 px-6 pt-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <CardTitle className="text-sm font-semibold text-earth-900">{labels.title}</CardTitle>
-            <p className="text-xs text-earth-600">{labels.subtitle}</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="flex rounded-full bg-earth-100 p-0.5">
-              {RANGES.map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  aria-pressed={days === r}
-                  onClick={() => setDays(r)}
-                  className={cn(
-                    "rounded-full px-3 py-1 text-xs font-medium transition-colors",
-                    days === r ? "bg-white text-earth-900 shadow-sm" : "text-earth-600 hover:text-earth-800",
-                  )}
-                >
-                  {rangeLabel[r]}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      </CardHeader>
-
-      <CardContent className="px-6 pb-5">
-        {loading ? (
-          <div className="space-y-2 py-4">
-            {Array.from({ length: 5 }).map((_, i) => (
-              <div key={i} className="h-6 animate-pulse rounded bg-earth-100" />
-            ))}
-          </div>
-        ) : failed ? (
-          <p role="alert" className="py-10 text-center text-sm text-red-700">{labels.error}</p>
-        ) : !stats || !hasData ? (
-          <p className="py-10 text-center text-sm text-earth-600">{labels.empty}</p>
-        ) : (
-          <div className="space-y-6">
-            {/* One inset strip, not three cards inside the card (DESIGN.md: one surface deep). */}
-            <div className="grid grid-cols-3 divide-x divide-earth-200 rounded-xl bg-earth-50">
-              {[
-                { title: labels.sessions, value: stats.totals.sessions.toLocaleString(), Icon: Eye },
-                { title: labels.conversion, value: `${stats.totals.conversionPct}%`, Icon: Percent },
-                { title: labels.lostDemand, value: stats.totals.lostDemand.toLocaleString(), Icon: CalendarX },
-              ].map(({ title, value, Icon }) => (
-                <div key={title} className="min-w-0 px-3 py-3 sm:px-4">
-                  <p className="flex items-center gap-1.5 text-xs text-earth-600">
-                    {/* No icon on phones: a third of 343px holds the word, not the word and an icon. */}
-                    <Icon className="hidden h-3.5 w-3.5 shrink-0 sm:block" aria-hidden />
-                    <span className="break-words">{title}</span>
-                  </p>
-                  <p className="mt-1 text-xl font-semibold tabular-nums text-earth-900 sm:text-2xl">{value}</p>
-                </div>
-              ))}
-            </div>
-
-            <div>
-              <p className="mb-2 text-xs font-semibold text-earth-800">{labels.funnelTitle}</p>
-              <div className="space-y-1.5">
-                {funnelRows(stats).map((row) => (
-                  <BarRow
-                    key={row.key}
-                    label={row.key === "bookedStandard" || row.key === "bookedQuick" ? labels[row.key] : labels.stages[row.key]}
-                    value={row.sessions.toLocaleString()}
-                    indent={row.side}
-                    trailing={row.dropPct !== null ? <span className="text-earth-600">{`-${row.dropPct}%`}</span> : null}
-                  >
-                    <div className="h-full rounded bg-brand/80" style={{ width: barWidth(row.sessions) }} />
-                  </BarRow>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <p className="text-xs font-semibold text-earth-800">{labels.topDatesTitle}</p>
-              <p className="mb-2 text-xs text-earth-600">{labels.topDatesHint}</p>
-              {stats.topDates.length === 0 ? (
-                <p className="py-6 text-center text-sm text-earth-600">{labels.empty}</p>
-              ) : (
-                <div className="space-y-1.5">
-                  {stats.topDates.map((d) => {
-                    const total = (d.requested / maxRequested) * 100;
-                    // Amber slice = the share of that date's demand we could not
-                    // serve. A tall amber bar is a date to unblock or re-price.
-                    const lostShare = d.requested > 0 ? (d.unavailable / d.requested) * 100 : 0;
-                    return (
-                      <BarRow
-                        key={d.date}
-                        label={fmtDateStr(d.date, "d MMM", locale)}
-                        value={d.requested.toLocaleString()}
-                        trailing={
-                          d.unavailable > 0 ? (
-                            <span className="text-amber-800">
-                              {`${d.unavailable} ${labels.soldOutSuffix}`}
-                            </span>
-                          ) : null
-                        }
-                      >
-                        {/* overflow-hidden so the wrapper's rounding actually clips the
-                            two segments — without it the amber tip stays square while
-                            the funnel's single fill is rounded, and the two charts read
-                            as different treatments again. */}
-                        <div
-                          className="flex h-full overflow-hidden rounded"
-                          style={{ width: `${Math.max(1, total)}%` }}
-                        >
-                          <div className="h-full bg-brand/80" style={{ width: `${100 - lostShare}%` }} />
-                          <div className="h-full bg-amber-400" style={{ width: `${lostShare}%` }} />
-                        </div>
-                      </BarRow>
-                    );
-                  })}
-                </div>
+    <>
+      <div className="mb-3 flex items-center justify-between gap-3 md:mb-2.5">
+        {/* Phones: the button that opens the section already names it. */}
+        <h2 className="text-base font-semibold text-earth-900 max-md:hidden">{t("demandTitle")}</h2>
+        <div role="group" aria-label={t("demandRangeLabel")} className="flex rounded-full bg-earth-100 p-0.5 max-md:w-full">
+          {RANGES.map((r) => (
+            <button
+              key={r}
+              type="button"
+              aria-pressed={days === r}
+              onClick={() => setDays(r)}
+              className={cn(
+                "h-10 cursor-pointer rounded-full px-3.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand max-md:flex-1 md:h-8",
+                days === r ? "bg-white text-earth-900 shadow-sm" : "text-earth-600 hover:text-earth-800",
               )}
-            </div>
+            >
+              {t(`demandRange${r}`)}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="overflow-hidden rounded-[18px] border border-earth-200 bg-white">
+        {loading ? (
+          <div className="space-y-2 p-5" aria-hidden>
+            {[1, 2, 3, 4, 5].map((i) => <Skeleton key={i} className="h-6 w-full" />)}
           </div>
+        ) : failed || !stats ? (
+          <p role="alert" className="px-4 py-10 text-center text-sm text-red-700">{t("demandError")}</p>
+        ) : (
+          <Demand stats={stats} />
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </>
   );
 }

@@ -1,276 +1,189 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import {
-  format,
-  startOfMonth,
-  endOfMonth,
-  eachDayOfInterval,
-  addMonths,
-  subMonths,
-  isSameMonth,
-  isToday,
-  startOfWeek,
-  endOfWeek,
-  parseISO,
-  isBefore,
-  startOfDay,
-  addDays,
-} from "date-fns";
-import Image from "next/image";
-import { createClient } from "@/lib/supabase/client";
-import { fmtDate, fmtDateStr } from "@/lib/format-date";
-import { getProvinceLabel } from "@/lib/provinces";
-import { useTranslations } from "next-intl";
-import {
-  ChevronLeft,
-  ChevronRight,
-  CalendarDays,
-  Ban,
-  Unlock,
-  Loader2,
-  Info,
-  Zap,
-  Wallet,
-  User,
-  Mail,
-  Phone,
-  MapPin,
-  CreditCard,
-  ImageIcon,
-  ShieldCheck,
-  ShieldAlert,
-  StickyNote,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-  DialogDescription,
-} from "@/components/ui/dialog";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import { BedDouble, ChevronLeft, ChevronRight, Phone, Plus, X } from "lucide-react";
+import { parseISO } from "date-fns";
 import { toast } from "sonner";
-import type { BookingStatus } from "@/types/database";
+import { createClient } from "@/lib/supabase/client";
+import { cn } from "@/lib/utils";
+import { billingTodayStr } from "@/lib/billing-dates";
+import { cartMoney, groupIntoCarts, mergeById } from "@/lib/booking-carts";
+import { buildAvailabilityLookup } from "@/lib/booking-dates";
+import { PENDING_STATUSES } from "@/lib/booking-filters";
+import { fmtTHB } from "@/lib/format-currency";
+import { fmtDateStr, fmtStay } from "@/lib/format-date";
+import { StatusBadge } from "@/components/admin/status-badge";
+import { AskDialog, CARD, INPUT, LABEL, PILL_BUTTON, PRIMARY } from "@/components/dashboard/edit-panel";
 import { QuickBookingDialog } from "@/components/dashboard/quick-booking-dialog";
-import { BookingAttachments } from "@/components/dashboard/booking-attachments";
-import { statusToneClass } from "@/components/admin/status-badge";
-import { slipStoragePath } from "@/lib/slip-path";
 import { ErrorView } from "@/components/error-view";
-import { calendarGridRange, dayOrder } from "./range";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverAnchor } from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
+import { BookingTypeTag } from "../bookings/booking-type-tag";
+import { STATUS_LABEL, cartId, stayText, type BookingRow } from "../bookings/bookings";
+import { HouseRow, TONE, nightId, stayId, type StayTone } from "./house-row";
+import { ICON_BUTTON, MonthPanel, MonthTrigger } from "./month-picker";
+import {
+  blockRuns, covers, dayAfter, freeLine, monthSpan, nightCount, nightState, nightsOf, overlaps, pickNight, stayLines,
+  type BlockRun, type BlockedDate, type Span,
+} from "./timeline";
 
-interface BookingRow {
+const STAY_COLUMNS =
+  "id, group_id, room_id, guest_name, guest_phone, check_in, check_out, num_guests, total_price, discount_amount, amount_paid, payment_type, status, checked_in_at, booking_source, easyslip_verified, payment_slip_hash, payment_slip_url";
+
+type Stay = Pick<
+  BookingRow,
+  | "id" | "group_id" | "room_id" | "guest_name" | "guest_phone" | "check_in" | "check_out" | "num_guests" | "total_price" | "discount_amount" | "amount_paid"
+  | "payment_type" | "status" | "checked_in_at" | "booking_source" | "easyslip_verified" | "payment_slip_hash" | "payment_slip_url"
+>;
+
+interface Room {
   id: string;
-  homestay_id: string;
-  room_id: string | null;
-  guest_name: string;
-  check_in: string;
-  check_out: string;
-  num_guests: number;
-  total_price: number;
-  amount_paid: number;
-  payment_type: string;
-  status: BookingStatus;
+  name: string;
+  price_per_night: number;
+  max_guests: number;
+  quantity: number | null;
+  is_active: boolean;
 }
 
-interface FullBookingRow extends BookingRow {
-  guest_email: string;
-  guest_phone: string;
-  notes?: string | null;
-  guest_province: string | null;
-  easyslip_verified: boolean;
-  payment_slip_url: string | null;
-  discount_amount: number | null;
-  selected_options: { name: string; price: number }[] | null;
-  checked_in_at: string | null;
-  checked_out_at: string | null;
-  cancelled_by: string | null;
-  cancel_reason: string | null;
-  created_at: string;
-  booking_source: string | null;
+const spanOf = (stay: Stay): Span => ({ from: stay.check_in, to: stay.check_out });
+
+/** The bookings that keep a house in these nights, each with the other houses of its cart: a cart's money is one sum. */
+async function readStays(homestayId: string, { from, to }: Span): Promise<Stay[]> {
+  const supabase = createClient();
+  const live = () => supabase.from("bookings").select(STAY_COLUMNS).eq("homestay_id", homestayId).not("status", "in", '("cancelled","rejected")');
+  const { data, error } = await live().lt("check_in", to).gt("check_out", from).order("check_in", { ascending: true });
+  if (error) throw error;
+  const stays = (data as unknown as Stay[]) ?? [];
+  const carts = [...new Set(stays.flatMap((s) => s.group_id ?? []))];
+  if (carts.length === 0) return stays;
+  const rest = await live().in("group_id", carts);
+  if (rest.error) throw rest.error;
+  return mergeById(stays, (rest.data as unknown as Stay[]) ?? []);
 }
 
-/**
- * The server signs the slip (/api/host/booking-slips) after checking the
- * booking is this host's; the browser has no read access to the bucket.
- */
-async function resolveSingleSlipUrl(row: FullBookingRow): Promise<FullBookingRow> {
-  if (!slipStoragePath(row.payment_slip_url)) return row;
-  try {
-    const res = await fetch("/api/host/booking-slips", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ booking_ids: [row.id] }),
-    });
-    if (!res.ok) return row;
-    const signed = ((await res.json()) as { urls: Record<string, string> }).urls[row.id];
-    return signed ? { ...row, payment_slip_url: signed } : row;
-  } catch {
-    return row;
-  }
+/** The stays of a span, kept while the next span loads: `nights` says which ones they are. */
+function useStays(homestayId: string | null, from: string, to: string, version: number) {
+  const [read, setRead] = useState<{ nights: Span; stays: Stay[] } | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!homestayId) return;
+    let live = true;
+    readStays(homestayId, { from, to }).then(
+      (stays) => {
+        if (live) setRead({ nights: { from, to }, stays });
+      },
+      (error) => {
+        console.error("Calendar bookings load error:", error);
+        if (live) setFailed(true);
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [homestayId, from, to, version]);
+  return { read, failed };
 }
 
-const STATUS_BADGE: Record<BookingStatus, string> = {
-  pending: statusToneClass("pending"),
-  verified: statusToneClass("verified"),
-  confirmed: statusToneClass("confirmed"),
-  rejected: statusToneClass("rejected"),
-  cancelled: statusToneClass("cancelled"),
-  completed: statusToneClass("completed"),
+/** Two weeks where they fit beside the menu, else one. */
+const TWO_WEEKS = "(min-width: 1280px)";
+const onWidthChange = (changed: () => void) => {
+  const media = window.matchMedia(TWO_WEEKS);
+  media.addEventListener("change", changed);
+  return () => media.removeEventListener("change", changed);
 };
 
-/** The bookings page's status words, so the calendar never shows a raw enum. */
-const STATUS_LABEL_KEY: Record<BookingStatus, "statusPending" | "statusVerified" | "statusConfirmed" | "statusRejected" | "statusCancelled" | "statusCompleted"> = {
-  pending: "statusPending",
-  verified: "statusVerified",
-  confirmed: "statusConfirmed",
-  rejected: "statusRejected",
-  cancelled: "statusCancelled",
-  completed: "statusCompleted",
-};
+const stayTone = (stay: Stay): StayTone =>
+  PENDING_STATUSES.includes(stay.status) ? "pending" : stay.status === "completed" ? "done" : stay.checked_in_at ? "here" : "confirmed";
 
-interface BlockedDateRow {
-  id: string;
-  homestay_id: string;
-  date: string;
-  reason: string | null;
-  room_id: string | null;
+const TONE_LABEL = { here: "guestCheckedIn", confirmed: "statusConfirmed", pending: "statusPending", done: "statusCompleted" } as const satisfies Record<StayTone, string>;
+
+/** What the host tapped: free nights in a house, a booking, or a night that is blocked in a house. */
+type Tapped =
+  | { kind: "nights"; roomId: string; night: string; line: number; span: Span }
+  | { kind: "stay"; id: string }
+  | { kind: "block"; roomId: string; night: string };
+
+const buttonOf = (at: Tapped) => (at.kind === "stay" ? stayId(at.id) : nightId(at.roomId, at.night, at.kind === "nights" ? at.line : 0));
+
+const NOTE = "mt-1.5 text-xs text-earth-600";
+
+/** What was tapped and what can be done with it: under the calendar from lg, at the thumb below it. */
+function Tray({ title, actions, onClose, children }: { title: ReactNode; actions: ReactNode; onClose: () => void; children: ReactNode }) {
+  const tc = useTranslations("common");
+  return (
+    <section
+      aria-live="polite"
+      className="border-earth-200 bg-white max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-30 max-lg:border-t max-lg:p-4 max-lg:pb-[calc(1.25rem+env(safe-area-inset-bottom))] lg:sticky lg:bottom-4 lg:z-10 lg:mt-4 lg:flex lg:items-center lg:gap-6 lg:rounded-[18px] lg:border lg:px-5 lg:py-4"
+    >
+      <div className="min-w-0 flex-1 space-y-0.5 text-sm text-earth-700 tabular-nums">
+        <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base font-semibold text-earth-900 max-lg:pr-9">{title}</h2>
+        {children}
+      </div>
+      <div className="flex gap-2 max-lg:mt-3 max-lg:[&>*]:flex-1 lg:shrink-0">{actions}</div>
+      <button type="button" aria-label={tc("close")} onClick={onClose} className={cn(ICON_BUTTON, "max-lg:absolute max-lg:top-1.5 max-lg:right-1.5 lg:-mr-2 lg:-ml-4")}>
+        <X className="h-[18px] w-[18px]" aria-hidden />
+      </button>
+    </section>
+  );
 }
-
-type BookingPosition = "start" | "middle" | "end" | "single";
-
-interface DayBookingInfo {
-  booking: BookingRow;
-  position: BookingPosition;
-}
-
-interface DayInfo {
-  date: Date;
-  dateStr: string;
-  isCurrentMonth: boolean;
-  isToday: boolean;
-  isPast: boolean;
-  isBlocked: boolean;
-  blockedReason: string | null;
-  blockedRoomName: string | null;
-  bookings: DayBookingInfo[];
-}
-
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const WEEKDAYS_TH = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."];
 
 export default function CalendarPage() {
   const t = useTranslations("dashboardCalendar");
-  const tDash = useTranslations("dashboard");
+  const td = useTranslations("dashboard");
+  const tr = useTranslations("dashboardRooms");
+  const tn = useTranslations("dashboardNav");
   const te = useTranslations("errorPage");
+  const tc = useTranslations("common");
+  const locale = useLocale();
+  const today = billingTodayStr();
 
   const [loading, setLoading] = useState(true);
-  // A failed read must not draw a calendar where every day looks free.
   const [loadError, setLoadError] = useState(false);
-  // Every pending booking, any month (its own count: the bookings read is per month).
-  const [pendingTotal, setPendingTotal] = useState(0);
-  const [currentMonth, setCurrentMonth] = useState(startOfMonth(new Date()));
   const [homestayId, setHomestayId] = useState<string | null>(null);
-  const [bookings, setBookings] = useState<BookingRow[]>([]);
-  const [blockedDates, setBlockedDates] = useState<BlockedDateRow[]>([]);
-  const [selectedDates, setSelectedDates] = useState<Set<string>>(new Set());
-  const [blockReason, setBlockReason] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [roomMap, setRoomMap] = useState<Record<string, string>>({});
-  const [rooms, setRooms] = useState<{ id: string; name: string }[]>([]);
-  const [roomsFull, setRoomsFull] = useState<{ id: string; name: string; price_per_night: number; max_guests: number }[]>([]);
-  const [locale, setLocale] = useState("en");
-  const [detailDay, setDetailDay] = useState<DayInfo | null>(null);
-  const [selectedRoomFilter, setSelectedRoomFilter] = useState<string>("all");
-  const [actionModalOpen, setActionModalOpen] = useState(false);
-  const [quickBookingOpen, setQuickBookingOpen] = useState(false);
-  // Dates and house carried into the quick-booking dialog from a calendar selection.
-  const [quickDefaults, setQuickDefaults] = useState<{ checkIn: Date; checkOut: Date; roomId?: string } | null>(null);
+  const [rooms, setRooms] = useState<Room[]>([]);
+  const [blocks, setBlocks] = useState<BlockedDate[]>([]);
+  // Goes up after a write, to read the bookings again.
+  const [version, setVersion] = useState(0);
 
-  // Slide-in detail pane state
-  const [detailView, setDetailView] = useState<"list" | "detail">("list");
-  const [activeBookingId, setActiveBookingId] = useState<string | null>(null);
-  const [fullBookingCache, setFullBookingCache] = useState<Record<string, FullBookingRow>>({});
-  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [from, setFrom] = useState(today);
+  const twoWeeks = useSyncExternalStore(onWidthChange, () => window.matchMedia(TWO_WEEKS).matches, () => false);
+  const shown: Span = { from, to: dayAfter(from, twoWeeks ? 14 : 7) };
+  // A week more on each side, so the arrows show the next one at once.
+  const { read, failed } = useStays(homestayId, dayAfter(shown.from, -7), dayAfter(shown.to, 7), version);
+  const [monthOpen, setMonthOpen] = useState(false);
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const inMonth = monthSpan(month);
+  const { read: monthRead, failed: monthFailed } = useStays(monthOpen ? homestayId : null, inMonth.from, inMonth.to, version);
 
-  const loadBookingDetails = useCallback(
-    async (id: string) => {
-      setActiveBookingId(id);
-      setDetailView("detail");
-      if (fullBookingCache[id]) return;
-      setLoadingDetail(true);
-      try {
-        const supabase = createClient();
-        const { data } = await supabase
-          .from("bookings")
-          .select(
-            "id, homestay_id, room_id, guest_name, guest_email, guest_phone, guest_province, check_in, check_out, num_guests, total_price, discount_amount, amount_paid, payment_type, status, easyslip_verified, payment_slip_url, selected_options, checked_in_at, checked_out_at, cancelled_by, cancel_reason, created_at, booking_source, notes"
-          )
-          .eq("id", id)
-          .single();
-        if (data) {
-          const resolved = await resolveSingleSlipUrl(data as unknown as FullBookingRow);
-          setFullBookingCache((prev) => ({ ...prev, [id]: resolved }));
-        }
-      } finally {
-        setLoadingDetail(false);
-      }
-    },
-    [fullBookingCache]
-  );
+  const [tapped, setTapped] = useState<Tapped | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [everyHouse, setEveryHouse] = useState(false);
+  const [reason, setReason] = useState("");
+  const [refusal, setRefusal] = useState<"errorDatesHeld" | "errorDatesBooked" | "errorBlock" | null>(null);
+  const [busy, setBusy] = useState(false);
+  // The dialog clears its form when these change: they are set once, as it opens.
+  const [recording, setRecording] = useState<{ checkIn?: Date; checkOut?: Date; roomId?: string }>({});
+  const [recordOpen, setRecordOpen] = useState(false);
 
-  // Detect locale
+  // The button to focus once the next screen is there.
+  const focusNext = useRef<string | null>(null);
   useEffect(() => {
-    const html = document.documentElement.lang;
-    if (html === "th") setLocale("th");
-  }, []);
+    const id = focusNext.current;
+    focusNext.current = null;
+    if (id) document.getElementById(id)?.focus({ preventScroll: true });
+  });
+  // Keeps what was tapped clear of the tray that opens for it.
+  useEffect(() => {
+    if (tapped) document.getElementById(buttonOf(tapped))?.scrollIntoView({ block: "nearest" });
+  }, [tapped]);
 
-  // The month on screen, for loaders that outlive a render (fetchData runs once).
-  const monthRef = useRef(currentMonth);
-  // Only the bookings that overlap the weeks on screen, not every booking ever:
-  // a growing history used to push this month's bookings past the row cap.
-  const monthRun = useRef(0);
-  const fetchMonthBookings = useCallback(async (hsId: string, month: Date) => {
-    const run = ++monthRun.current;
-    const { from, to } = calendarGridRange(month);
-    try {
-      const { data, error } = await createClient()
-        .from("bookings")
-        .select("id, homestay_id, room_id, guest_name, check_in, check_out, num_guests, total_price, amount_paid, payment_type, status")
-        .eq("homestay_id", hsId)
-        .not("status", "in", '("cancelled","rejected")')
-        .lte("check_in", to)
-        .gte("check_out", from)
-        .order("check_in", { ascending: true });
-      if (run !== monthRun.current) return; // a later month replaced this read
-      if (error) throw error;
-      setBookings((data as unknown as BookingRow[]) || []);
-      setLoading(false);
-    } catch (error) {
-      if (run !== monthRun.current) return;
-      console.error("Calendar bookings load error:", error);
-      setLoadError(true);
-      setLoading(false);
-    }
-  }, []);
-
-  // Fetch what does not depend on the month shown: rooms, blocks, the pending count.
-  // Blocks stay whole: a selection can span months and unblocking reads them.
-  const fetchData = useCallback(async () => {
-    try {
+  useEffect(() => {
+    // What does not depend on the nights shown. Blocks stay whole: a run can go on past them.
+    const load = async () => {
       const supabase = createClient();
       // No user_id filter: RLS shows a login only its own host, or the one it is staff of (081),
       // so the host read need not wait for getUser().
@@ -283,402 +196,36 @@ export default function CalendarPage() {
       if (!user) return;
       // PGRST116 is "no row": a new account, not a failed read.
       if (hostError && hostError.code !== "PGRST116") throw hostError;
-
       const host = hostRow as { id: string } | null;
-      if (!host) {
-        setLoading(false);
-        return;
+      if (host) {
+        const { data: homestayRow, error: homestayError } = await supabase.from("homestays").select("id").eq("host_id", host.id).limit(1).single();
+        if (homestayError && homestayError.code !== "PGRST116") throw homestayError;
+        const homestay = homestayRow as { id: string } | null;
+        if (homestay) {
+          const [{ data: roomRows, error: roomError }, { data: blockedRows, error: blockedError }] = await Promise.all([
+            supabase.from("rooms").select("id, name, price_per_night, max_guests, quantity, is_active").eq("homestay_id", homestay.id).order("created_at", { ascending: true }),
+            supabase.from("blocked_dates").select("id, room_id, date, reason").eq("homestay_id", homestay.id),
+          ]);
+          if (roomError || blockedError) throw roomError ?? blockedError;
+          setRooms((roomRows as unknown as Room[]) ?? []);
+          setBlocks((blockedRows as unknown as BlockedDate[]) ?? []);
+          setHomestayId(homestay.id);
+        }
       }
-
-      const { data: homestayRow, error: homestayError } = await supabase
-        .from("homestays")
-        .select("id")
-        .eq("host_id", host.id)
-        .limit(1)
-        .single();
-      if (homestayError && homestayError.code !== "PGRST116") throw homestayError;
-      const homestay = homestayRow as { id: string } | null;
-      if (!homestay) {
-        setLoading(false);
-        return;
-      }
-
-      const [{ data: roomRows, error: roomError }, { data: blockedRows, error: blockedError }, { count: pendingCnt, error: pendingError }] = await Promise.all([
-        supabase.from("rooms").select("id, name, price_per_night, max_guests").eq("homestay_id", homestay.id).order("created_at", { ascending: true }),
-        supabase.from("blocked_dates").select("*").eq("homestay_id", homestay.id),
-        supabase.from("bookings").select("id", { count: "exact", head: true }).eq("homestay_id", homestay.id).eq("status", "pending"),
-      ]);
-      if (roomError || blockedError || pendingError) throw roomError ?? blockedError ?? pendingError;
-
-      const roomList = (roomRows as { id: string; name: string; price_per_night: number; max_guests: number }[]) || [];
-      const rMap = Object.fromEntries(roomList.map((r) => [r.id, r.name]));
-      setRoomMap(rMap);
-      setRooms(roomList);
-      setRoomsFull(roomList);
-      setBlockedDates((blockedRows as unknown as BlockedDateRow[]) || []);
-      setPendingTotal(pendingCnt ?? 0);
-      setHomestayId(homestay.id);
-      // Loading ends when the shown month's bookings arrive.
-      await fetchMonthBookings(homestay.id, monthRef.current);
-    } catch (error) {
+      setLoading(false);
+    };
+    load().catch((error) => {
       console.error("Calendar load error:", error);
       setLoadError(true);
-      setLoading(false);
-    }
-  }, [fetchMonthBookings]);
-
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
-
-  // After a quick booking: the month's bars and the pending count both change.
-  const refreshAfterBooking = () => {
-    fetchData();
-  };
-
-  // Build blocked date set (filtered by selected room)
-  const blockedDateMap = useMemo(() => {
-    const map = new Map<string, BlockedDateRow>();
-    blockedDates.forEach((bd) => {
-      if (selectedRoomFilter === "all") {
-        // Show all blocks: homestay-wide + any room-specific
-        // If multiple blocks exist for the same date, homestay-wide takes priority
-        const existing = map.get(bd.date);
-        if (!existing || bd.room_id === null) {
-          map.set(bd.date, bd);
-        }
-      } else {
-        // Show blocks that apply to the selected room:
-        // homestay-wide (room_id=null) OR matching room_id
-        if (bd.room_id === null || bd.room_id === selectedRoomFilter) {
-          const existing = map.get(bd.date);
-          if (!existing || bd.room_id === null) {
-            map.set(bd.date, bd);
-          }
-        }
-      }
     });
-    return map;
-  }, [blockedDates, selectedRoomFilter]);
-
-  // Build booking date map (date string -> bookings with position info)
-  const bookingDateMap = useMemo(() => {
-    const map = new Map<string, DayBookingInfo[]>();
-    bookings.forEach((b) => {
-      try {
-        const start = parseISO(b.check_in);
-        const end = parseISO(b.check_out);
-        const days = eachDayOfInterval({ start, end });
-        const lastIdx = days.length - 1;
-        days.forEach((d, idx) => {
-          const key = format(d, "yyyy-MM-dd");
-          const existing = map.get(key) || [];
-          let position: BookingPosition;
-          if (lastIdx === 0) position = "single";
-          else if (idx === 0) position = "start";
-          else if (idx === lastIdx) position = "end";
-          else position = "middle";
-          existing.push({ booking: b, position });
-          map.set(key, existing);
-        });
-      } catch {
-        // Skip malformed dates
-      }
-    });
-    // Arrivals first: a cell shows two bars, and today's departures used to hide them.
-    for (const list of map.values()) list.sort((a, b) => dayOrder(a.position) - dayOrder(b.position));
-    return map;
-  }, [bookings]);
-
-  // Build calendar grid
-  const calendarDays = useMemo(() => {
-    const monthStart = startOfMonth(currentMonth);
-    const monthEnd = endOfMonth(currentMonth);
-    const calStart = startOfWeek(monthStart);
-    const calEnd = endOfWeek(monthEnd);
-    const today = startOfDay(new Date());
-
-    const days = eachDayOfInterval({ start: calStart, end: calEnd });
-    return days.map((date): DayInfo => {
-      const dateStr = format(date, "yyyy-MM-dd");
-      const blocked = blockedDateMap.get(dateStr);
-      return {
-        date,
-        dateStr,
-        isCurrentMonth: isSameMonth(date, currentMonth),
-        isToday: isToday(date),
-        isPast: isBefore(date, today),
-        isBlocked: !!blocked,
-        blockedReason: blocked?.reason || null,
-        blockedRoomName: blocked?.room_id ? (roomMap[blocked.room_id] || null) : null,
-        bookings: bookingDateMap.get(dateStr) || [],
-      };
-    });
-  }, [currentMonth, blockedDateMap, bookingDateMap, roomMap]);
-
-  // Stats for current month
-  const monthStats = useMemo(() => {
-    const monthStart = startOfMonth(currentMonth);
-    const monthEnd = endOfMonth(currentMonth);
-    const daysInMonth = eachDayOfInterval({ start: monthStart, end: monthEnd });
-    let booked = 0;
-    let blocked = 0;
-    daysInMonth.forEach((d) => {
-      const key = format(d, "yyyy-MM-dd");
-      if (blockedDateMap.has(key)) blocked++;
-      // A night is taken by a stay that has not ended: the check-out morning is free to sell.
-      else if (bookingDateMap.get(key)?.some((bi) => bi.position !== "end")) booked++;
-    });
-    const total = daysInMonth.length;
-    const available = total - booked - blocked;
-    const pct = Math.round((available / total) * 100);
-    return { booked, blocked, available, total, pct };
-  }, [currentMonth, blockedDateMap, bookingDateMap]);
-
-  // Total revenue for the displayed month (confirmed + completed, by check-in date)
-  const monthlyRevenue = useMemo(() => {
-    const monthKey = format(currentMonth, "yyyy-MM");
-    return bookings
-      .filter(
-        (b) =>
-          (b.status === "confirmed" || b.status === "completed") &&
-          b.check_in.startsWith(monthKey)
-      )
-      .reduce((sum, b) => sum + b.total_price, 0);
-  }, [bookings, currentMonth]);
-
-  // Bookings per room for the displayed month (confirmed + completed, by check-in date)
-  const roomBookings = useMemo(() => {
-    const monthKey = format(currentMonth, "yyyy-MM");
-    const counts: Record<string, number> = {};
-    bookings.forEach((b) => {
-      if (
-        (b.status === "confirmed" || b.status === "completed") &&
-        b.check_in.startsWith(monthKey) &&
-        b.room_id
-      ) {
-        counts[b.room_id] = (counts[b.room_id] || 0) + 1;
-      }
-    });
-    return rooms
-      .map((r) => ({ id: r.id, name: r.name, count: counts[r.id] || 0 }))
-      .sort((a, b) => b.count - a.count);
-  }, [bookings, currentMonth, rooms]);
-
-  const maxRoomCount = Math.max(1, ...roomBookings.map((r) => r.count));
-
-  // Long press detection for selecting blocked dates
-  const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const isLongPress = useRef(false);
-
-  const handlePointerDown = useCallback((dayInfo: DayInfo) => {
-    if (!dayInfo.isCurrentMonth) return;
-    isLongPress.current = false;
-    longPressTimer.current = setTimeout(() => {
-      isLongPress.current = true;
-      // Toggle selection on long press
-      if (dayInfo.isPast && !dayInfo.isBlocked) return;
-      setSelectedDates((prev) => {
-        const next = new Set(prev);
-        if (next.has(dayInfo.dateStr)) next.delete(dayInfo.dateStr);
-        else next.add(dayInfo.dateStr);
-        return next;
-      });
-    }, 500);
   }, []);
 
-  const handlePointerUp = useCallback(() => {
-    if (longPressTimer.current) {
-      clearTimeout(longPressTimer.current);
-      longPressTimer.current = null;
-    }
-  }, []);
+  const stays = useMemo(() => read?.stays ?? [], [read]);
+  const lookup = useMemo(() => buildAvailabilityLookup(rooms, stays, blocks), [rooms, stays, blocks]);
+  const monthLookup = useMemo(() => monthRead && buildAvailabilityLookup(rooms, monthRead.stays, blocks), [rooms, monthRead, blocks]);
 
-  // Selection handling
-  const toggleDateSelection = (dateStr: string, dayInfo: DayInfo) => {
-    // If long press already handled selection, skip click
-    if (isLongPress.current) {
-      isLongPress.current = false;
-      return;
-    }
-
-    // Dates with bookings or blocked: show detail modal
-    if (dayInfo.isCurrentMonth && (dayInfo.bookings.length > 0 || dayInfo.isBlocked)) {
-      setDetailDay(dayInfo);
-      return;
-    }
-
-    if (dayInfo.isPast) return;
-
-    // Available dates: toggle selection on click
-    setSelectedDates((prev) => {
-      const next = new Set(prev);
-      if (next.has(dateStr)) {
-        next.delete(dateStr);
-      } else {
-        next.add(dateStr);
-      }
-      return next;
-    });
-  };
-
-  const clearSelection = () => { setSelectedDates(new Set()); setActionModalOpen(false); };
-
-  // Selected nights that form one stay from today on: they can become a booking.
-  const selectedStay = useMemo(() => {
-    const nights = Array.from(selectedDates).sort();
-    if (nights.length === 0 || isBefore(parseISO(nights[0]), startOfDay(new Date()))) return null;
-    for (let i = 1; i < nights.length; i++) {
-      if (format(addDays(parseISO(nights[i - 1]), 1), "yyyy-MM-dd") !== nights[i]) return null;
-    }
-    return { checkIn: parseISO(nights[0]), checkOut: addDays(parseISO(nights[nights.length - 1]), 1) };
-  }, [selectedDates]);
-
-  // Determine if selection is all blocked, all unblocked, or mixed
-  const selectionType = useMemo(() => {
-    if (selectedDates.size === 0) return "none";
-    let hasBlocked = false;
-    let hasUnblocked = false;
-    selectedDates.forEach((d) => {
-      if (blockedDateMap.has(d)) hasBlocked = true;
-      else hasUnblocked = true;
-    });
-    if (hasBlocked && hasUnblocked) return "mixed";
-    if (hasBlocked) return "blocked";
-    return "unblocked";
-  }, [selectedDates, blockedDateMap]);
-
-  // Block dates
-  const handleBlockDates = async () => {
-    if (!homestayId || selectedDates.size === 0) return;
-    setSaving(true);
-
-    // Only block dates that aren't already blocked
-    const datesToBlock = Array.from(selectedDates).filter(
-      (d) => !blockedDateMap.has(d)
-    );
-
-    if (datesToBlock.length === 0) {
-      setSaving(false);
-      setActionModalOpen(false);
-      return;
-    }
-
-    const roomId = selectedRoomFilter === "all" ? null : selectedRoomFilter;
-
-    try {
-      const res = await fetch("/api/blocked-dates", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          homestay_id: homestayId,
-          dates: datesToBlock,
-          reason: blockReason || undefined,
-          room_id: roomId,
-        }),
-      });
-
-      if (!res.ok) {
-        const errData = await res.json().catch(() => null);
-        if (errData?.error === "DATES_HELD") {
-          toast.error(t("errorDatesHeld"));
-          setSaving(false);
-          return;
-        }
-        if (errData?.error === "DATES_BOOKED") {
-          toast.error(t("errorDatesBooked"));
-          setSaving(false);
-          return;
-        }
-        throw new Error("Failed to block dates");
-      }
-
-      const { blocked } = await res.json();
-      setBlockedDates((prev) => [...prev, ...(blocked as BlockedDateRow[])]);
-      toast.success(t("blockSuccess"));
-      clearSelection();
-      setBlockReason("");
-      setActionModalOpen(false);
-    } catch {
-      toast.error(t("errorBlock"));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // Unblock dates
-  const handleUnblockDates = async () => {
-    if (!homestayId || selectedDates.size === 0) return;
-    setSaving(true);
-
-    const datesToUnblock = Array.from(selectedDates).filter((d) =>
-      blockedDateMap.has(d)
-    );
-
-    if (datesToUnblock.length === 0) {
-      setSaving(false);
-      setActionModalOpen(false);
-      return;
-    }
-
-    // Group dates by the actual room_id from their blocked entries
-    // (not the filter value, which may not match the stored room_id)
-    const groupedByRoomId = new Map<string | null, string[]>();
-    const idsToRemove = new Set<string>();
-    datesToUnblock.forEach((d) => {
-      const bd = blockedDateMap.get(d)!;
-      idsToRemove.add(bd.id);
-      const key = bd.room_id ?? null;
-      const group = groupedByRoomId.get(key) || [];
-      group.push(d);
-      groupedByRoomId.set(key, group);
-    });
-
-    try {
-      // Send one delete request per room_id group
-      const promises = Array.from(groupedByRoomId.entries()).map(
-        ([roomId, dates]) =>
-          fetch("/api/blocked-dates", {
-            method: "DELETE",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              homestay_id: homestayId,
-              dates,
-              room_id: roomId,
-            }),
-          })
-      );
-
-      const results = await Promise.all(promises);
-      if (results.some((r) => !r.ok)) throw new Error("Failed to unblock dates");
-
-      // Remove the exact entries that were unblocked (by ID)
-      setBlockedDates((prev) => prev.filter((bd) => !idsToRemove.has(bd.id)));
-      toast.success(t("unblockSuccess"));
-      clearSelection();
-      setActionModalOpen(false);
-    } catch {
-      toast.error(t("errorBlock"));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // Navigation
-  // Changing month reads that month's bookings (the grid's weeks only).
-  const showMonth = (month: Date) => {
-    monthRef.current = month;
-    setCurrentMonth(month);
-    if (homestayId) fetchMonthBookings(homestayId, month);
-  };
-  const goToPrevMonth = () => showMonth(subMonths(currentMonth, 1));
-  const goToNextMonth = () => showMonth(addMonths(currentMonth, 1));
-  const goToToday = () => showMonth(startOfMonth(new Date()));
-
-  const weekdayLabels = locale === "th" ? WEEKDAYS_TH : WEEKDAYS;
-  const pendingCount = pendingTotal;
-
-  if (loadError) {
+  // A failed read must not draw a calendar where every night looks free.
+  if (loadError || failed || monthFailed) {
     return (
       <ErrorView
         title={te("title")}
@@ -693,858 +240,450 @@ export default function CalendarPage() {
 
   if (loading) {
     return (
-      <div>
-        <Skeleton className="h-7 w-48 mb-6" />
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 mb-6">
-          {[1, 2, 3].map((i) => (
-            <Card key={i}>
-              <CardContent className="p-4">
-                <Skeleton className="h-4 w-20 mb-2" />
-                <Skeleton className="h-7 w-12" />
-              </CardContent>
-            </Card>
-          ))}
+      <div aria-hidden>
+        <div className="flex items-center justify-between gap-3">
+          <Skeleton className="h-7 w-24" />
+          <Skeleton className="h-11 w-36 rounded-full lg:h-10" />
         </div>
-        <Card>
-          <CardContent className="p-6">
-            <Skeleton className="h-8 w-48 mx-auto mb-6" />
-            <div className="grid grid-cols-7 gap-1">
-              {Array.from({ length: 35 }).map((_, i) => (
-                <Skeleton key={i} className="h-16 w-full rounded-lg" />
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+        <Skeleton className="mt-4 h-9 w-48 rounded-full" />
+        <Skeleton className="mt-3 h-[420px] rounded-[18px]" />
       </div>
     );
   }
 
-  if (!homestayId) {
+  const heading = <h1 className="text-xl leading-[1.35] font-bold text-earth-900">{tn("calendar")}</h1>;
+
+  if (!homestayId || rooms.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-earth-200 py-16 text-center">
-        <CalendarDays className="h-10 w-10 text-earth-500" />
-        <p className="mt-3 text-sm font-medium text-earth-600">{t("noHomestay")}</p>
+      <div>
+        {heading}
+        <div className={cn(CARD, "mt-4 grid justify-items-center px-5 py-12 text-center")}>
+          <BedDouble className="h-8 w-8 text-earth-600" aria-hidden />
+          <h2 className="mt-3 text-base font-semibold text-earth-900">{homestayId ? tr("noRooms") : t("noHomestay")}</h2>
+          {homestayId && <p className="mt-1 text-sm text-earth-700">{t("noHousesHint")}</p>}
+          <Button asChild className={cn(PRIMARY, "mt-5")}>
+            {homestayId ? <Link href="/dashboard/rooms">{tr("addRoom")}</Link> : <Link href="/dashboard/homestay">{tr("goToHomestay")}</Link>}
+          </Button>
+        </div>
       </div>
     );
   }
+
+  const nights = nightsOf(shown);
+  const ready = read !== null && covers(read.nights, shown);
+  const monthReady = monthRead !== null && covers(monthRead.nights, inMonth);
+  const units = rooms.reduce((sum, r) => sum + (r.is_active ? r.quantity || 1 : 0), 0);
+  const roomName = (id: string | null) => rooms.find((r) => r.id === id)?.name ?? t("noHouse");
+  const day = (date: string) => fmtDateStr(date, "d MMM", locale);
+  /** "28–30 Dec 2026", or one night's own date. */
+  const dates = (first: string, last: string) => (first === last ? day(first) : fmtStay(first, last, locale)) + fmtDateStr(last, " yyyy", locale);
+  const nightDates = (span: Span) => dates(span.from, dayAfter(span.to, -1));
+
+  const goTo = (night: string) => {
+    setFrom(night);
+    setMonthOpen(false);
+  };
+  const close = () => {
+    if (tapped) focusNext.current = buttonOf(tapped);
+    setTapped(null);
+  };
+
+  /** A free unit on a night that has been read, from today on. */
+  const isFree = (room: Room, night: string) =>
+    night >= today && ready && covers(read.nights, { from: night, to: dayAfter(night) }) && lookup.getBreakdown(night)[rooms.indexOf(room)].free > 0;
+
+  const openStay = tapped?.kind === "stay" ? stays.find((s) => s.id === tapped.id) : undefined;
+  const openCart = openStay && groupIntoCarts(stays.filter((s) => cartId([s]) === cartId([openStay])).map((s) => ({ ...s, room_name: roomName(s.room_id) })))[0];
+  const picked = tapped?.kind === "nights" ? tapped : null;
+  const blockNight = tapped?.kind === "block" ? tapped.night : null;
+  const run = tapped?.kind === "block" ? blockRuns(blocks, tapped.roomId).find((r) => r.from <= tapped.night && tapped.night < r.to) : undefined;
+
+  const record = () => {
+    setRecording(picked ? { checkIn: parseISO(picked.span.from), checkOut: parseISO(picked.span.to), roomId: picked.roomId } : {});
+    setRecordOpen(true);
+  };
+
+  const startBlock = () => {
+    setEveryHouse(false);
+    setReason("");
+    setRefusal(null);
+    setAsking(true);
+  };
+
+  const block = async () => {
+    if (!picked) return;
+    setBusy(true);
+    setRefusal(null);
+    try {
+      const res = await fetch("/api/blocked-dates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          homestay_id: homestayId,
+          dates: nightsOf(picked.span),
+          reason: reason.trim() || undefined,
+          room_id: everyHouse ? null : picked.roomId,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setBlocks((prev) => [...prev, ...(data.blocked as BlockedDate[])]);
+        setAsking(false);
+        focusNext.current = nightId(picked.roomId, picked.span.from);
+        setTapped(null);
+        toast.success(t("blockDone", { count: nightCount(picked.span) }));
+      } else {
+        setRefusal(data.error === "DATES_HELD" ? "errorDatesHeld" : data.error === "DATES_BOOKED" ? "errorDatesBooked" : "errorBlock");
+        // Someone booked since this page read them.
+        if (data.error === "DATES_BOOKED") setVersion((v) => v + 1);
+      }
+    } catch {
+      setRefusal("errorBlock");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** Opens these nights again, for the houses the run closed. */
+  const unblock = async (run: BlockRun, span: Span) => {
+    const gone = nightsOf(span);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/blocked-dates", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ homestay_id: homestayId, dates: gone, room_id: run.roomId }),
+      });
+      if (!res.ok) throw new Error(`Unblock failed: ${res.status}`);
+      setBlocks((prev) => prev.filter((b) => b.room_id !== run.roomId || !gone.includes(b.date)));
+      close();
+      toast.success(t("unblockDone"));
+    } catch {
+      toast.error(t("errorUnblock"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const inView = stays.filter((s) => overlaps(spanOf(s), shown));
+  const rowStays = (list: (Stay & { line: number })[]) =>
+    list.map((s) => {
+      const tone = stayTone(s);
+      return {
+        id: s.id,
+        line: s.line,
+        guest: s.guest_name,
+        span: spanOf(s),
+        tone,
+        label: [s.guest_name, roomName(s.room_id), stayText(s.check_in, s.check_out, today, locale), td(TONE_LABEL[tone])].join(" "),
+        open: !!openCart?.some((b) => b.id === s.id),
+      };
+    });
+  const onStay = (id: string) => setTapped(tapped?.kind === "stay" && tapped.id === id ? null : { kind: "stay", id });
+
+  const houseRow = (room: Room) => {
+    const list = stayLines(inView.filter((s) => s.room_id === room.id));
+    const runs = blockRuns(blocks, room.id);
+    // A block of the whole homestay is open in every house's row: it opens again for all of them.
+    const openRun = (run && (run.roomId ?? room.id) === room.id && runs.find((r) => r.from === run.from && r.roomId === run.roomId)) || null;
+    const pick = picked?.roomId === room.id ? { span: picked.span, line: freeLine(list, picked.span, picked.line) } : null;
+    const quantity = room.quantity || 1;
+    // Every stay and pick has its line; a house of many units shows only the next free one below them.
+    const used = Math.max(0, ...list.map((s) => s.line + 1));
+    const lines = Math.max(used, Math.min(quantity, Math.max(2, used + 1)), pick ? pick.line + 1 : 0);
+    return (
+      <HouseRow
+        key={room.id}
+        id={room.id}
+        name={room.name}
+        note={!room.is_active ? tr("closedForBooking") : quantity > 1 ? t("unitsAndSleeps", { units: quantity, guests: room.max_guests }) : t("sleeps", { guests: room.max_guests })}
+        shown={shown}
+        lines={lines}
+        ready={ready}
+        stays={rowStays(list)}
+        runs={runs}
+        openRun={openRun}
+        picked={pick}
+        today={today}
+        isFree={(night) => isFree(room, night)}
+        nightLabel={(night) => t("freeNight", { house: room.name, date: day(night) })}
+        blockLabel={(night, run) => t("blockedNight", { house: room.name, date: day(night), reason: run.reason ?? "" }).trim()}
+        onStay={onStay}
+        onNight={(night, line) => {
+          const span = pickNight(pick?.span ?? null, night, (n) => isFree(room, n));
+          setTapped(span && { kind: "nights", roomId: room.id, night, line, span });
+        }}
+        onBlock={(night) => setTapped(tapped?.kind === "block" && tapped.roomId === room.id && tapped.night === night ? null : { kind: "block", roomId: room.id, night })}
+      />
+    );
+  };
+
+  // A booking whose house is gone still has to show.
+  const homeless = stayLines(inView.filter((s) => !rooms.some((r) => r.id === s.room_id)));
+
+  const strong = (text: string) => <b className="font-medium text-earth-900">{text}</b>;
+  const weekday = (date: string) => fmtDateStr(date, "EEE d MMM", locale);
+
+  // The route refuses a house with a booking on any of its units.
+  const houseBooked = !!picked && stays.some((s) => s.room_id === picked.roomId && overlaps(spanOf(s), picked.span));
+  const pickedCount = picked ? nightCount(picked.span) : 0;
+  const nightsTray = picked && (
+    <Tray
+      title={roomName(picked.roomId)}
+      onClose={close}
+      actions={
+        <>
+          <Button id="block-nights" variant="outline" disabled={houseBooked} onClick={startBlock} className={PILL_BUTTON}>{t("blockDate")}</Button>
+          <Button onClick={record} className={PRIMARY}>{t("quickBooking")}</Button>
+        </>
+      }
+    >
+      <p>
+        {t("checkIn")} {strong(weekday(picked.span.from))} · {t("checkOut")} {strong(weekday(picked.span.to))} · {td("nightsCount", { count: pickedCount })}
+      </p>
+      {(houseBooked || pickedCount === 1) && <p className={NOTE}>{t(houseBooked ? "houseBooked" : "tapMore")}</p>}
+    </Tray>
+  );
+
+  const money = openCart && cartMoney(openCart);
+  const waiting = !!openStay && PENDING_STATUSES.includes(openStay.status);
+  const stayTray = openStay && openCart && money && (
+    <Tray
+      title={
+        <>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{openStay.guest_name}</span>
+          <BookingTypeTag booking={openStay} />
+          <StatusBadge status={openStay.status} label={td(stayTone(openStay) === "here" ? "guestCheckedIn" : STATUS_LABEL[openStay.status])} />
+        </>
+      }
+      onClose={close}
+      actions={
+        <>
+          {openStay.guest_phone && (
+            <Button asChild variant="outline" className={cn(PILL_BUTTON, "has-[>svg]:px-[18px] [&_svg]:text-brand")}>
+              <a href={`tel:${openStay.guest_phone}`}>
+                <Phone aria-hidden />
+                {openStay.guest_phone}
+              </a>
+            </Button>
+          )}
+          <Button asChild className={PRIMARY}><Link href={`/dashboard/bookings?booking=${openStay.id}`}>{t("openBooking")}</Link></Button>
+        </>
+      }
+    >
+      <p>
+        {strong(openCart.map((b) => b.room_name).join(", "))}
+        {" · "}
+        {openCart.every((b) => b.check_in === openStay.check_in && b.check_out === openStay.check_out)
+          ? stayText(openStay.check_in, openStay.check_out, today, locale)
+          : td("housesDatesDiffer", { count: openCart.length })}
+        {" · "}
+        <span className="whitespace-nowrap">{t("guestCount", { count: openCart.reduce((sum, b) => sum + b.num_guests, 0) })}</span>
+      </p>
+      <p>
+        {fmtTHB(money.total)}
+        {waiting && money.paid > 0 && ` · ${t("claimedPaid", { amount: fmtTHB(money.paid) })}`}
+        {!waiting && money.total > 0 && money.paid >= money.total && ` · ${t("paid")}`}
+        {openStay.status === "confirmed" && money.paid < money.total && (
+          <> · <span className="font-medium text-amber-800">{td("owesAmount", { amount: fmtTHB(money.total - money.paid) })}</span></>
+        )}
+      </p>
+    </Tray>
+  );
+
+  const runCount = run ? nightCount(run) : 0;
+  const blockTray = run && blockNight && (
+    <Tray
+      title={run.roomId ? t("blockedHouse", { house: roomName(run.roomId) }) : t("blockedAll")}
+      onClose={close}
+      actions={
+        <>
+          {runCount > 1 && (
+            <Button variant="outline" disabled={busy} onClick={() => unblock(run, { from: blockNight, to: dayAfter(blockNight) })} className={PILL_BUTTON}>
+              {t("unblockOne", { date: day(blockNight) })}
+            </Button>
+          )}
+          <Button disabled={busy} onClick={() => unblock(run, run)} className={PRIMARY}>{runCount > 1 ? t("unblockRun", { count: runCount }) : t("unblock")}</Button>
+        </>
+      }
+    >
+      <p className="[overflow-wrap:anywhere]">
+        {[t("nightsOn", { dates: nightDates(run) }), td("nightsCount", { count: runCount }), run.reason].filter(Boolean).join(" · ")}
+      </p>
+      {!run.roomId && rooms.length > 1 && <p className={NOTE}>{t("unblockAllNote")}</p>}
+    </Tray>
+  );
+  const openTray = nightsTray || stayTray || blockTray;
+
+  const anyBooked = !!picked && stays.some((s) => overlaps(spanOf(s), picked.span));
+  const confirmed = monthReady ? monthRead.stays.filter((s) => (s.status === "confirmed" || s.status === "completed") && s.check_in.startsWith(month)) : null;
+  // Finished stays only show in the past, so their colour is only explained there.
+  const tones: StayTone[] = ["here", "confirmed", "pending", ...(ready && inView.some((s) => stayTone(s) === "done") ? (["done"] as const) : [])];
+  const choice = (label: string, every: boolean, note?: string) => (
+    <label className={cn("flex min-h-11 items-start gap-2.5 py-2.5 text-sm", note ? "text-earth-600" : "cursor-pointer text-earth-900")}>
+      <input type="radio" name="block-houses" checked={everyHouse === every} disabled={!!note} onChange={() => setEveryHouse(every)} className="mt-px h-5 w-5 shrink-0 accent-brand" />
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {label}
+        {note && <span className="block text-xs">{note}</span>}
+      </span>
+    </label>
+  );
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-xl font-bold text-earth-900">{t("title")}</h1>
-        {homestayId && roomsFull.length > 0 && (
-          <Button
-            size="sm"
-            className="h-11 rounded-full bg-brand text-white hover:brightness-90 sm:h-10"
-            onClick={() => {
-              setQuickDefaults(null);
-              setQuickBookingOpen(true);
-            }}
-          >
-            <Zap className="mr-1.5 h-4 w-4" />
-            {t("quickBooking")}
-          </Button>
-        )}
+    <div className={cn(openTray && "max-lg:pb-44")}>
+      <div className="flex items-center justify-between gap-3">
+        {heading}
+        <Button onClick={record} className={cn(PRIMARY, "shrink-0 has-[>svg]:px-[18px]")}>
+          <Plus aria-hidden />
+          {t("quickBooking")}
+        </Button>
       </div>
 
-      {homestayId && (
-        <QuickBookingDialog
-          open={quickBookingOpen}
-          onOpenChange={setQuickBookingOpen}
-          homestayId={homestayId}
-          rooms={roomsFull}
-          defaultCheckIn={quickDefaults?.checkIn}
-          defaultCheckOut={quickDefaults?.checkOut}
-          defaultRoomId={quickDefaults?.roomId}
-          onSuccess={() => {
-            if (quickDefaults) clearSelection();
-            refreshAfterBooking();
-          }}
-        />
-      )}
-
-      {/* Selection action modal — single modal for block/unblock */}
-      <Dialog open={actionModalOpen} onOpenChange={setActionModalOpen}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <CalendarDays className="h-5 w-5 text-brand" />
-              {selectedDates.size} {t("datesSelected")}
-            </DialogTitle>
-            <DialogDescription>
-              {selectionType === "blocked"
-                ? t("confirmUnblockDesc", { count: Array.from(selectedDates).filter((d) => blockedDateMap.has(d)).length })
-                : t("confirmBlockDesc", { count: Array.from(selectedDates).filter((d) => !blockedDateMap.has(d)).length })}
-            </DialogDescription>
-          </DialogHeader>
-
-          {/* Selected date badges */}
-          <div className="flex flex-wrap gap-1">
-            {Array.from(selectedDates).sort().map((d) => (
-              <Badge key={d} variant="secondary" className={`text-xs ${blockedDateMap.has(d) ? "bg-red-50 text-red-700" : ""}`}>
-                {fmtDateStr(d, "d MMM yyyy", locale)}
-              </Badge>
-            ))}
-          </div>
-
-          {/* Room filter */}
-          {rooms.length > 0 && (
-            <div>
-              <Label className="text-xs text-earth-600 mb-1.5 block">{t("allRooms")}</Label>
-              <Select value={selectedRoomFilter} onValueChange={setSelectedRoomFilter}>
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">{t("allRooms")}</SelectItem>
-                  {rooms.map((r) => (
-                    <SelectItem key={r.id} value={r.id}>{r.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-
-          {/* Reason input — only for blocking */}
-          {(selectionType === "unblocked" || selectionType === "mixed") && (
-            <div>
-              <Label htmlFor="reason">{t("reason")}</Label>
-              <Input
-                id="reason"
-                value={blockReason}
-                onChange={(e) => setBlockReason(e.target.value)}
-                placeholder={t("reasonPlaceholder")}
-                className="mt-1"
-              />
-            </div>
-          )}
-
-          <DialogFooter className="flex-col gap-2 sm:flex-col">
-            {(selectionType === "unblocked" || selectionType === "mixed") && (
-              <Button
-                variant="destructive"
-                className="w-full"
-                onClick={handleBlockDates}
-                disabled={saving}
-              >
-                {saving ? (
-                  <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                ) : (
-                  <Ban className="mr-1.5 h-4 w-4" />
-                )}
-                {t("confirmBlock")}
-              </Button>
-            )}
-            {(selectionType === "blocked" || selectionType === "mixed") && (
-              <Button
-                variant="outline"
-                className="w-full"
-                onClick={handleUnblockDates}
-                disabled={saving}
-              >
-                {saving ? (
-                  <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
-                ) : (
-                  <Unlock className="mr-1.5 h-4 w-4" />
-                )}
-                {t("confirmUnblock")}
-              </Button>
-            )}
-            <Button variant="ghost" className="w-full" onClick={clearSelection}>
-              {t("clearSelection")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Calendar */}
-      <Card>
-        <CardHeader className="pb-2">
-          <div className="flex items-center justify-between">
-            <Button variant="ghost" size="icon" aria-label={t("prevMonth")} onClick={goToPrevMonth}>
-              <ChevronLeft className="h-5 w-5" />
-            </Button>
-            <div className="flex items-center gap-3">
-              <CardTitle className="text-lg">
-                {fmtDate(currentMonth, "MMMM yyyy", locale)}
-              </CardTitle>
-              <Button variant="outline" size="sm" onClick={goToToday}>
-                {t("today")}
-              </Button>
-            </div>
-            <Button variant="ghost" size="icon" aria-label={t("nextMonth")} onClick={goToNextMonth}>
-              <ChevronRight className="h-5 w-5" />
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="p-3 sm:p-6">
-          {/* Weekday headers */}
-          <div className="grid grid-cols-7 gap-1 mb-1">
-            {weekdayLabels.map((day) => (
-              <div
-                key={day}
-                className="py-2 text-center text-xs font-medium text-earth-600"
-              >
-                {day}
-              </div>
-            ))}
-          </div>
-
-          {/* Days grid */}
-          <div className="grid grid-cols-7 gap-1">
-            {calendarDays.map((dayInfo) => {
-              const isSelected = selectedDates.has(dayInfo.dateStr);
-              const hasBookings = dayInfo.bookings.length > 0;
-              // Departures alone do not make a day booked: the house is free that night.
-              const nights = dayInfo.bookings.filter((bi) => bi.position !== "end");
-              const hasConfirmed = nights.some(
-                (bi) => bi.booking.status === "confirmed" || bi.booking.status === "completed" || bi.booking.status === "verified"
-              );
-              const hasPending = nights.some(
-                (bi) => bi.booking.status === "pending"
-              );
-
-              let bgClass = "bg-white hover:bg-earth-50";
-              let textClass = "text-earth-900";
-
-              if (!dayInfo.isCurrentMonth) {
-                bgClass = "bg-earth-50/50";
-                textClass = "text-earth-600";
-              } else if (dayInfo.isPast && !dayInfo.isBlocked) {
-                bgClass = "bg-earth-50";
-                textClass = "text-earth-600";
-              } else if (dayInfo.isBlocked) {
-                bgClass = "bg-red-50 hover:bg-red-100";
-                textClass = "text-red-700";
-              }
-
-              if (isSelected) {
-                bgClass += " ring-2 ring-brand ring-offset-1";
-              }
-
-              // Range bar style helper
-              const getRangeBarClass = (pos: BookingPosition) => {
-                switch (pos) {
-                  case "start": return "rounded-l-full rounded-r-none ml-0 mr-[-2px]";
-                  case "middle": return "rounded-none mx-[-2px]";
-                  case "end": return "rounded-r-full rounded-l-none mr-0 ml-[-2px]";
-                  case "single": return "rounded-full";
-                }
-              };
-
-              const blockedTitle = dayInfo.isBlocked
-                ? [dayInfo.blockedRoomName, dayInfo.blockedReason].filter(Boolean).join(" — ") || t("blocked")
-                : undefined;
-
-              const dayContent = (
-                <button
-                  type="button"
-                  onClick={() => toggleDateSelection(dayInfo.dateStr, dayInfo)}
-                  onPointerDown={() => handlePointerDown(dayInfo)}
-                  onPointerUp={handlePointerUp}
-                  onPointerLeave={handlePointerUp}
-                  onContextMenu={(e) => { if (dayInfo.isBlocked || dayInfo.bookings.length > 0) e.preventDefault(); }}
-                  disabled={!dayInfo.isCurrentMonth}
-                  title={blockedTitle}
-                  aria-pressed={dayInfo.isCurrentMonth ? isSelected : undefined}
-                  aria-label={[
-                    fmtDate(dayInfo.date, "d MMMM yyyy", locale),
-                    hasBookings ? t("dayBookings", { count: dayInfo.bookings.length }) : null,
-                    dayInfo.isBlocked ? blockedTitle : null,
-                  ].filter(Boolean).join(", ")}
-                  className={`
-                    relative flex h-14 sm:h-24 w-full flex-col items-start rounded-lg border p-1 sm:p-1.5 text-left transition-all overflow-hidden
-                    ${bgClass} ${textClass}
-                    ${dayInfo.isCurrentMonth ? "cursor-pointer" : "cursor-default opacity-40"}
-                    ${dayInfo.isBlocked && dayInfo.isCurrentMonth ? "border-red-200" : ""}
-                    ${hasConfirmed && dayInfo.isCurrentMonth && !dayInfo.isBlocked ? "border-2 border-brand" : ""}
-                    ${hasPending && !hasConfirmed && dayInfo.isCurrentMonth && !dayInfo.isBlocked ? "border-amber-300 border-2" : ""}
-                  `}
-                >
-                  <span
-                    className={`text-xs font-medium sm:text-sm ${
-                      dayInfo.isToday
-                        ? "flex h-5 w-5 sm:h-6 sm:w-6 items-center justify-center rounded-full bg-brand text-white"
-                        : ""
-                    }`}
-                  >
-                    {format(dayInfo.date, "d")}
-                  </span>
-
-                  {/* Booking range bars */}
-                  {dayInfo.isCurrentMonth && hasBookings && (
-                    <div className="mt-auto flex w-full flex-col gap-0.5">
-                      {dayInfo.bookings.slice(0, 2).map((bi) => {
-                        const isPending = bi.booking.status === "pending";
-                        // Phones: a plain bar (its rounded ends mark arrival and departure); the
-                        // day's aria-label and detail dialog carry the words. sm+: guest name.
-                        return (
-                          <div
-                            key={bi.booking.id + bi.position}
-                            className={`flex items-center h-1.5 sm:h-5 sm:px-1 sm:text-xs font-medium leading-none truncate ${
-                              isPending ? "bg-amber-300 sm:bg-amber-100 text-amber-900" : "bg-brand/70 sm:bg-brand/10 text-brand"
-                            } ${getRangeBarClass(bi.position)}`}
-                            title={`${bi.booking.guest_name} (${bi.booking.check_in} → ${bi.booking.check_out})`}
-                          >
-                            {(bi.position === "start" || bi.position === "single") && (
-                              <span className="hidden truncate sm:inline">{bi.booking.guest_name}</span>
-                            )}
-                            {bi.position === "end" && (
-                              <span className="hidden truncate sm:inline">{t("checkOut")}</span>
-                            )}
-                          </div>
-                        );
-                      })}
-                      {dayInfo.bookings.length > 2 && (
-                        <p className="text-xs leading-none text-earth-700 pl-0.5">+{dayInfo.bookings.length - 2}</p>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Blocked indicator */}
-                  {dayInfo.isCurrentMonth && dayInfo.isBlocked && !hasBookings && (
-                    <div className="mt-auto w-full">
-                      {(dayInfo.blockedRoomName || dayInfo.blockedReason) ? (
-                        <>
-                          <span className="inline-block h-1.5 w-1.5 rounded-full bg-red-400 sm:hidden" />
-                          <div className="hidden text-xs leading-tight text-red-700 sm:block" title={[dayInfo.blockedRoomName, dayInfo.blockedReason].filter(Boolean).join(" — ")}>
-                            {dayInfo.blockedRoomName && <span className="block truncate font-medium">{dayInfo.blockedRoomName}</span>}
-                            {dayInfo.blockedReason && <span className="block truncate">{dayInfo.blockedReason}</span>}
-                          </div>
-                        </>
-                      ) : (
-                        <span className="inline-block h-1.5 w-1.5 rounded-full bg-red-400" title={t("blocked")} />
-                      )}
-                    </div>
-                  )}
-                </button>
-              );
-
-              return <div key={dayInfo.dateStr}>{dayContent}</div>;
-            })}
-          </div>
-
-          {/* Legend */}
-          <div className="mt-4 flex flex-wrap items-center gap-4 border-t pt-4 text-xs text-earth-600">
-            <div className="flex items-center gap-1.5">
-              <span
-                className="inline-block h-3 w-3 rounded-full bg-brand"
-              />
-              {t("legendBooked")}
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="inline-block h-3 w-3 rounded-full bg-amber-300" />
-              {t("legendPending")}
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="inline-block h-3 w-3 rounded-full bg-red-400" />
-              {t("legendBlocked")}
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="inline-block h-3 w-3 rounded-full border border-earth-300 bg-white" />
-              {t("legendAvailable")}
-            </div>
-            <div className="ml-auto flex items-center gap-1 text-earth-600">
-              <Info className="h-3.5 w-3.5" />
-              {t("clickToSelect")}
-            </div>
-          </div>
-
-          {/* Floating action bar — visible while selecting dates */}
-          {selectedDates.size > 0 && (
-            <div className="sticky bottom-4 z-10 mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-white p-3 shadow-lg">
-              <Badge variant="secondary">
-                {selectedDates.size} {t("datesSelected")}
-              </Badge>
-              <div className="flex gap-2">
-                <Button size="sm" variant="ghost" onClick={clearSelection}>
-                  {t("clearSelection")}
-                </Button>
-                {selectedStay && selectionType !== "blocked" && homestayId && roomsFull.length > 0 && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setQuickDefaults({
-                        ...selectedStay,
-                        roomId: selectedRoomFilter === "all" ? undefined : selectedRoomFilter,
-                      });
-                      setQuickBookingOpen(true);
-                    }}
-                  >
-                    <Zap className="mr-1.5 h-3.5 w-3.5" />
-                    {t("recordStay")}
-                  </Button>
-                )}
-                <Button size="sm" variant={selectionType === "blocked" ? "outline" : "destructive"} onClick={() => setActionModalOpen(true)}>
-                  <Ban className="mr-1.5 h-3.5 w-3.5" />
-                  {selectionType === "blocked" ? t("unblockDate") : t("blockDate")}
-                </Button>
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-
-      {/* The month in numbers: after the grid, which is what hosts come here for. */}
-      <div className="mt-6">
-      {/* Monthly revenue + bookings per room */}
-      <div className="mb-3 grid gap-3 sm:grid-cols-2">
-        <Card className="overflow-hidden border-brand/15 bg-brand-50">
-          <CardContent className="flex items-center gap-4 p-4 sm:p-5">
-            <div
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-brand"
-              aria-hidden="true"
-            >
-              <Wallet className="h-6 w-6" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-earth-600">
-                {t("monthlyRevenue")} · {fmtDate(currentMonth, "MMMM yyyy", locale)}
-              </p>
-              <p className="mt-0.5 text-3xl font-bold tracking-tight text-brand tabular-nums">
-                <span className="mr-0.5 text-xl font-semibold text-brand/60">฿</span>
-                {monthlyRevenue.toLocaleString()}
-              </p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4 sm:p-5">
-            <p className="text-xs font-medium text-earth-600">
-              {tDash("bookingsByRoom")} · {fmtDate(currentMonth, "MMMM yyyy", locale)}
-            </p>
-            {roomBookings.length > 0 ? (
-              <ul className="mt-3 space-y-2">
-                {roomBookings.map((r) => (
-                  <li key={r.id} className="flex items-center gap-3">
-                    <span className="w-24 shrink-0 truncate text-sm text-earth-800">{r.name}</span>
-                    <div className="h-2 flex-1 rounded-full bg-earth-100" aria-hidden="true">
-                      <div
-                        className="h-full rounded-full bg-brand transition-all"
-                        style={{ width: `${(r.count / maxRoomCount) * 100}%` }}
-                      />
-                    </div>
-                    <span className="w-6 shrink-0 text-right text-sm font-semibold tabular-nums text-earth-900">
-                      {r.count}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="py-6 text-center text-sm text-earth-600">{tDash("noChartData")}</p>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 mb-6">
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-earth-600">{t("available")}</p>
-            <p className="text-2xl font-bold text-brand">
-              {monthStats.available}
-            </p>
-            <p className="text-xs text-earth-600">{monthStats.pct}%</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-earth-600">{t("booked")}</p>
-            <p className="text-2xl font-bold text-brand">{monthStats.booked}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-earth-600">{t("blocked")}</p>
-            <p className={`text-2xl font-bold ${monthStats.blocked > 0 ? "text-red-700" : "text-earth-900"}`}>{monthStats.blocked}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-4">
-            <p className="text-xs text-earth-600">{t("pending")}</p>
-            <p className={`text-2xl font-bold ${pendingCount > 0 ? "text-amber-700" : "text-earth-900"}`}>
-              {pendingCount}
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-      </div>
-
-      {/* Booking Detail Modal */}
-      <Dialog
-        open={!!detailDay}
-        onOpenChange={(open) => {
-          if (!open) {
-            setDetailDay(null);
-            setDetailView("list");
-            setActiveBookingId(null);
-          }
+      <div
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && tapped) close();
         }}
       >
-        <DialogContent className="max-w-lg overflow-hidden">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              {detailView === "detail" ? (
-                <>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="h-7 w-7 -ml-1"
-                    onClick={() => setDetailView("list")}
-                    aria-label={t("back")}
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </Button>
-                  <span className="truncate">
-                    {(activeBookingId && fullBookingCache[activeBookingId]?.guest_name) ||
-                      tDash("bookingDetails")}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <CalendarDays className="h-5 w-5 text-brand" />
-                  {detailDay && fmtDate(detailDay.date, "EEE, d MMM yyyy", locale)}
-                </>
-              )}
-            </DialogTitle>
-            <DialogDescription>
-              {detailView === "list" && detailDay && detailDay.bookings.length > 0
-                ? t("bookingDetailDesc", { count: detailDay.bookings.length })
-                : ""}
-            </DialogDescription>
-          </DialogHeader>
+        <Popover
+          open={monthOpen}
+          onOpenChange={(open) => {
+            if (open) setMonth(from.slice(0, 7));
+            setMonthOpen(open);
+          }}
+        >
+          <PopoverAnchor asChild>
+            <div className="mt-2 flex min-h-11 items-center gap-1 lg:mt-4">
+              <MonthTrigger dates={dates(shown.from, dayAfter(shown.to, -1))} />
+              {from !== today && <Button variant="outline" onClick={() => goTo(today)} className={cn(PILL_BUTTON, "px-3.5")}>{t("today")}</Button>}
+              <button type="button" aria-label={t("prevWeek")} onClick={() => goTo(dayAfter(from, -7))} className={ICON_BUTTON}>
+                <ChevronLeft className="h-5 w-5" aria-hidden />
+              </button>
+              <button type="button" aria-label={t("nextWeek")} onClick={() => goTo(dayAfter(from, 7))} className={ICON_BUTTON}>
+                <ChevronRight className="h-5 w-5" aria-hidden />
+              </button>
+            </div>
+          </PopoverAnchor>
+          <MonthPanel
+            month={month}
+            today={today}
+            stateOf={monthReady && monthLookup ? (night) => nightState(monthLookup, rooms, night) : null}
+            confirmed={confirmed && { count: new Set(confirmed.map((s) => cartId([s]))).size, income: confirmed.reduce((sum, s) => sum + s.total_price, 0) }}
+            onMonth={setMonth}
+            onDay={goTo}
+          />
+        </Popover>
 
-          <div className="relative w-full overflow-hidden" style={{ minHeight: 320 }}>
-            <div
-              className="flex w-[200%] transition-transform duration-300 ease-out"
-              style={{ transform: detailView === "list" ? "translateX(0)" : "translateX(-50%)" }}
-            >
-              {/* PANE A — list */}
-              <div className="w-1/2 shrink-0 pr-1 space-y-3">
-                {detailDay && detailDay.isBlocked && (
-                  <div className="flex items-center gap-2 rounded-md bg-red-50 px-3 py-2 text-xs text-red-700">
-                    <Ban className="h-4 w-4 shrink-0" />
-                    <div>
-                      <span className="font-medium">{t("blocked")}</span>
-                      {detailDay.blockedRoomName && (
-                        <span className="text-red-500"> — {detailDay.blockedRoomName}</span>
+        {/* No overflow-hidden here: it would hold the dates back from sticking to the top. */}
+        <div aria-busy={!ready} className={cn("mt-2 rounded-[18px] border border-earth-200 bg-white", monthOpen && "max-sm:invisible")}>
+          <div className="sticky top-14 z-20 rounded-t-[17px] border-b border-earth-200 bg-white lg:top-0 lg:grid lg:grid-cols-[172px_minmax(0,1fr)]">
+            <p className="hidden self-end px-4 py-2 text-xs text-earth-600 tabular-nums lg:block">{units > 0 && t("ofUnits", { count: units })}</p>
+            <div className="grid lg:border-l lg:border-earth-200" style={{ gridTemplateColumns: `repeat(${nights.length}, minmax(0, 1fr))` }}>
+              {nights.map((night) => {
+                const past = night < today;
+                const state = past || !ready ? null : nightState(lookup, rooms, night);
+                return (
+                  <div key={night} className="py-2 text-center text-xs text-earth-600 tabular-nums">
+                    {fmtDateStr(night, "EEE", locale)}
+                    <span
+                      aria-current={night === today ? "date" : undefined}
+                      className={cn(
+                        "mx-auto grid h-7 place-items-center whitespace-nowrap",
+                        night.endsWith("-01") ? "text-sm" : "text-base",
+                        past ? "text-earth-600" : "font-semibold text-earth-900",
+                        night === today && "w-fit min-w-7 rounded-full bg-brand px-1 text-white",
                       )}
-                      {detailDay.blockedReason && (
-                        <span className="text-red-500"> — {detailDay.blockedReason}</span>
-                      )}
-                    </div>
+                    >
+                      {fmtDateStr(night, night.endsWith("-01") ? "d MMM" : "d", locale)}
+                    </span>
+                    <span className={cn("block whitespace-nowrap", state === "full" && "font-semibold text-brand")}>
+                      {state === null ? "\u00a0" : typeof state === "number" ? t("freeUnits", { count: state }) : t(state)}
+                    </span>
                   </div>
-                )}
-
-                {detailDay && detailDay.bookings.length > 0 && (
-                  <div className="max-h-[60vh] overflow-y-auto space-y-3 pr-1">
-                    {detailDay.bookings.map((bi) => (
-                      <div
-                        key={bi.booking.id}
-                        className="rounded-lg border p-3 text-sm"
-                      >
-                        <div className="flex items-center justify-between mb-2">
-                          <span className="font-semibold text-earth-900">
-                            {bi.booking.guest_name}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            <Badge
-                              variant="outline"
-                              className={`text-xs px-1.5 py-0 ${
-                                bi.position === "start"
-                                  ? "border-brand/30 text-brand bg-brand-50"
-                                  : bi.position === "end"
-                                  ? "border-amber-300 text-amber-800 bg-amber-50"
-                                  : "border-earth-200 text-earth-800 bg-earth-50"
-                              }`}
-                            >
-                              {bi.position === "start" ? t("checkIn") : bi.position === "end" ? t("checkOut") : t("staying")}
-                            </Badge>
-                            <Badge
-                              variant="secondary"
-                              className={`text-xs px-1.5 py-0 ${STATUS_BADGE[bi.booking.status]}`}
-                            >
-                              {tDash(STATUS_LABEL_KEY[bi.booking.status])}
-                            </Badge>
-                          </div>
-                        </div>
-                        <div className="grid grid-cols-2 gap-2 text-xs">
-                          <div className="rounded-md bg-brand-50 px-2.5 py-1.5">
-                            <p className="text-brand font-medium mb-0.5">{t("checkIn")}</p>
-                            <p className="text-earth-900 font-semibold">{fmtDateStr(bi.booking.check_in, "d MMM yyyy", locale)}</p>
-                          </div>
-                          <div className="rounded-md bg-amber-50 px-2.5 py-1.5">
-                            <p className="text-amber-800 font-medium mb-0.5">{t("checkOut")}</p>
-                            <p className="text-earth-900 font-semibold">{fmtDateStr(bi.booking.check_out, "d MMM yyyy", locale)}</p>
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between mt-2 text-xs text-earth-600">
-                          <span>
-                            {bi.booking.room_id ? roomMap[bi.booking.room_id] || "—" : "—"} · {bi.booking.num_guests} {t("guests")}
-                          </span>
-                          <div className="text-right">
-                            <span className="font-semibold text-sm text-brand">
-                              ฿{bi.booking.total_price.toLocaleString()}
-                            </span>
-                            {bi.booking.payment_type === "deposit" && bi.booking.amount_paid < bi.booking.total_price && (
-                              <span className="ml-1.5 text-xs font-medium text-amber-800">
-                                (มัดจำ ฿{bi.booking.amount_paid.toLocaleString()})
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => loadBookingDetails(bi.booking.id)}
-                          className="mt-2 w-full text-right text-xs font-medium text-brand hover:underline"
-                        >
-                          {tDash("bookingDetails")} →
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* PANE B — read-only detail */}
-              <div className="w-1/2 shrink-0 pl-1">
-                {loadingDetail || !activeBookingId || !fullBookingCache[activeBookingId] ? (
-                  <div
-                    className="space-y-4 pr-1"
-                    role="status"
-                    aria-label={t("loadingDetails")}
-                  >
-                    <Skeleton className="h-5 w-20 rounded-full" />
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <Skeleton className="h-4 w-28" />
-                        <Skeleton className="h-5 w-24 rounded-full" />
-                      </div>
-                      <Skeleton className="h-56 w-full rounded-lg" />
-                    </div>
-                    <div className="rounded-lg border bg-earth-50 p-4 space-y-3">
-                      <div className="flex items-center gap-2">
-                        <Skeleton className="h-4 w-4 rounded-full" />
-                        <Skeleton className="h-4 w-32" />
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Skeleton className="h-4 w-4 rounded-full" />
-                        <Skeleton className="h-4 w-44" />
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Skeleton className="h-4 w-4 rounded-full" />
-                        <Skeleton className="h-4 w-28" />
-                      </div>
-                      <div className="border-t border-earth-200 pt-3 space-y-2">
-                        <div className="flex justify-between">
-                          <Skeleton className="h-4 w-16" />
-                          <Skeleton className="h-4 w-24" />
-                        </div>
-                        <div className="flex justify-between">
-                          <Skeleton className="h-4 w-16" />
-                          <Skeleton className="h-4 w-40" />
-                        </div>
-                        <div className="flex justify-between">
-                          <Skeleton className="h-4 w-16" />
-                          <Skeleton className="h-4 w-12" />
-                        </div>
-                        <div className="flex justify-between">
-                          <Skeleton className="h-4 w-12" />
-                          <Skeleton className="h-4 w-20" />
-                        </div>
-                        <div className="flex justify-between">
-                          <Skeleton className="h-4 w-20" />
-                          <Skeleton className="h-4 w-20" />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  (() => {
-                    const fb = fullBookingCache[activeBookingId];
-                    const balance = fb.total_price - fb.amount_paid;
-                    return (
-                      <div className="max-h-[70vh] overflow-y-auto space-y-4 pr-1">
-                        <div className="flex items-center gap-2">
-                          <Badge variant="secondary" className={STATUS_BADGE[fb.status]}>
-                            {tDash(STATUS_LABEL_KEY[fb.status])}
-                          </Badge>
-                        </div>
-
-                        {fb.payment_slip_url ? (
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between">
-                              <h4 className="text-sm font-medium text-earth-800 flex items-center gap-1.5">
-                                <CreditCard className="h-4 w-4" />
-                                {tDash("paymentSlip")}
-                              </h4>
-                              {fb.easyslip_verified ? (
-                                <Badge variant="secondary" className="bg-brand/5 text-brand">
-                                  <ShieldCheck className="mr-1 h-3 w-3" />
-                                  {tDash("paymentVerified")}
-                                </Badge>
-                              ) : (
-                                <Badge variant="secondary" className="bg-amber-50 text-amber-700">
-                                  <ShieldAlert className="mr-1 h-3 w-3" />
-                                  {tDash("paymentPending")}
-                                </Badge>
-                              )}
-                            </div>
-                            <div className="rounded-lg border bg-earth-50 p-2">
-                              <Image
-                                src={fb.payment_slip_url}
-                                alt={tDash("paymentSlip")}
-                                width={400}
-                                height={320}
-                                className="mx-auto max-h-72 rounded-lg object-contain"
-                                unoptimized
-                              />
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-2 rounded-lg border border-dashed border-earth-200 p-4 text-sm text-earth-600">
-                            <ImageIcon className="h-5 w-5" />
-                            {tDash("noSlip")}
-                          </div>
-                        )}
-
-                        {/* Same panel as the bookings page, one slot lower than
-                            the slip for the same reason. Keyed because both panes
-                            stay mounted here: tapping back and opening another
-                            booking only changes the prop, and without a fresh
-                            instance the grid shows the previous guest's images
-                            until the fetch effect runs. */}
-                        <BookingAttachments key={activeBookingId} bookingId={activeBookingId} />
-
-                        <div className="rounded-lg border bg-earth-50 p-4 space-y-2 text-sm">
-                          <div className="flex items-center gap-2">
-                            <User className="h-4 w-4 text-earth-600" />
-                            <span className="font-medium text-earth-900">{fb.guest_name}</span>
-                          </div>
-                          {fb.guest_email && (
-                            <div className="flex items-center gap-2">
-                              <Mail className="h-4 w-4 text-earth-600" />
-                              <span className="text-earth-700 break-all">{fb.guest_email}</span>
-                            </div>
-                          )}
-                          <div className="flex items-center gap-2">
-                            <Phone className="h-4 w-4 text-earth-600" />
-                            <span className="text-earth-700">{fb.guest_phone}</span>
-                          </div>
-                          {fb.guest_province && (
-                            <div className="flex items-center gap-2">
-                              <MapPin className="h-4 w-4 text-earth-600" />
-                              <span className="text-earth-700">{getProvinceLabel(fb.guest_province, locale)}</span>
-                            </div>
-                          )}
-                          {fb.notes && (
-                            <div className="flex items-start gap-2">
-                              <StickyNote className="mt-0.5 h-4 w-4 shrink-0 text-earth-600" aria-hidden />
-                              <span className="sr-only">{tDash("bookingNotes")}:</span>
-                              <span className="whitespace-pre-wrap break-words text-earth-700">{fb.notes}</span>
-                            </div>
-                          )}
-
-                          <div className="border-t border-earth-200 pt-2 mt-2 space-y-1">
-                            <div className="flex justify-between">
-                              <span className="text-earth-600">{tDash("room")}</span>
-                              <span className="font-medium">
-                                {fb.room_id ? roomMap[fb.room_id] || "—" : "—"}
-                              </span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-earth-600">{tDash("dates")}</span>
-                              <span>
-                                {fmtDateStr(fb.check_in, "d MMM yyyy", locale)} → {fmtDateStr(fb.check_out, "d MMM yyyy", locale)}
-                              </span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-earth-600">{tDash("guests")}</span>
-                              <span>{fb.num_guests}</span>
-                            </div>
-                            {fb.selected_options && fb.selected_options.length > 0 && (
-                              <div>
-                                <span className="text-earth-600">{tDash("options")}</span>
-                                <div className="mt-1 space-y-0.5">
-                                  {fb.selected_options.map((o, i) => (
-                                    <div key={i} className="flex justify-between text-xs">
-                                      <span className="text-earth-700">{o.name}</span>
-                                      <span className="font-medium text-brand">+฿{o.price.toLocaleString()}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                            {(fb.discount_amount ?? 0) > 0 && (
-                              <>
-                                <div className="flex justify-between text-sm">
-                                  <span className="text-earth-600">{tDash("subtotal")}</span>
-                                  <span className="font-medium text-earth-900">
-                                    ฿{(fb.total_price + (fb.discount_amount ?? 0)).toLocaleString()}
-                                  </span>
-                                </div>
-                                <div className="flex justify-between text-sm">
-                                  <span className="text-brand">{tDash("promoDiscount")}</span>
-                                  <span className="font-medium text-brand">
-                                    −฿{(fb.discount_amount ?? 0).toLocaleString()}
-                                  </span>
-                                </div>
-                              </>
-                            )}
-                            <div className="flex justify-between">
-                              <span className="text-earth-600">{tDash("total")}</span>
-                              <span className="font-bold text-brand">฿{fb.total_price.toLocaleString()}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-earth-600">{tDash("amountPaid")}</span>
-                              <span className="font-medium text-earth-900">฿{fb.amount_paid.toLocaleString()}</span>
-                            </div>
-                            {balance > 0 && (
-                              <div className="flex justify-between">
-                                <span className="text-amber-800">
-                                  {tDash("balanceDue", { amount: "" }).replace(/[:\s฿]+$/, "")}
-                                </span>
-                                <span className="font-medium text-amber-800">฿{balance.toLocaleString()}</span>
-                              </div>
-                            )}
-                          </div>
-                          <p className="text-xs text-earth-600 pt-1">ID: {fb.id}</p>
-                        </div>
-                      </div>
-                    );
-                  })()
-                )}
-              </div>
+                );
+              })}
             </div>
           </div>
-
-          {detailView === "list" && (
-            <DialogFooter>
-              {/* The visible, keyboard-reachable way to unblock (long-press stays as a shortcut). */}
-              {detailDay?.isBlocked && (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setSelectedDates(new Set([detailDay.dateStr]));
-                    setDetailDay(null);
-                    setActionModalOpen(true);
-                  }}
-                >
-                  {t("unblockDate")}
-                </Button>
-              )}
-              <Button variant="outline" onClick={() => setDetailDay(null)}>
-                {t("closeAction")}
-              </Button>
-            </DialogFooter>
+          {rooms.map(houseRow)}
+          {homeless.length > 0 && (
+            <HouseRow
+              id="none"
+              name={t("noHouse")}
+              note={null}
+              shown={shown}
+              lines={Math.max(...homeless.map((s) => s.line + 1))}
+              ready={ready}
+              stays={rowStays(homeless)}
+              runs={[]}
+              openRun={null}
+              picked={null}
+              today={today}
+              isFree={() => false}
+              nightLabel={day}
+              blockLabel={day}
+              onStay={onStay}
+              onNight={() => {}}
+              onBlock={() => {}}
+            />
           )}
-        </DialogContent>
-      </Dialog>
+        </div>
 
+        <div className={cn("mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-earth-700", monthOpen && "max-sm:invisible")}>
+          {([...tones, "blocked"] as const).map((tone) => (
+            <span key={tone} className="flex items-center gap-1.5">
+              <span aria-hidden className={cn("h-3 w-4 rounded border", TONE[tone])} />
+              {tone === "blocked" ? t("blocked") : td(TONE_LABEL[tone])}
+            </span>
+          ))}
+          {!openTray && <p className="basis-full text-earth-600 lg:flex-1 lg:basis-auto lg:text-right">{t("tapHint")}</p>}
+        </div>
+
+        {openTray}
+      </div>
+
+      {picked && (
+        <AskDialog
+          open={asking}
+          title={t("blockTitle", { dates: nightDates(picked.span) })}
+          description={t("blockDesc")}
+          stay={tc("cancel")}
+          go={t("blockNights", { count: nightCount(picked.span) })}
+          tone="go"
+          busy={busy}
+          onStay={() => {
+            focusNext.current = "block-nights";
+            setAsking(false);
+          }}
+          onGo={block}
+        >
+          <div>
+            {rooms.length > 1 && (
+              <div role="radiogroup" aria-label={t("whichHouse")} className="-mt-2 mb-2">
+                {choice(roomName(picked.roomId), false)}
+                {choice(t("everyHouse"), true, anyBooked ? t("everyHouseBooked") : undefined)}
+              </div>
+            )}
+            <label htmlFor="block-reason" className={LABEL}>
+              {td("reasonLabel")} <span className="font-normal text-earth-600">{td("optional")}</span>
+            </label>
+            <Input id="block-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder={t("reasonPlaceholder")} className={INPUT} />
+            {refusal && <p role="alert" className="mt-3 rounded-[10px] bg-red-50 px-3 py-2.5 text-sm text-red-700">{t(refusal)}</p>}
+          </div>
+        </AskDialog>
+      )}
+
+      <QuickBookingDialog
+        open={recordOpen}
+        onOpenChange={setRecordOpen}
+        homestayId={homestayId}
+        rooms={rooms}
+        defaultCheckIn={recording.checkIn}
+        defaultCheckOut={recording.checkOut}
+        defaultRoomId={recording.roomId}
+        onSuccess={() => {
+          setTapped(null);
+          setVersion((v) => v + 1);
+        }}
+      />
     </div>
   );
 }
