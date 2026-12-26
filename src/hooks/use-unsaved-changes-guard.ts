@@ -17,8 +17,11 @@ export const BACK = "__back__";
  *
  * shortcut: once the edits are saved the guard entry stays in history, so the
  * next Back is a no-op on this page; drop it if hosts notice.
+ *
+ * `catchBack: false` leaves Back alone, for a page that already handles it
+ * (a layer open with useBackToClose, which would otherwise see the same Back).
  */
-export function useUnsavedChangesGuard(dirty: boolean) {
+export function useUnsavedChangesGuard(dirty: boolean, catchBack = true) {
   const router = useRouter();
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const armedRef = useRef(false);
@@ -53,19 +56,19 @@ export function useUnsavedChangesGuard(dirty: boolean) {
       setPendingHref(BACK);
     };
 
-    if (!armedRef.current) {
+    if (catchBack && !armedRef.current) {
       window.history.pushState(null, "");
       armedRef.current = true;
     }
     window.addEventListener("beforeunload", onBeforeUnload);
     document.addEventListener("click", onClick, true);
-    window.addEventListener("popstate", onPopState);
+    if (catchBack) window.addEventListener("popstate", onPopState);
     return () => {
       window.removeEventListener("beforeunload", onBeforeUnload);
       document.removeEventListener("click", onClick, true);
       window.removeEventListener("popstate", onPopState);
     };
-  }, [dirty]);
+  }, [dirty, catchBack]);
 
   return {
     pendingHref,

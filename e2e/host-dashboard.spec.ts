@@ -26,23 +26,29 @@ test.afterEach(() => {
 
 const H = T.dashboardHomestay;
 
-test("homestay: an edit shows the save bar, and saving writes it and clears the bar", async ({ page }) => {
+/** The page edits one topic at a time. */
+const openBasics = (page: Page) => page.locator("#topic-basic").click();
+
+test("homestay: an edit shows the save bar, and saving writes that topic only and clears the bar", async ({ page }) => {
   await session!.stubWrite("PATCH", /\/rest\/v1\/(homestays|hosts)\b/, () => ({ status: 204 }));
   await session!.stubWrite("POST", /\/api\/history-log$/, () => ({ body: { ok: true } }));
   await session!.stubWrite("POST", /\/api\/host\/refresh-guest-pages$/, () => ({ body: { success: true } }));
   await openDashboard(page, "/dashboard/homestay");
+  await openBasics(page);
 
   const tagline = page.locator("#homestay-tagline");
   await tagline.fill(`${await tagline.inputValue()} e2e`);
   const status = page.getByRole("status").filter({ hasText: H.unsavedChanges });
   await expect(status).toBeVisible();
 
-  await page.getByRole("button", { name: H.save }).click();
-  await expect(page.getByText(H.saved)).toBeVisible();
+  await page.getByRole("button", { name: H.save, exact: true }).click();
+  await expect(page.getByText(H.saved, { exact: true })).toBeVisible();
   await expect(status).toHaveCount(0);
 
   const homestayWrite = session!.writes.find((w) => w.key.endsWith("/homestays"));
   expect((homestayWrite?.body as { tagline?: string })?.tagline).toMatch(/ e2e$/);
+  expect(homestayWrite?.body).not.toHaveProperty("gallery");
+  expect(session!.writes.some((w) => w.key.endsWith("/hosts"))).toBe(false);
   // Guests read a cached page: a save must ask the server to clear it.
   expect(session!.writes.map((w) => w.key)).toContain("POST /api/host/refresh-guest-pages");
 });
@@ -52,6 +58,7 @@ test("homestay: leaving with unsaved edits asks first, by link and by Back", asy
   await clickNav(page, "/dashboard/homestay");
   await expect(page).toHaveURL(/\/dashboard\/homestay$/);
 
+  await openBasics(page);
   await page.locator("#homestay-tagline").fill("unsaved e2e edit");
 
   // A menu link: held, Stay keeps the page.
@@ -64,6 +71,12 @@ test("homestay: leaving with unsaved edits asks first, by link and by Back", asy
   await page.goBack();
   await expect(page.getByRole("dialog", { name: H.leaveTitle })).toBeVisible();
   await page.getByRole("button", { name: H.leaveConfirm }).click();
+  if (test.info().project.name === "phone") {
+    // The topic covers the list on a phone: Back closes it first, and the next one leaves.
+    await expect(page.locator("#topic-basic")).toBeFocused();
+    await expect(page).toHaveURL(/\/dashboard\/homestay$/);
+    await page.goBack();
+  }
   await expect(page).toHaveURL(/\/dashboard$/);
 });
 

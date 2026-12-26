@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtBangkokTime, fmtDate, fmtDateStr } from "@/lib/format-date";
+import { fmtBangkokTime, fmtDate, fmtDateStr, fmtStay } from "@/lib/format-date";
 
 const FEB_15 = new Date(2026, 1, 15); // a Sunday
 
@@ -58,5 +58,13 @@ describe("fmtBangkokTime", () => {
 
   it("rolls the date over at Bangkok midnight", () => {
     expect(fmtBangkokTime("2026-11-18T17:30:00Z")).toBe("Nov 19, 2026, 00:30");
+  });
+});
+
+describe("fmtStay", () => {
+  it("names the month once, or twice when the stay crosses into the next", () => {
+    expect(fmtStay("2026-12-28", "2026-12-30", "th")).toBe("28–30 ธ.ค.");
+    expect(fmtStay("2026-12-31", "2027-01-02", "th")).toBe("31 ธ.ค.–2 ม.ค.");
+    expect(fmtStay("2026-12-28", "2026-12-30", "en")).toBe("28–30 Dec");
   });
 });

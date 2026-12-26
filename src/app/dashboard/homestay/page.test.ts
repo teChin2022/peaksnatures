@@ -4,9 +4,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSupabaseMock, type QueryResponse } from "../../../../test/helpers/supabase";
 
-const h = vi.hoisted(() => ({ createClient: vi.fn(), refreshGuestPages: vi.fn() }));
+const h = vi.hoisted(() => ({ createClient: vi.fn(), refreshGuestPages: vi.fn(), toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key, useLocale: () => "th" }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/homestay", useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
+vi.mock("sonner", () => ({ toast: h.toast }));
 vi.mock("next/image", () => ({ default: () => null }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: h.createClient }));
 vi.mock("@/lib/history-log-client", () => ({ logClientEvent: vi.fn() }));
@@ -19,13 +20,42 @@ import Page from "./page";
 let container: HTMLDivElement;
 let root: Root;
 
+/** From lg the list and the open topic are side by side. */
+const screenIs = (wide: boolean) => vi.stubGlobal("matchMedia", () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }));
+
 async function render(tables: Record<string, QueryResponse | QueryResponse[]>) {
-  h.createClient.mockReturnValue(createSupabaseMock({ user: { id: "owner-1" }, tables: { hosts: { data: { id: "host-1", name: "Doi" } }, ...tables } }));
+  const client = createSupabaseMock({ user: { id: "owner-1" }, tables: { hosts: { data: { id: "host-1", name: "Doi" } }, ...tables } });
+  h.createClient.mockReturnValue(client);
   await act(async () => root.render(createElement(Page)));
   await act(async () => {});
+  return client;
 }
 
+const HOMESTAY = { id: "hs-1", slug: "baan", name: "Baan", description: "Hills", location: "Chiang Mai", tagline: "Old" };
+const input = (id: string) => container.querySelector<HTMLInputElement>(`#${id}`)!;
+const type = (id: string, value: string) =>
+  act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input(id), value);
+    input(id).dispatchEvent(new Event("input", { bubbles: true }));
+  });
+/** Dialogs are drawn outside the page, so buttons are looked up in the whole document. */
+const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === name || b.getAttribute("aria-label") === name);
+const press = async (name: string) => {
+  const found = button(name);
+  if (!found) throw new Error(`no button "${name}"`);
+  await act(async () => found.click());
+  await act(async () => {});
+};
+const open = (topic: string) => act(async () => input(`topic-${topic}`).click());
+/** What was written, in order: the table, then the row. */
+const writes = (client: Awaited<ReturnType<typeof render>>) =>
+  client.calls.flatMap(({ table, builder }) =>
+    (["insert", "update", "upsert"] as const).flatMap((verb) => (builder[verb] as ReturnType<typeof vi.fn>).mock.calls.map(([row]) => [`${verb} ${table}`, row])),
+  );
+
 beforeEach(() => {
+  vi.clearAllMocks();
+  screenIs(true);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -43,6 +73,7 @@ describe("HomestayPage: the map link", () => {
 
   it("warns that a share link won't show a map, and previews no blank frame", async () => {
     await render({ homestays: { data: { id: "hs-1", slug: "baan", name: "Baan", map_embed_url: "https://maps.app.goo.gl/AbCdEf123" } } });
+    await open("location");
     expect(field().value).toBe("https://maps.app.goo.gl/AbCdEf123");
     expect(container.textContent).toContain("mapEmbedUrlNotEmbed");
     expect(container.querySelector("iframe")).toBeNull();
@@ -50,6 +81,7 @@ describe("HomestayPage: the map link", () => {
 
   it("previews an embed link without a warning", async () => {
     await render({ homestays: { data: { id: "hs-1", slug: "baan", name: "Baan", map_embed_url: embed } } });
+    await open("location");
     expect(container.textContent).not.toContain("mapEmbedUrlNotEmbed");
     expect(container.querySelector("iframe")?.getAttribute("src")).toBe(embed);
   });
@@ -70,33 +102,157 @@ describe("HomestayPage: when loading fails", () => {
   });
 });
 
-// The deposit is what a guest pays now. It is written from the browser, so the page asks the server to clear the guests' cached copy.
-describe("HomestayPage: guests see a change at once", () => {
-  const homestays = { data: { id: "hs-1", slug: "baan", name: "Baan", description: "Hills", location: "Chiang Mai" } };
-  const save = async () => {
-    const tagline = container.querySelector<HTMLInputElement>("#homestay-tagline")!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(tagline, "New");
-      tagline.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    const button = [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "save");
-    if (!button) throw new Error("save button not found");
-    await act(async () => button.click());
-    await act(async () => {});
-  };
+describe("HomestayPage: saving a topic", () => {
+  it("writes that topic's columns only, and has guests see it at once", async () => {
+    const client = await render({ homestays: { data: HOMESTAY } });
+    await open("basic");
+    expect((button("save") as HTMLButtonElement).disabled).toBe(true);
+    await type("homestay-tagline", " New ");
+    expect(container.textContent).toContain("unsavedChanges");
+    await press("save");
 
-  it("after the settings are saved", async () => {
-    await render({ homestays });
-    expect(h.refreshGuestPages).not.toHaveBeenCalled();
-    await save();
+    expect(writes(client)).toEqual([
+      ["update homestays", { name: "Baan", slug: "baan", tagline: "New", description: "Hills", updated_by: "Doi" }],
+    ]);
     expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+    expect(h.toast.success).toHaveBeenCalledWith("saved");
+    expect(container.textContent).not.toContain("unsavedChanges");
+    // The list shows what is saved now.
+    expect(input("topic-basic").textContent).toContain("Baan · New");
   });
 
-  it("even when the deposit half of the save fails, since the homestay half is written", async () => {
+  it("saves the deposit to the host's settings and leaves the homestay row alone", async () => {
+    const client = await render({ homestays: { data: HOMESTAY } });
+    await open("deposit");
+    await type("host-deposit", "-1000");
+    await press("save");
+    expect(h.refreshGuestPages).not.toHaveBeenCalled(); // clamped to 0: nothing changed
+
+    await type("host-deposit", "1000");
+    await press("save");
+    expect(writes(client)).toEqual([["update hosts", { deposit_amount: 1000, deposit_by_month: null, updated_by: "Doi" }]]);
+  });
+
+  // The cancellation topic is the one that writes both tables.
+  it("when the second of two writes fails: says so, keeps the edit, and still refreshes the guest pages", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    await render({ homestays, hosts: [{ data: { id: "host-1", name: "Doi" } }, { error: { message: "boom" } }] });
-    await save();
+    const client = await render({ homestays: { data: HOMESTAY }, hosts: [{ data: { id: "host-1", name: "Doi" } }, { error: { message: "boom" } }] });
+    await open("cancellation");
+    await press("cancellationDaysLabel");
+    await press("save");
+    expect(writes(client).map(([what]) => what)).toEqual(["update homestays", "update hosts"]);
     expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+    expect(h.toast.error).toHaveBeenCalledWith("errorSave");
+    expect(container.textContent).toContain("unsavedChanges");
+  });
+
+  it("refuses an empty name or a taken link beside the field, and writes nothing", async () => {
+    const client = await render({ homestays: [{ data: HOMESTAY }, { data: { id: "someone-else" } }, { data: null }] });
+    await open("basic");
+    await type("homestay-name", " ");
+    await press("save");
+    expect(document.activeElement).toBe(input("homestay-name"));
+    expect(document.getElementById("homestay-name-note")?.textContent).toBe("errorNameRequired");
+
+    await type("homestay-name", "Baan");
+    await type("homestay-slug", "Taken!");
+    expect(input("homestay-slug").value).toBe("taken");
+    await press("save");
+    expect(document.activeElement).toBe(input("homestay-slug"));
+    expect(document.getElementById("homestay-slug-note")?.textContent).toBe("errorSlugDuplicate");
+    expect(writes(client)).toEqual([]);
+  });
+
+  it("asks before changing the page link, and keeps the old one as a redirect", async () => {
+    const client = await render({ homestays: [{ data: HOMESTAY }, { data: null }, { data: { id: "hs-1" } }, { data: null }, { data: { id: "hs-1" } }, {}] });
+    await open("basic");
+    await type("homestay-slug", "baan-suan");
+    await press("save");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("baan → baan-suan");
+    expect(writes(client)).toEqual([]);
+
+    await press("slugChangeConfirm");
+    expect(writes(client)).toEqual([
+      ["upsert homestay_slug_redirects", { homestay_id: "hs-1", old_slug: "baan", created_by: "Doi" }],
+      ["update homestays", expect.objectContaining({ slug: "baan-suan" })],
+    ]);
+    expect(container.querySelector('a[href="/baan-suan"]')).not.toBeNull();
+  });
+});
+
+describe("HomestayPage: moving between topics", () => {
+  it("asks before dropping an edit; staying keeps it, leaving opens the other topic", async () => {
+    await render({ homestays: { data: HOMESTAY } });
+    await open("basic");
+    await type("homestay-tagline", "Half done");
+    await open("times");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("leaveTitle");
+    await press("leaveStay");
+    expect(input("homestay-tagline").value).toBe("Half done");
+
+    await open("times");
+    await press("leaveConfirm");
+    expect(input("homestay-checkInTime").value).toBe("14:00");
+    await open("basic");
+    expect(input("homestay-tagline").value).toBe("Old");
+  });
+
+  it("puts the saved values back on cancel", async () => {
+    await render({ homestays: { data: HOMESTAY } });
+    await open("basic");
+    await type("homestay-tagline", "Oops");
+    await press("cancel");
+    expect(input("homestay-tagline").value).toBe("Old");
+    expect(container.textContent).not.toContain("unsavedChanges");
+  });
+
+  it("on a phone, opens a topic over the list, and a save or Back returns to its row", async () => {
+    screenIs(false);
+    await render({ homestays: { data: HOMESTAY } });
+    const listHidden = () => container.querySelector("nav")!.className.includes("max-lg:hidden");
+    expect(listHidden()).toBe(false);
+    await open("basic");
+    expect(listHidden()).toBe(true);
+    expect(document.activeElement?.textContent).toBe("basicInfo");
+    await type("homestay-tagline", "New");
+    await press("save");
+    expect(listHidden()).toBe(false);
+    expect(document.activeElement).toBe(input("topic-basic"));
+
+    await open("times");
+    await press("backToSections");
+    expect(listHidden()).toBe(false);
+    expect(document.activeElement).toBe(input("topic-times"));
+  });
+});
+
+describe("HomestayPage: a new host", () => {
+  it("creates the homestay from a name, a link and a location, with the defaults for the rest", async () => {
+    const client = await render({ homestays: [{ data: null }, { data: null }, { data: null }, { data: { id: "hs-new" } }] });
+    await type("homestay-name", "Mountain View");
+    expect(input("homestay-slug").value).toBe("mountain-view");
+    await press("create");
+    expect(document.activeElement).toBe(input("homestay-location"));
+    expect(writes(client)).toEqual([]);
+
+    await type("homestay-location", "Chiang Mai");
+    await press("create");
+    expect(writes(client)).toEqual([
+      ["insert homestays", expect.objectContaining({
+        host_id: "host-1", created_by: "Doi", name: "Mountain View", slug: "mountain-view", location: "Chiang Mai",
+        description: "", check_in_time: "14:00", check_out_time: "11:00", amenities: [], gallery: [], tagline: null,
+      })],
+    ]);
+    expect(h.toast.success).toHaveBeenCalledWith("created");
+    expect(container.querySelector("nav")).not.toBeNull();
+  });
+
+  it("stops following the name once the host writes their own link", async () => {
+    await render({ homestays: { data: null } });
+    await type("homestay-name", "Mountain");
+    await type("homestay-slug", "my-place");
+    await type("homestay-name", "Mountain View");
+    expect(input("homestay-slug").value).toBe("my-place");
   });
 });
 

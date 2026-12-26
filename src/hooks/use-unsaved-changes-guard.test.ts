@@ -18,8 +18,8 @@ const report = vi.fn<(g: Guard) => void>();
 const onLink = vi.fn();
 const latest = () => report.mock.calls.at(-1)![0];
 
-function Probe({ dirty }: { dirty: boolean }) {
-  report(useUnsavedChangesGuard(dirty));
+function Probe({ dirty, catchBack }: { dirty: boolean; catchBack?: boolean }) {
+  report(useUnsavedChangesGuard(dirty, catchBack));
   const follow = (e: { preventDefault: () => void }) => { e.preventDefault(); onLink(); };
   return createElement(
     "div",
@@ -30,7 +30,7 @@ function Probe({ dirty }: { dirty: boolean }) {
   );
 }
 
-const render = (dirty: boolean) => act(() => root.render(createElement(Probe, { dirty })));
+const render = (dirty: boolean, catchBack?: boolean) => act(() => root.render(createElement(Probe, { dirty, catchBack })));
 const click = (id: string) => act(() => { container.querySelector<HTMLAnchorElement>(`#${id}`)!.click(); });
 const unload = () => {
   const e = new Event("beforeunload", { cancelable: true });
@@ -131,6 +131,18 @@ describe("useUnsavedChangesGuard: browser Back", () => {
     expect(h.push).not.toHaveBeenCalled();
     push.mockRestore();
     back.mockRestore();
+  });
+
+  it("leaves Back to the page with catchBack off, and still holds links and reloads", () => {
+    const push = vi.spyOn(window.history, "pushState");
+    render(true, false);
+    expect(push).not.toHaveBeenCalled();
+    act(() => { window.dispatchEvent(new PopStateEvent("popstate")); });
+    expect(latest().pendingHref).toBeNull();
+    expect(unload()).toBe(true);
+    click("other");
+    expect(latest().pendingHref).toBe("/dashboard/bookings");
+    push.mockRestore();
   });
 
   it("ignores Back once nothing is unsaved", () => {

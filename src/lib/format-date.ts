@@ -24,6 +24,12 @@ export function fmtDateStr(dateStr: string, pattern: string, locale: string): st
   return fmtDate(parseISO(dateStr), pattern, locale);
 }
 
+/** A stay's dates, short: "28–30 Dec", or "31 Dec–2 Jan" across two months. */
+export function fmtStay(checkIn: string, checkOut: string, locale: string): string {
+  const sameMonth = checkIn.slice(0, 7) === checkOut.slice(0, 7);
+  return `${fmtDateStr(checkIn, sameMonth ? "d" : "d MMM", locale)}–${fmtDateStr(checkOut, "d MMM", locale)}`;
+}
+
 const BANGKOK_TIME = new Intl.DateTimeFormat("en-US", {
   timeZone: "Asia/Bangkok",
   month: "short",

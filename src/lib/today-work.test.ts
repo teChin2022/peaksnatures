@@ -1,27 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { todayWorkCounts } from "./today-work";
+import { todayWork } from "./today-work";
 
-const b = (status: string, check_in: string, check_out: string) => ({ status, check_in, check_out });
+const b = (id: string, status: string, check_in: string, check_out: string) => ({ id, status, check_in, check_out });
 
-describe("todayWorkCounts", () => {
-  it("counts what needs the host today", () => {
-    const counts = todayWorkCounts(
+describe("todayWork", () => {
+  it("lists who arrives and who leaves today", () => {
+    const { checkins, checkouts } = todayWork(
       [
-        b("pending", "2026-12-01", "2026-12-02"),
-        b("verified", "2026-12-05", "2026-12-06"),
-        b("confirmed", "2026-11-17", "2026-11-18"), // arrives today
-        b("completed", "2026-11-17", "2026-11-18"), // arrived today, already checked out early
-        b("confirmed", "2026-11-15", "2026-11-17"), // leaves today
-        b("completed", "2026-11-15", "2026-11-17"), // already checked out: nothing to do
-        b("cancelled", "2026-11-17", "2026-11-18"),
-        b("rejected", "2026-11-17", "2026-11-17"),
+        b("future", "pending", "2026-12-01", "2026-12-02"),
+        b("arrives", "confirmed", "2026-11-17", "2026-11-18"),
+        b("arrived, left early", "completed", "2026-11-17", "2026-11-18"),
+        b("leaves", "confirmed", "2026-11-15", "2026-11-17"),
+        b("already checked out", "completed", "2026-11-15", "2026-11-17"),
+        b("cancelled", "cancelled", "2026-11-17", "2026-11-18"),
+        b("not confirmed yet", "pending", "2026-11-17", "2026-11-17"),
       ],
       "2026-11-17",
     );
-    expect(counts).toEqual({ needsAction: 2, checkins: 2, checkouts: 1 });
+    expect(checkins.map((x) => x.id)).toEqual(["arrives", "arrived, left early"]);
+    expect(checkouts.map((x) => x.id)).toEqual(["leaves"]);
   });
 
-  it("is all zeros with no bookings", () => {
-    expect(todayWorkCounts([], "2026-11-17")).toEqual({ needsAction: 0, checkins: 0, checkouts: 0 });
+  it("is empty with no bookings", () => {
+    expect(todayWork([], "2026-11-17")).toEqual({ checkins: [], checkouts: [] });
   });
 });
