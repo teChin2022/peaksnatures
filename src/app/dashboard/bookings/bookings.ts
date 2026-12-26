@@ -2,7 +2,7 @@ import type { BookingStatus } from "@/types/database";
 import { cartActionTargets } from "@/lib/booking-carts";
 import { PENDING_STATUSES, type BookingTab } from "@/lib/booking-filters";
 import { fmtDateStr, fmtStay } from "@/lib/format-date";
-import { isQuickPending } from "@/lib/quick-booking";
+import { isGuestQuick, isQuickPending } from "@/lib/quick-booking";
 
 export interface BookingRow {
   id: string;
@@ -74,6 +74,15 @@ export const cartId = (cart: { id: string; group_id: string | null }[]) => cart[
 
 /** True for a booking the host typed in; a guest's own has "guest", or nothing on old rows. */
 export const isHostEntered = (b: { booking_source: string | null }) => !!b.booking_source && b.booking_source !== "guest";
+
+/**
+ * How a booking came in: on the site with a slip, as a quick booking with the slip in chat, or typed in by the host.
+ * A quick booking never has a slip's address; rows older than the slip hash (2026-02-14) may have the address alone.
+ */
+export function bookingType(b: BookingRow): "web" | "quick" | "recorded" {
+  if (isHostEntered(b)) return "recorded";
+  return isGuestQuick(b) && !b.payment_slip_url ? "quick" : "web";
+}
 
 /** A stay's dates, with the year only when it is not this one: "28–30 Dec", "31 Dec–2 Jan 2027". */
 export function stayText(checkIn: string, checkOut: string, today: string, locale: string): string {

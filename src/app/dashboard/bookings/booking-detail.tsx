@@ -16,7 +16,8 @@ import { StatusBadge } from "@/components/admin/status-badge";
 import { BookingAttachments } from "@/components/dashboard/booking-attachments";
 import { FOCUS, PILL_BUTTON, PRIMARY } from "@/components/dashboard/edit-panel";
 import { Button } from "@/components/ui/button";
-import { STATUS_LABEL, cartId, housePrice, isHostEntered, stayText, type DateChangeRequestRow, type DisplayBooking } from "./bookings";
+import { BookingTypeTag } from "./booking-type-tag";
+import { STATUS_LABEL, cartId, housePrice, stayText, type DateChangeRequestRow, type DisplayBooking } from "./bookings";
 
 const nightsBetween = (checkIn: string, checkOut: string) => differenceInCalendarDays(parseISO(checkOut), parseISO(checkIn));
 
@@ -56,13 +57,12 @@ function Answers({ no, yes, busy, onNo, onYes, className }: { no: string; yes: s
  * The open booking: what waits for the host first, then the stay, the money and the guest. From lg it is a card
  * beside the list; on phones it takes the list's place. A cart is one booking: its houses are lines of the stay.
  */
-export function BookingDetail({ cart, requests, multiHomestay, busy, sourceLabel, isChangeable, onBack, onSlip, onConfirm, onCancel, onComplete, onApprove, onReject, onMove, onAttachmentCount }: {
+export function BookingDetail({ cart, requests, multiHomestay, busy, isChangeable, onBack, onSlip, onConfirm, onCancel, onComplete, onApprove, onReject, onMove, onAttachmentCount }: {
   cart: DisplayBooking[];
   /** Waiting date-change requests, by booking id. */
   requests: Record<string, DateChangeRequestRow>;
   multiHomestay: boolean;
   busy: boolean;
-  sourceLabel: (source: string) => string;
   isChangeable: (house: DisplayBooking) => boolean;
   onBack: () => void;
   /** The slip to open, and the id of its button, which gets the focus back. */
@@ -124,14 +124,16 @@ export function BookingDetail({ cart, requests, multiHomestay, busy, sourceLabel
 
       <div className="@container lg:overflow-y-auto lg:px-6 lg:pt-0.5">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2.5 pb-4">
-          <p className="min-w-0 flex-[1_1_200px] text-xs text-earth-600 tabular-nums">
-            {[
-              t("bookingCode", { code: bookingCode(cartId(cart)) }),
-              t("bookedOn", { date: fmtDateStr(booking.created_at, "d MMM yyyy", locale) }),
-              isHostEntered(booking) ? t("bookingRecordedFrom", { source: sourceLabel(booking.booking_source!) }) : t("sourceWeb"),
-              multiHomestay && booking.homestay_name,
-            ].filter(Boolean).join(" · ")}
-          </p>
+          <div className="flex min-w-0 flex-[1_1_200px] flex-wrap items-center gap-x-2 gap-y-1.5">
+            <BookingTypeTag booking={booking} full />
+            <p className="text-xs text-earth-600 tabular-nums">
+              {[
+                t("bookingCode", { code: bookingCode(cartId(cart)) }),
+                t("bookedOn", { date: fmtDateStr(booking.created_at, "d MMM yyyy", locale) }),
+                multiHomestay && booking.homestay_name,
+              ].filter(Boolean).join(" · ")}
+            </p>
+          </div>
           {booking.guest_phone && (
             <Button asChild variant="outline" className={cn(PILL_BUTTON, "has-[>svg]:px-[18px] [&_svg]:text-brand")}>
               <a href={`tel:${booking.guest_phone}`}>

@@ -231,6 +231,7 @@ test("bookings: a booking the host recorded shows where it came from, not 'no sl
   const first = panel.locator("button[id^=booking-]").first();
   await first.waitFor({ timeout: 20_000 }).catch(() => {});
   test.skip((await first.count()) === 0, "The test host has no booking at all.");
+  await expect(first).toContainText(D.sourceAgoda);
   await first.click();
   const booking = page.getByRole("article");
   await expect(booking).toContainText(D.bookingRecordedFrom.replace("{source}", D.sourceAgoda));

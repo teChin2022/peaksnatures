@@ -947,6 +947,8 @@
     "qbSavedCount": "บันทึกแล้ว {count} รายการ",
     "qbSavedLast": "ล่าสุด: {name} · {house}",
     "changeBookingPriceOnly": "เปลี่ยนราคาได้พร้อมกับการเปลี่ยนบ้านพักหรือวันที่เท่านั้น",
+    "typeWebsite": "เว็บไซต์",
+    "typeQuick": "จองด่วน",
     "bookingRecordedFrom": "บันทึกเองจาก {source}",
     "changeBookingButton": "เปลี่ยนบ้านพัก / วันที่",
     "changeBookingTitle": "เปลี่ยนบ้านพักหรือวันที่",

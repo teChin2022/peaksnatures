@@ -26,25 +26,23 @@ export function guestBookingModeOf(
 export const allowsQuick = (mode: GuestBookingMode): boolean => mode === "quick" || mode === "both";
 export const allowsNormal = (mode: GuestBookingMode): boolean => mode === "normal" || mode === "both";
 
-/**
- * A guest quick booking still waiting for the host. Derived, not stored: a
- * slip that failed EasySlip leaves a hash behind, a host-entered quick booking
- * is `confirmed` with a synthetic `quick_<time>` hash, so only a guest quick
- * booking is pending, unverified and has no hash at all.
- */
-export function isQuickPending(b: {
-  status: string;
+interface SlipState {
   booking_source: string | null;
   easyslip_verified: boolean;
   payment_slip_hash: string | null;
-}): boolean {
-  return (
-    b.status === "pending" &&
-    b.booking_source === "guest" &&
-    !b.easyslip_verified &&
-    b.payment_slip_hash === null
-  );
 }
+
+/**
+ * A guest quick booking, whatever its status. Derived, not stored: a slip that
+ * failed EasySlip leaves a hash behind, a host-entered quick booking has a
+ * synthetic `quick_<time>` hash, and the host's confirming writes neither, so
+ * only a guest quick booking is unverified and has no hash at all.
+ */
+export const isGuestQuick = (b: SlipState): boolean =>
+  b.booking_source === "guest" && !b.easyslip_verified && b.payment_slip_hash === null;
+
+/** A guest quick booking still waiting for the host. */
+export const isQuickPending = (b: SlipState & { status: string }): boolean => b.status === "pending" && isGuestQuick(b);
 
 /** The short code the guest quotes in chat; the host messages already print it. */
 export function bookingCode(bookingId: string): string {

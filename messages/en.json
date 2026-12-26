@@ -947,6 +947,8 @@
     "qbSavedCount": "{count, plural, one {# booking saved} other {# bookings saved}}",
     "qbSavedLast": "Latest: {name} · {house}",
     "changeBookingPriceOnly": "The price can only change together with the house or dates.",
+    "typeWebsite": "Website",
+    "typeQuick": "Quick booking",
     "bookingRecordedFrom": "Recorded by you from {source}",
     "changeBookingButton": "Change House / Date",
     "changeBookingTitle": "Change house or dates",

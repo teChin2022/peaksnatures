@@ -359,6 +359,27 @@ describe("BookingsPage: the open booking", () => {
   const answerWith = (ok: boolean, body: unknown) =>
     vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: url.includes("booking-slips") || ok, json: async () => (url.includes("booking-slips") ? { urls: {} } : body) })));
 
+  it.each([
+    ["booked on the site", { booking_source: "guest", payment_slip_hash: "hash" }, "typeWebsite", "typeWebsite"],
+    ["quick booked by the guest", { booking_source: "guest" }, "typeQuick", "typeQuick"],
+    ["recorded by the host", { booking_source: "booking_com", easyslip_verified: true }, "sourceBookingCom", "bookingRecordedFrom"],
+  ])("tags one %s, on its row and once opened", async (_type, over, onRow, opened) => {
+    const saved = TABLES.bookings;
+    TABLES.bookings = (calls) => {
+      const answer = saved(calls);
+      return { ...answer, data: (answer.data as object[] | undefined)?.map((b) => ({ ...b, ...over })) };
+    };
+    try {
+      await render();
+      const tag = (el: Element | null) => el?.querySelector("[data-booking-type]")?.textContent;
+      expect(tag(container.querySelector("#booking-p-old"))).toBe(onRow);
+      await openRow("p-old");
+      expect(tag(container.querySelector("article"))).toBe(opened);
+    } finally {
+      TABLES.bookings = saved;
+    }
+  });
+
   it("keeps every decision out of the list", async () => {
     await render();
     expect(panelText()).toContain("Old Pending Guest");

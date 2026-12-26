@@ -50,6 +50,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { BookingDetail } from "./booking-detail";
+import { BookingTypeTag } from "./booking-type-tag";
 import { cartId, countShift, isHostEntered, rowBadge, stayText, type BookingRow, type DateChangeRequestRow, type DisplayBooking } from "./bookings";
 
 const PAGE_SIZE = 20;
@@ -170,9 +171,6 @@ type Question =
 
 export default function BookingsPage() {
   const t = useTranslations("dashboard");
-  // "booking_com" → t("sourceBookingCom"): the platform a host-entered booking came from.
-  const sourceLabel = (source: string) =>
-    t(`source${source.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("")}` as Parameters<typeof t>[0]);
   const th = useTranslations("hostErrors");
   const te = useTranslations("errorPage");
   const tc = useTranslations("common");
@@ -1089,7 +1087,6 @@ export default function BookingsPage() {
     const chatImages = cart.reduce((n, b) => n + (attachmentCounts[b.id] ?? 0), 0);
     const more = [
       multiHomestay && booking.homestay_name,
-      isHostEntered(booking) && sourceLabel(booking.booking_source!),
       chatImages > 0 && t("chatImageCount", { count: chatImages }),
     ].filter(Boolean).join(" · ");
     const owes = money.paid < money.total && cart.some((b) => b.status === "confirmed");
@@ -1106,7 +1103,10 @@ export default function BookingsPage() {
             FOCUS_INSET,
           )}
         >
-          <span className={cn("truncate", dropped ? "text-earth-600" : "font-medium text-earth-900")}>{booking.guest_name}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            <span className={cn("truncate", dropped ? "text-earth-600" : "font-medium text-earth-900")}>{booking.guest_name}</span>
+            <BookingTypeTag booking={booking} />
+          </span>
           <span className={cn("text-right tabular-nums", dropped ? "text-earth-600" : "font-medium text-earth-900")}>{fmtTHB(money.total)}</span>
           <span className="flex min-w-0 text-xs text-earth-700">
             <span className="truncate">{cart.map((b) => b.room_name).join(", ")}</span>
@@ -1391,7 +1391,6 @@ export default function BookingsPage() {
               requests={dateChangeRequests}
               multiHomestay={multiHomestay}
               busy={busy}
-              sourceLabel={sourceLabel}
               isChangeable={isChangeable}
               onBack={backToList}
               onSlip={(url, button) => setSlip({ url, button })}

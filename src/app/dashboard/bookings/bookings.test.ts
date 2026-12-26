@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { countShift, housePrice, isHostEntered, rowBadge, stayText, type DisplayBooking } from "./bookings";
+import { bookingType, countShift, housePrice, isHostEntered, rowBadge, stayText, type DisplayBooking } from "./bookings";
 
 const NOW = new Date("2026-12-26T03:00:00Z"); // 10:00 in Bangkok
 
@@ -34,6 +34,27 @@ describe("housePrice", () => {
 describe("isHostEntered", () => {
   it.each([["agoda", true], ["guest", false], [null, false]])("%s is %s", (booking_source, expected) => {
     expect(isHostEntered({ booking_source })).toBe(expected);
+  });
+});
+
+describe("bookingType", () => {
+  const quick = { easyslip_verified: false, payment_slip_hash: null, payment_slip_url: null };
+
+  it("tells a booking on the site from a quick one and one the host recorded", () => {
+    expect(bookingType(booking())).toBe("web");
+    expect(bookingType(booking({ ...quick, status: "pending" }))).toBe("quick");
+    expect(bookingType(booking({ booking_source: "agoda", payment_slip_hash: "quick_1767225600000" }))).toBe("recorded");
+  });
+
+  it.each(["confirmed", "completed", "cancelled"] as const)("still says quick once the booking is %s", (status) => {
+    expect(bookingType(booking({ ...quick, status }))).toBe("quick");
+  });
+
+  it("does not take a guest's booking with a slip for a quick one", () => {
+    expect(bookingType(booking({ ...pending, payment_slip_hash: "hash" }))).toBe("web");
+    // Rows older than the slip hash have the slip's address alone.
+    expect(bookingType(booking({ ...quick, payment_slip_url: "bookings/hs-1/slip.jpg" }))).toBe("web");
+    expect(bookingType(booking({ ...quick, booking_source: null }))).toBe("web");
   });
 });
 
