@@ -3,7 +3,7 @@
 import { useState, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { ChevronLeft, Menu, LogIn, ArrowRightLeft, Receipt, PenLine } from "lucide-react";
+import { ArrowRightLeft, BedDouble, ChevronLeft, CircleQuestionMark, Info, LogIn, Menu, PenLine, ReceiptText, Star, UserRound, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
 import {
   DropdownMenu,
@@ -47,6 +47,9 @@ const subscribeScroll = (onChange: () => void) => {
 };
 const pastHeroTop = () => window.scrollY > window.innerHeight * 0.15;
 const atTopOnServer = () => false;
+
+// The phone menu's icon for each landing section. The page is a Server Component, so it can't pass components along.
+const SECTION_ICONS: Record<string, LucideIcon> = { "#about": Info, "#rooms": BedDouble, "#host": UserRound, "#reviews": Star, "#faq": CircleQuestionMark };
 
 export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeEnabled = false, bookHref, bookingDisabled = false, navItems = [], price = null }: BookingHeaderProps) {
   const past = useSyncExternalStore(subscribeScroll, pastHeroTop, atTopOnServer);
@@ -101,16 +104,18 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
   };
 
   // Phones and tablets: the booking tools (owner, 2026-11-15). On the landing its section links
-  // lead them and the tools move to the smaller list (owner, 2026-12-15: a 10k px phone page had no
+  // lead and the tools follow under "การจองของฉัน" (owner, 2026-12-15: a 10k px phone page had no
   // way to jump). "ทำรายการจองต่อ" needs the booking page (resumeEnabled is false on the landing);
   // /book also links back to the homestay's page.
   const toolItems: MenuItem[] = [
-    { label: t("checkInOut"), href: `/${slug}/check-in-out` },
-    { label: t("changeBooking"), href: `/${slug}/change-booking` },
-    ...(resumeEnabled ? [{ label: t("resumeBooking"), onSelect: openResume }] : []),
-    { label: tr("writeReview"), href: `/${slug}/reviews` },
+    { icon: LogIn, label: t("checkInOut"), href: `/${slug}/check-in-out` },
+    { icon: ArrowRightLeft, label: t("changeBooking"), href: `/${slug}/change-booking` },
+    ...(resumeEnabled ? [{ icon: ReceiptText, label: t("resumeBooking"), onSelect: openResume }] : []),
+    { icon: PenLine, label: tr("writeReview"), href: `/${slug}/reviews` },
   ];
-  const menuItems: MenuItem[] = inlineNav ? navItems : bookHref ? toolItems : [{ label: tl("viewDetails"), href: `/${slug}` }, ...toolItems];
+  const pageItems: MenuItem[] = landing
+    ? navItems.map((item) => ({ ...item, icon: SECTION_ICONS[item.href] ?? Info }))
+    : [{ icon: Info, label: tl("viewDetails"), href: `/${slug}` }];
 
   return (
     <nav
@@ -250,7 +255,7 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
                   // neutralise the focus return in onCloseAutoFocus instead.
                   onSelect={openResume}
                 >
-                  <Receipt className="mr-2 h-4 w-4" />
+                  <ReceiptText className="mr-2 h-4 w-4" />
                   {t("resumeBooking")}
                 </DropdownMenuItem>
               )}
@@ -274,10 +279,9 @@ export function BookingHeader({ homestayName, logoUrl, slug, homestayId, resumeE
         open={menuOpen}
         onOpenChange={setMenuOpen}
         title={homestayName}
-        items={menuItems}
-        secondaryItems={inlineNav ? toolItems : []}
+        groups={[...(pageItems.length > 0 ? [{ items: pageItems }] : []), { heading: t("myBooking"), items: toolItems }]}
         onCloseAutoFocus={keepFocusForResume}
-        // The open menu covers the landing's sticky Book bar, so it offers Book itself.
+        // The open menu dims the landing's sticky Book bar, so it offers Book itself.
         action={bookHref && !bookingDisabled ? { label: tb("bookHouse"), href: bookHref } : undefined}
       />
     </nav>

@@ -148,7 +148,7 @@ describe("BookingHeader", () => {
     expect(container.querySelector('a[href="/baan/book"]')).toBeNull();
   });
 
-  it("offers Book inside the landing's phone menu, which covers the sticky Book bar", () => {
+  it("offers Book inside the landing's phone menu, which dims the sticky Book bar", () => {
     render({ bookHref: "/baan/book" });
     openMenu();
     expect(menu()!.querySelector('a[href="/baan/book"]')?.textContent).toBe("bookHouse");
@@ -162,13 +162,16 @@ describe("BookingHeader", () => {
   });
 
   // Owner, 2026-11-15: the landing's phone menu held the booking tools only, as on /book. Since 2026-12-15 (critique:
-  // a 10k px phone page with no way to jump) its section links lead, then Book, then the tools in the smaller list.
-  it("puts the landing's section links in the header row and first in its phone menu, the booking tools after", () => {
+  // a 10k px phone page with no way to jump) its section links lead. Since 2026-12-27 the tools follow under
+  // "การจองของฉัน" and Book closes the panel.
+  it("puts the landing's section links in the header row and first in its phone menu, then the booking tools under their heading, then Book", () => {
     render({ bookHref: "/baan/book", navItems: [{ href: "#about", label: "about" }, { href: "#reviews", label: "reviews" }] });
     expect(container.querySelector('nav a[href="#about"]')).not.toBeNull();
     openMenu();
     const links = [...menu()!.querySelectorAll("a")].map((a) => a.getAttribute("href"));
-    expect(links).toEqual(["#about", "#reviews", "/baan/book", "/baan/check-in-out", "/baan/change-booking", "/baan/reviews"]);
+    expect(links).toEqual(["#about", "#reviews", "/baan/check-in-out", "/baan/change-booking", "/baan/reviews", "/baan/book"]);
+    expect(menu()!.querySelector("h3")!.textContent).toBe("myBooking");
+    expect(menu()!.querySelector("h3")!.parentElement!.querySelectorAll("a")).toHaveLength(3);
   });
 
   // Critique 2026-12-15 (F3): on the landing's xl row, beside six section links, an icon-only ≡ read as "more links".

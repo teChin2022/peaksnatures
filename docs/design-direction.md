@@ -130,8 +130,7 @@ then tune values. This is a value change, not a rebuild.
   - 14px for Thai running text, 16px in inputs.
   - Line-height at least 1.6 for Thai paragraphs.
 - **Tracking and uppercase only on Latin.** Reuse the locale gate in
-  `src/components/booking/booking-footer.tsx` and
-  `src/components/full-screen-menu.tsx`. Latin numerals (the "01 ——" section
+  `src/components/booking/booking-footer.tsx`. Latin numerals (the "01 ——" section
   marks) may stay tracked.
 
 ## 6. Imagery
@@ -465,6 +464,13 @@ From earlier sessions with the owner:
   `/book` says it too from md (2026-12-22). The landing's header links have their own labels
   (`landing.nav`): Thai as the section titles, English short (Photos, About,
   Houses, Reviews, Host, FAQ), so both fit the 1280px row.
+- **Phone menu panel (2026-12-27, owner, approved as a mock first):** on every
+  guest and info page the full-screen centred list became a white panel that
+  drops over the header, as tall as its list, the page dimmed behind it. Same
+  links and words as before. `/`: guest links, then the host links lighter
+  under a line. `/[slug]`: sections, the booking tools under "การจองของฉัน",
+  Book at the bottom. `/book` and the pages after booking: the homestay's
+  page, then the same tools. Tablets get it as a 400px column at the right.
 - **Pine on `/[slug]` (2026-12-15, after the critique):** filled Pine is the
   booking action only. The host's phone is an outline pill like the chat;
   review cards show an ink score with a Star star and initials on Mist 2;

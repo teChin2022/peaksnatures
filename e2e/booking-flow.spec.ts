@@ -513,7 +513,7 @@ test.describe("the landing header", () => {
   });
 
   test("names the wide-screen booking menu, which opens the booking tools", async ({ page, context }, testInfo) => {
-    test.skip(testInfo.project.name !== "desktop", "The named menu shows from 1280px; phones use the full-screen menu.");
+    test.skip(testInfo.project.name !== "desktop", "The named menu shows from 1280px; phones use the menu panel.");
     const slug = requireSlug();
     session = await startSession(page, context);
     await page.goto(`/${slug}`);
@@ -546,16 +546,40 @@ test.describe("the landing header", () => {
 
 test.describe("finding your way on the landing", () => {
   test("the phone menu lists the sections first and jumps to one, the booking tools under them", async ({ page, context }, testInfo) => {
-    test.skip(testInfo.project.name !== "phone", "the full-screen menu is the phone and tablet menu");
+    test.skip(testInfo.project.name !== "phone", "the menu panel is for phones and tablets");
     const slug = requireSlug();
     session = await startSession(page, context);
     await page.goto(`/${slug}`);
     await page.getByRole("button", { name: T.common.menu, exact: true }).click();
     const menu = page.getByRole("dialog");
+    await expect(menu.getByRole("heading", { name: T.bookingMenu.myBooking })).toBeVisible();
     await expect(menu.getByRole("link", { name: T.bookingMenu.checkInOut })).toBeVisible();
+    // A panel over the page, not a blank screen (owner, 2026-12-27): a tap on the dimmed page below it closes it.
+    const box = (await menu.boundingBox())!;
+    const screen = page.viewportSize()!;
+    expect(box.y + box.height).toBeLessThan(screen.height - 40);
+    await page.touchscreen.tap(screen.width / 2, screen.height - 20);
+    await expect(menu).toBeHidden();
+    await page.getByRole("button", { name: T.common.menu, exact: true }).click();
     await menu.getByRole("link", { name: T.landing.nav.houses, exact: true }).click();
     await expect(menu).toBeHidden();
     await expect(page.locator("#rooms h2")).toBeInViewport();
+  });
+
+  test("the phone menu on the booking page opens the pay-later dialog, and keeps the menu closed behind it", async ({ page, context }, testInfo) => {
+    test.skip(testInfo.project.name !== "phone", "the menu panel is for phones and tablets");
+    const slug = requireSlug();
+    session = await startSession(page, context);
+    await page.goto(`/${slug}/book`);
+    await page.getByRole("button", { name: T.bookingMenu.aria, exact: true }).click();
+    const menu = page.getByRole("dialog");
+    await expect(menu.getByRole("link", { name: T.landing.viewDetails, exact: true })).toBeVisible();
+    const resume = menu.getByRole("button", { name: T.bookingMenu.resumeBooking, exact: true });
+    test.skip((await resume.count()) === 0, "this host keeps no unpaid bookings");
+    await resume.click();
+    await expect(page.getByRole("dialog").getByRole("textbox").first()).toBeVisible();
+    // Not getByRole: a menu left open behind the dialog is aria-hidden, so it would not be counted.
+    await expect(page.locator('[role="dialog"]')).toHaveCount(1);
   });
 
   // Re-critique 2026-12-16 (F10): where the place is first appeared about 1,850px down. Since the redesign of
