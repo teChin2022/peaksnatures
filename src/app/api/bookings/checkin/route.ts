@@ -3,6 +3,7 @@ import { createServiceRoleClient } from "@/lib/supabase/server";
 import { after } from "next/server";
 import { revalidateTag } from "next/cache";
 import { logEvent, EventType } from "@/lib/history-log";
+import { billingTodayStr } from "@/lib/billing-dates";
 
 /**
  * POST /api/bookings/checkin
@@ -69,6 +70,15 @@ export async function POST(request: NextRequest) {
     if (booking.status !== "confirmed" && booking.status !== "completed") {
       return NextResponse.json(
         { error: "INVALID_STATUS", message: "Booking must be confirmed to check in/out" },
+        { status: 400 }
+      );
+    }
+
+    // The page greys the button until the day, but only here is it enforced: a stay
+    // checked out before it starts is "completed", which frees its nights for resale.
+    if (booking.check_in > billingTodayStr()) {
+      return NextResponse.json(
+        { error: "NOT_STARTED", message: "Check-in opens on the check-in date" },
         { status: 400 }
       );
     }
