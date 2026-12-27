@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "./route";
 import { createSupabaseMock, type QueryResponse, type SupabaseMockOptions } from "../../../../../test/helpers/supabase";
 import { makeRequest, readJson } from "../../../../../test/helpers/request";
@@ -175,6 +175,35 @@ describe("POST /api/bookings/checkin", () => {
       await runAfter();
 
       expect(h.logEvent).toHaveBeenCalledWith(expect.objectContaining({ entityId: BOOKING_ID }));
+    });
+  });
+
+  // A stay checked out before it began became "completed", which stops holding its nights: they sold twice.
+  describe("before the stay starts", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-05-31T16:59:00Z")); // 23:59 on 31 May in Bangkok; the stay starts on 1 June
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([
+      ["check-in", "checkin", {}],
+      ["check-out", "checkout", { checked_in_at: "2026-05-30T03:00:00Z" }],
+    ])("refuses %s and writes nothing", async (_label, action, over) => {
+      const supabase = mockClient({ data: booking(over) });
+
+      const { status, body } = await readJson(await post({ booking_id: BOOKING_ID, guest_email: EMAIL, action }));
+      expect(status).toBe(400);
+      expect(body).toMatchObject({ error: "NOT_STARTED" });
+      expect(supabase.from).toHaveBeenCalledTimes(1);
+      expect(h.revalidateTag).not.toHaveBeenCalled();
+    });
+
+    it("opens at midnight in Bangkok, while UTC is still on the day before", async () => {
+      vi.setSystemTime(new Date("2026-05-31T17:00:00Z"));
+      expect((await post({ booking_id: BOOKING_ID, guest_email: EMAIL, action: "checkin" })).status).toBe(200);
     });
   });
 
