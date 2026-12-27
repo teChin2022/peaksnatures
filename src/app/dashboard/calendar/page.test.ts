@@ -28,7 +28,7 @@ const ROOMS = [
 ];
 const stay = (id: string, over: Record<string, unknown> = {}) => ({
   id, group_id: null, room_id: "r1", guest_name: "Nok Dee", guest_phone: "0812345678", check_in: "2026-11-20", check_out: "2026-11-22",
-  num_guests: 2, total_price: 3000, discount_amount: 0, amount_paid: 3000, payment_type: "full", status: "confirmed", checked_in_at: null,
+  num_guests: 2, total_price: 3000, discount_amount: 0, amount_paid: 3000, payment_type: "full", status: "confirmed", checked_in_at: null, checked_out_at: null,
   booking_source: "guest", easyslip_verified: true, payment_slip_hash: "x", payment_slip_url: null, ...over,
 });
 const block = (date: string, room_id: string | null = null, reason: string | null = "repair") => ({ id: `${room_id}-${date}`, room_id, date, reason });
@@ -150,6 +150,21 @@ describe("CalendarPage: what a night shows", () => {
     await open({ stays: [...both, stay("b3", { check_in: "2026-11-18", check_out: "2026-11-19" })] });
     expect(button("freeNight Bamboo 18 Nov")).toBeUndefined();
     expect(container.textContent).toContain("18full");
+  });
+
+  it("frees the nights after a guest left early, so the next booking does not look like a double one", async () => {
+    const early = stay("b1", { check_in: "2026-11-10", check_out: "2026-11-20", status: "completed", checked_in_at: "2026-11-10T07:00:00Z", checked_out_at: "2026-11-12T04:00:00Z" });
+    await open({ stays: [early] });
+    expect(button("freeNight Stream 17 Nov")).toBeTruthy();
+    expect(client.builderFor("bookings").select).toHaveBeenCalledWith(expect.stringContaining("checked_out_at"));
+    await act(async () => root.unmount());
+    root = createRoot(container);
+
+    await open({ stays: [early, stay("b2", { guest_name: "Ek Chai", check_in: "2026-11-13", check_out: "2026-11-15" })] });
+    await press("prevWeek");
+    // One line for the house: the two stays follow each other.
+    expect(new Set([...house("Stream")!.querySelectorAll<HTMLElement>("button[id^=stay-]")].map((bar) => bar.style.gridRow)).size).toBe(1);
+    expect(house("Stream")!.querySelectorAll("button[id^=stay-]")).toHaveLength(2);
   });
 
   it("still shows a booking whose house is gone", async () => {

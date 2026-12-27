@@ -7,6 +7,7 @@ import { fmtDate } from "@/lib/format-date";
 import { slipUploadPath } from "@/lib/slip-upload";
 import NextImage from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { motion, AnimatePresence, useInView, useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -166,6 +167,7 @@ export function BookingSection({
   const hostMode = guestBookingModeOf(host);
   const normalEnabled = allowsNormal(hostMode);
   const quickEnabled = allowsQuick(hostMode);
+  const router = useRouter();
   const [step, setStep] = useState<BookingStep>("dates");
   const [showConfirmedModal, setShowConfirmedModal] = useState(false);
   const sectionRef = useRef<HTMLElement>(null);
@@ -810,6 +812,11 @@ export function BookingSection({
               .then((d) => { if (d.bookedRanges) setLiveBookedRanges(d.bookedRanges); })
               .catch(() => {});
             setStep("dates");
+          } else if (failure.payload?.error === "DATES_BLOCKED") {
+            toast.error(t("errorDatesUnavailable"));
+            // Closed nights come with the page, not from the availability route.
+            router.refresh();
+            setStep("dates");
           } else {
             setShowHeldModal(true);
           }
@@ -1129,6 +1136,8 @@ export function BookingSection({
       if (host.bank_account_number) {
         verifyForm.append("expected_receiver_bank", host.bank_account_number);
       }
+      // Keeps this guest's hold from running out while the slip is checked.
+      verifyForm.append("session_id", uploadSessionId);
 
       const verifyRes = await fetch("/api/verify-slip", {
         method: "POST",

@@ -103,6 +103,33 @@ describe("POST /api/verify-slip", () => {
     );
   });
 
+  // 2026-12-27: a slip sent in the last seconds is checked for up to 45s, and the hold ran out meanwhile.
+  it("keeps the guest's live hold for two more minutes while the slip is checked, never shortening it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-27T10:00:00Z"));
+    try {
+      const supabase = mockClient();
+      await post({ session_id: "session-abc" });
+
+      const hold = supabase.builderFor("booking_holds");
+      expect(hold.update).toHaveBeenCalledWith({ expires_at: "2026-12-27T10:02:00.000Z" });
+      expect(hold.eq).toHaveBeenCalledWith("session_id", "session-abc");
+      expect(hold.gt).toHaveBeenCalledWith("expires_at", "2026-12-27T10:00:00.000Z"); // still live
+      expect(hold.lt).toHaveBeenCalledWith("expires_at", "2026-12-27T10:02:00.000Z"); // and about to end
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("still checks the slip when the hold cannot be kept, and touches no hold for a slip that has none", async () => {
+    mockClient({ tables: { ...noDuplicates(), booking_holds: { error: { message: "timeout" } } } });
+    await expect(readJson(await post({ session_id: "session-abc" }))).resolves.toMatchObject({ status: 200, body: { verified: true } });
+
+    const supabase = mockClient();
+    await post();
+    expect(supabase.calls.some((c) => c.table === "booking_holds")).toBe(false);
+  });
+
   it("records nothing for a slip EasySlip flags as reused", async () => {
     const supabase = mockClient();
     callEasySlipV2.mockResolvedValue(easySlipSuccess({ isDuplicate: true }));

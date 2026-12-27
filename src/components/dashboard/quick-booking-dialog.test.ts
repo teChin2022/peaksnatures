@@ -133,6 +133,12 @@ describe("QuickBookingDialog: a refused booking", () => {
     expect(datesError()?.querySelector("a")?.getAttribute("href")).toBe("/dashboard/calendar");
   });
 
+  it("says a guest has asked to move to these nights, not that the booking failed", async () => {
+    await submitAndGet({ status: 409, body: { error: "DATES_REQUESTED" } });
+    expect(datesError()?.textContent).toBe("qbDatesRequestedqbNothingSaved");
+    expect(h.toastError).not.toHaveBeenCalled();
+  });
+
   it("marks a bad phone number on its field and sends nothing", async () => {
     await submitAndGet({ status: 201, body: {} }, "08123");
     expect(document.getElementById("qb-phone-error")?.textContent).toBe("qbPhoneInvalid");

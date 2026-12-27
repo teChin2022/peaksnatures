@@ -912,6 +912,7 @@
     "qbDatesClosed": "{house} is closed on some of these dates.",
     "qbOpenCalendar": "Open them in the calendar",
     "qbDatesHeld": "A guest is booking {house} on these dates right now. Try again later or pick another house.",
+    "qbDatesRequested": "A guest has asked to move to {house} on these dates. Approve or decline that request first.",
     "qbLegendTaken": "Taken (booked or closed)",
     "qbAvailabilityFailed": "Couldn't load taken dates. They're still checked when you save.",
     "qbPhoneInvalid": "Enter 8–15 digits; start a foreign number with +.",

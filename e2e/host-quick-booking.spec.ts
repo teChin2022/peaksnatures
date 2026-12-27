@@ -165,6 +165,30 @@ test("quick booking: two houses go in one save, then the form is ready for the n
   await expect(dialog).toHaveCount(0);
 });
 
+// 2026-12-27: a guest's waiting date change was ignored, and the nights they may have paid for went to someone else.
+test("quick booking: nights a guest has asked to move to are refused, and the form says to answer that request", async ({ page }) => {
+  await page.route(/\/rest\/v1\/bookings\?select=room_id%2Ccheck_in%2Ccheck_out/, (route) =>
+    route.fulfill({ contentType: "application/json", body: "[]" }));
+  await page.route(/\/rest\/v1\/blocked_dates/, (route) => route.fulfill({ contentType: "application/json", body: "[]" }));
+  await session!.stubWrite("POST", /\/api\/bookings\/quick$/, () => ({ status: 409, body: { error: "DATES_REQUESTED" } }));
+
+  await openDashboard(page, "/dashboard/bookings");
+  await page.getByRole("button", { name: D.quickBooking }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("checkbox").first().check();
+  await pickFreeStay(page, dialog);
+  await dialog.locator("#qb-name").fill("E2E ทดสอบ");
+  await dialog.locator("#qb-phone").fill("0812345678");
+  await dialog.getByRole("button", { name: SAVE }).click();
+
+  const error = dialog.locator("#qb-dates-error");
+  await expect(error).toBeInViewport({ ratio: 1 });
+  await expect(error).toContainText(D.qbDatesRequested.split("{house} ")[1]);
+  await expect(error).toContainText(D.qbNothingSaved);
+  // What the host typed is still there for after they have answered.
+  await expect(dialog.locator("#qb-name")).toHaveValue("E2E ทดสอบ");
+});
+
 const C = T.dashboardCalendar;
 
 /** A free night of the calendar's rows: its button, house and date. */
@@ -250,6 +274,36 @@ test("calendar: a house's nights are blocked with a reason, then opened again", 
     { key: "POST /api/blocked-dates", body: { ...nights, reason: "ซ่อมหลังคา" } },
     { key: "DELETE /api/blocked-dates", body: nights },
   ]);
+});
+
+// 2026-12-27: every booked night stayed on the calendar, so the next booking looked like a double one.
+test("calendar: the nights after a guest left early are free again", async ({ page }) => {
+  // A stay booked from two days ago for ten nights, whose guest left today, in the test host's first house.
+  let house = "";
+  await page.route(/\/rest\/v1\/rooms\?/, async (route) => {
+    const response = await route.fetch();
+    const rooms = (await response.json()) as { id: string; is_active?: boolean }[];
+    if (Array.isArray(rooms)) house ||= (rooms.find((r) => r.is_active) ?? rooms[0])?.id ?? "";
+    await route.fulfill({ response, json: rooms });
+  });
+  await page.route(/\/rest\/v1\/blocked_dates/, (route) => route.fulfill({ contentType: "application/json", body: "[]" }));
+  await page.route(/\/rest\/v1\/bookings\?.*checked_out_at/, async (route) => {
+    await expect.poll(() => house).not.toBe("");
+    await route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify([{
+        id: "e2e-early", group_id: null, room_id: house, guest_name: "E2E ออกก่อน", guest_phone: "0812345678", check_in: bangkokDay(-2), check_out: bangkokDay(8),
+        num_guests: 2, total_price: 10000, discount_amount: 0, amount_paid: 10000, payment_type: "full", status: "completed", checked_in_at: `${bangkokDay(-2)}T07:00:00Z`,
+        checked_out_at: `${bangkokDay()}T00:30:00Z`, booking_source: "walk_in", easyslip_verified: false, payment_slip_hash: null, payment_slip_url: null,
+      }]),
+    });
+  });
+
+  await openDashboard(page, "/dashboard/calendar");
+  await expect.poll(() => house).not.toBe("");
+  for (const night of [bangkokDay(), bangkokDay(1)]) await expect(page.locator(`button[id="night-${house}-${night}-0"]`)).toBeVisible();
+  await page.getByRole("button", { name: C.prevWeek }).click();
+  await expect(page.locator("#stay-e2e-early")).toBeVisible();
 });
 
 test("calendar: a booking's bar opens that booking on the bookings page", async ({ page }) => {

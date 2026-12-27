@@ -180,6 +180,36 @@ describe("POST /api/bookings/change-dates/approve: another guest on the payment 
     expect((await approve()).status).toBe(200);
   });
 
+  it("changes nothing when it cannot tell whether a guest is paying", async () => {
+    const supabase = signIn(h, {
+      rpc: { approve_date_change_atomic: {} },
+      tables: {
+        date_change_requests: { data: { ...REQUEST, new_room_id: "room-b" } },
+        bookings: { data: { ...BOOKING, room_id: "room-a" } },
+        homestays: { data: { id: "hs-1", hosts: { id: "host-1", user_id: "user-1", name: "Peaks", plan_type: "free" } } },
+        rooms: { data: { quantity: 1 } },
+        booking_holds: { error: { message: "timeout" } },
+      },
+    });
+    expect((await approve()).status).toBe(500);
+    expect(supabase.rpc).not.toHaveBeenCalled();
+  });
+
+  // The host picks between two requests for the same nights by approving one.
+  it("approves one of two requests for the same nights", async () => {
+    signIn(h, {
+      rpc: { approve_date_change_atomic: {} },
+      tables: {
+        date_change_requests: { data: { ...REQUEST, new_room_id: "room-b" }, count: 1 },
+        bookings: [{ data: { ...BOOKING, room_id: "room-a" } }, { count: 0 }],
+        homestays: { data: { id: "hs-1", hosts: { id: "host-1", user_id: "user-1", name: "Peaks", plan_type: "free" } } },
+        rooms: { data: { quantity: 1 } },
+        booking_holds: { count: 0 },
+      },
+    });
+    expect((await approve()).status).toBe(200);
+  });
+
   it("approves when nobody is paying", async () => {
     heldClient({ holds: 0 });
     expect((await approve()).status).toBe(200);

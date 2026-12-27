@@ -346,6 +346,21 @@ describe("POST /api/bookings/quick", () => {
       expect((await post(body())).status).toBe(409);
     });
 
+    // 2026-12-27: the guest may already have paid the difference for the nights they asked to move to.
+    it("refuses nights another guest is waiting to move to, before writing anything", async () => {
+      const supabase = mockClient({ tables: tables({ date_change_requests: { count: 1 }, bookings: { count: 0 } }) });
+      const { status, body: result } = await readJson(await post(body()));
+      expect(status).toBe(409);
+      expect(result).toMatchObject({ error: "DATES_REQUESTED", room_id: ROOM_ID });
+      expect(supabase.rpc).not.toHaveBeenCalled();
+    });
+
+    it("saves nothing when it cannot tell whether a guest is paying", async () => {
+      const supabase = mockClient({ tables: tables({ booking_holds: { error: { message: "timeout" } } }) });
+      expect((await post(body())).status).toBe(500);
+      expect(supabase.rpc).not.toHaveBeenCalled();
+    });
+
     it("skips the hold check entirely when nothing is held", async () => {
       const supabase = mockClient({ tables: tables({ booking_holds: { count: 0 } }) });
       await post(body());

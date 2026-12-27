@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildAvailabilityLookup } from "@/lib/booking-dates";
-import { blockRuns, covers, dayAfter, freeLine, monthSpan, nightState, nightsOf, overlaps, pickNight, shortName, stayLines, type BlockedDate } from "./timeline";
+import { blockRuns, covers, dayAfter, endWhenLeft, freeLine, monthSpan, nightState, nightsOf, overlaps, pickNight, shortName, stayLines, type BlockedDate } from "./timeline";
 
 const span = (from: string, to: string) => ({ from, to });
 const stay = (id: string, check_in: string, check_out: string) => ({ id, check_in, check_out });
@@ -35,6 +35,27 @@ describe("stayLines", () => {
 
   it("never drops a stay, even past the house's units", () => {
     expect(stayLines(["a", "b", "c"].map((id) => stay(id, "2026-12-26", "2026-12-27"))).map((s) => s.line)).toEqual([0, 1, 2]);
+  });
+});
+
+// 2026-12-27: a guest who left early kept every booked night on the calendar, so the next booking looked like a double one.
+describe("endWhenLeft", () => {
+  const left = (checked_out_at: string | null, status = "completed") => endWhenLeft({ ...stay("a", "2027-01-10", "2027-01-15"), status, checked_out_at }).check_out;
+
+  it("ends a stay on the day the guest checked out, by Bangkok's calendar", () => {
+    expect(left("2027-01-12T03:00:00Z")).toBe("2027-01-12");
+    expect(left("2027-01-11T17:30:00Z")).toBe("2027-01-12"); // 00:30 on the 12th in Bangkok
+  });
+
+  it("keeps one night for a guest who left on the day they came, so the booking stays on the calendar", () => {
+    expect(left("2027-01-10T09:00:00Z")).toBe("2027-01-11");
+    expect(left("2027-01-02T09:00:00Z")).toBe("2027-01-11");
+  });
+
+  it("never makes a stay longer, and leaves one still going, or ended by the host, as booked", () => {
+    expect(left("2027-01-16T03:00:00Z")).toBe("2027-01-15");
+    expect(left(null)).toBe("2027-01-15");
+    expect(left("2027-01-12T03:00:00Z", "confirmed")).toBe("2027-01-15");
   });
 });
 

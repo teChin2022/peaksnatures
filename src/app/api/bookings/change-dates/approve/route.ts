@@ -6,7 +6,7 @@ import { sendDateChangeEmailToGuest } from "@/lib/notifications";
 import type { Booking, Homestay, Host, Room } from "@/types/database";
 import { logEvent, EventType } from "@/lib/history-log";
 import { canActForHost } from "@/lib/host-access";
-import { isHeldByGuests } from "@/lib/booking-holds";
+import { guestClaim } from "@/lib/booking-holds";
 import { rebillAfterDateChange } from "../rebill";
 
 export async function POST(req: NextRequest) {
@@ -111,7 +111,8 @@ export async function POST(req: NextRequest) {
     if (targetRoomId) {
       const { data: roomRow } = await supabase.from("rooms").select("quantity").eq("id", targetRoomId).single();
       const quantity = (roomRow as { quantity: number } | null)?.quantity || 1;
-      if (await isHeldByGuests(supabase, targetRoomId, quantity, dcr.new_check_in, dcr.new_check_out, booking.id)) {
+      // Another waiting request does not stop this one: the host is choosing between them.
+      if ((await guestClaim(supabase, targetRoomId, quantity, dcr.new_check_in, dcr.new_check_out, booking.id)) === "hold") {
         return NextResponse.json(
           { error: "DATES_HELD", message: "Another guest is booking these dates right now" },
           { status: 409 }
