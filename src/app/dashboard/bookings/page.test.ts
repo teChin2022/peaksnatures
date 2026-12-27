@@ -16,6 +16,7 @@ vi.mock("@/lib/history-log-client", () => ({ logClientEvent: h.logClientEvent })
 
 import { createSupabaseMock } from "../../../../test/helpers/supabase";
 import BookingsPage from "./page";
+import { toast } from "sonner";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -463,6 +464,18 @@ describe("BookingsPage: the open booking", () => {
     expect(posts("/api/bookings/change-dates/approve")).toEqual([{ request_id: "dcr-1" }]);
     expect(h.logClientEvent).not.toHaveBeenCalled();
     expect(tabText("pending")).toBe("pending1");
+  });
+
+  it("says another guest is paying for the dates, and keeps the request waiting", async () => {
+    screenIs(true);
+    answerWith(false, { error: "DATES_HELD" });
+    const error = vi.spyOn(toast, "error");
+    await render();
+    await openRow("d-old");
+    await press("dateChangeApprove");
+    await act(async () => [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((b) => b.textContent === "dateChangeApprove")!.click());
+    expect(error).toHaveBeenCalledWith("dateChangeDatesHeld");
+    expect(tabText("pending")).toBe("pending2");
   });
 
   it("rejects a date change with no reason when none was typed", async () => {

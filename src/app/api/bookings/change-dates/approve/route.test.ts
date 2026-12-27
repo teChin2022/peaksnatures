@@ -139,6 +139,53 @@ describe("POST /api/bookings/change-dates/approve — commission", () => {
   });
 });
 
+// 2026-12-27: an approval took the nights from a guest who was paying for them, and their slip bought nothing.
+describe("POST /api/bookings/change-dates/approve: another guest on the payment page", () => {
+  const heldClient = ({ holds = 1, booked = 0, quantity = 1, newRoom = "room-b" as string | null } = {}) =>
+    signIn(h, {
+      rpc: { approve_date_change_atomic: {} },
+      tables: {
+        date_change_requests: { data: { ...REQUEST, new_room_id: newRoom } },
+        bookings: [{ data: { ...BOOKING, room_id: "room-a" } }, { count: booked }],
+        homestays: { data: { id: "hs-1", hosts: { id: "host-1", user_id: "user-1", name: "Peaks", plan_type: "free" } } },
+        rooms: { data: { quantity } },
+        booking_holds: { count: holds },
+      },
+    });
+
+  it("waits for that guest instead of taking the last house", async () => {
+    const supabase = heldClient();
+    const { status, body } = await readJson(await approve());
+    expect(status).toBe(409);
+    expect(body).toMatchObject({ error: "DATES_HELD" });
+    expect(supabase.rpc).not.toHaveBeenCalled();
+    expect(h.revalidateTag).not.toHaveBeenCalled();
+
+    const holds = supabase.builderFor("booking_holds");
+    expect(holds.eq).toHaveBeenCalledWith("room_id", "room-b");
+    expect(holds.lt).toHaveBeenCalledWith("check_in", "2026-11-08");
+    expect(holds.gt).toHaveBeenCalledWith("check_out", "2026-11-05");
+    // The booking being moved must not count against itself.
+    expect(supabase.builderFor("bookings", 1).neq).toHaveBeenCalledWith("id", "bk-1");
+  });
+
+  it("checks the booking's own house when only the dates change", async () => {
+    const supabase = heldClient({ newRoom: null });
+    expect((await approve()).status).toBe(409);
+    expect(supabase.builderFor("booking_holds").eq).toHaveBeenCalledWith("room_id", "room-a");
+  });
+
+  it("approves when the house type still has one free", async () => {
+    heldClient({ quantity: 2 });
+    expect((await approve()).status).toBe(200);
+  });
+
+  it("approves when nobody is paying", async () => {
+    heldClient({ holds: 0 });
+    expect((await approve()).status).toBe(200);
+  });
+});
+
 // Staff logins (migration 081): user-1 is not the owner here, only a staff row can let it in.
 describe("POST /api/bookings/change-dates/approve: staff", () => {
   const staffClient = (staffRow: unknown) =>

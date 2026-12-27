@@ -68,8 +68,8 @@ interface QuickBookingDialogProps {
   defaultRoomId?: string;
 }
 
-interface Availability {
-  booked: { room_id: string | null; check_in: string; check_out: string }[];
+export interface Availability {
+  booked: { id: string; room_id: string | null; check_in: string; check_out: string }[];
   blocked: { homestay_id: string; room_id: string | null; date: string }[];
   quantity: Record<string, number>;
 }
@@ -81,13 +81,13 @@ type DatesError = "DATES_UNAVAILABLE" | "DATES_BLOCKED" | "DATES_HELD";
  * availability route is cached for 60s). Null when a read fails: the route
  * still checks the dates on submit.
  */
-async function fetchAvailability(homestayIds: string[], roomIds: string[]): Promise<Availability | null> {
+export async function fetchAvailability(homestayIds: string[], roomIds: string[]): Promise<Availability | null> {
   const supabase = createClient();
   const today = billingTodayStr();
   const [booked, blocked, rooms] = await Promise.all([
     supabase
       .from("bookings")
-      .select("room_id, check_in, check_out")
+      .select("room_id, check_in, check_out, id")
       .in("room_id", roomIds)
       .in("status", ["pending", "confirmed", "verified"])
       .gte("check_out", today),

@@ -549,7 +549,9 @@ export function BookingSearchView({ mode, homestayId, homestaySlug, promptpayId,
     try {
       const availRes = await fetch(`/api/bookings/availability?homestay_id=${homestayId}`, { cache: "no-store" });
       const availData = await availRes.json();
-      const bookedRanges: { id: string; room_id: string | null; check_in: string; check_out: string }[] = availData.bookedRanges || [];
+      const allRanges: { id: string; room_id: string | null; check_in: string; check_out: string }[] = availData.bookedRanges || [];
+      // The guest's own nights are free for them: they are moving out of those.
+      const bookedRanges = allRanges.filter((b) => b.id !== booking.id);
 
       const supabase = createClient();
       const { data: blockedRows } = await supabase
@@ -981,7 +983,16 @@ export function BookingSearchView({ mode, homestayId, homestaySlug, promptpayId,
     );
   };
 
+  // The server refuses a request that changes nothing.
+  const isSameStay = (booking: SearchResult, range: DateRange | undefined) =>
+    !!range?.from &&
+    !!range.to &&
+    format(range.from, "yyyy-MM-dd") === booking.check_in &&
+    format(range.to, "yyyy-MM-dd") === booking.check_out &&
+    (!dcSelectedRoomId || dcSelectedRoomId === booking.room_id);
+
   const renderChangeForm = (booking: SearchResult) => {
+    const sameStay = isSameStay(booking, dateRange);
     const price = dateChangePriceInfo;
     const mustPay = price !== null && dcEffectiveAdditional > 0;
     const cheaper = price !== null && dcEffectiveAdditional === 0 && price.price_difference < 0;
@@ -999,7 +1010,7 @@ export function BookingSearchView({ mode, homestayId, homestaySlug, promptpayId,
           type="button"
           className={`${TOOL_PRIMARY} ${payPanel ? "py-3 leading-snug sm:flex-1" : "px-3!"}`}
           onClick={() => handleDateChangeSubmit(booking)}
-          disabled={submittingDateChange || dcPreviewLoading || !isDcRangeValid || (mustPay && !dateChangeSlipFile && !dcPhoneSlipReceived) || (cheaper && !noRefundConfirmed)}
+          disabled={submittingDateChange || dcPreviewLoading || !isDcRangeValid || sameStay || (mustPay && !dateChangeSlipFile && !dcPhoneSlipReceived) || (cheaper && !noRefundConfirmed)}
         >
           {submittingDateChange && <Loader2 aria-hidden className="size-[18px] shrink-0 animate-spin" />}
           {mustPay ? t("dcConfirmPaySubmit", { amount: dcEffectiveAdditional.toLocaleString() }) : t("submitDateChange")}
@@ -1078,7 +1089,7 @@ export function BookingSearchView({ mode, homestayId, homestaySlug, promptpayId,
                 setDateChangePriceInfo(null);
                 clearDcSlip();
                 setNoRefundConfirmed(false);
-                if (!blocker && range?.from && range?.to && range.to > range.from) {
+                if (!blocker && range?.from && range?.to && range.to > range.from && !isSameStay(booking, range)) {
                   fetchDcPreview(booking, range.from, range.to);
                 } else {
                   dcPreviewSeq.current += 1;
@@ -1118,6 +1129,8 @@ export function BookingSearchView({ mode, homestayId, homestaySlug, promptpayId,
                   <p className="text-[15px] font-bold text-ink">{fmtStayArrow(stay.from, stay.to, locale, { year: false })}</p>
                 </div>
               </div>
+
+              {sameStay && <p role="status" className="text-sm leading-relaxed text-ink-2"><KeepWords>{t("dcSameStay")}</KeepWords></p>}
 
               {dcPreviewLoading && (
                 <p role="status" className="flex items-center gap-2 text-sm text-ink-2">

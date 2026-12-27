@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useTranslations, useLocale } from "next-intl";
 import { format, parseISO, startOfToday, addMonths } from "date-fns";
 import { th as thLocale } from "date-fns/locale";
@@ -27,9 +27,13 @@ import { Calendar } from "@/components/ui/calendar";
 import { toast } from "sonner";
 import { fmtDate } from "@/lib/format-date";
 import { hostErrorKey } from "@/lib/host-error";
+import { firstUnavailableNight, makeStayDisabledMatcher, unavailableNightsForRoom } from "@/lib/booking-dates";
+import { BOOKED_DAY_MODIFIER, CalendarLegend, LEGEND_SWATCH } from "@/components/booking/calendar-legend";
+import { fetchAvailability, type Availability } from "@/components/dashboard/quick-booking-dialog";
 
 export interface ChangeQuickBookingTarget {
   id: string;
+  homestay_id: string;
   room_id: string | null;
   check_in: string;
   check_out: string;
@@ -76,6 +80,34 @@ export function ChangeQuickBookingDialog({
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [checkOutOpen, setCheckOutOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  // null while loading, "failed" when a read failed: the route still checks the dates on save
+  const [availability, setAvailability] = useState<Availability | "failed" | null>(null);
+
+  const roomIdsKey = rooms.map((r) => r.id).join(",");
+  const reloadAvailability = useCallback(
+    () =>
+      fetchAvailability([booking.homestay_id], roomIdsKey.split(",")).then(
+        (a) => setAvailability(a ?? "failed"),
+        () => setAvailability("failed"),
+      ),
+    [booking.homestay_id, roomIdsKey],
+  );
+  useEffect(() => {
+    if (roomIdsKey) void reloadAvailability();
+  }, [roomIdsKey, reloadAvailability]);
+
+  // Nights the chosen house can't take. The booking's own don't count: it is the one moving.
+  const avail = availability && availability !== "failed" ? availability : null;
+  const unavailable = avail
+    ? unavailableNightsForRoom(
+        roomId,
+        avail.quantity[roomId] ?? 1,
+        avail.booked.filter((b) => b.id !== booking.id),
+        avail.blocked,
+      )
+    : new Set<string>();
+  const isTaken = (date: Date) => unavailable.has(format(date, "yyyy-MM-dd"));
+  const takenNight = checkIn && checkOut ? firstUnavailableNight(unavailable, checkIn, checkOut) : null;
 
   const nights =
     checkIn && checkOut
@@ -88,7 +120,7 @@ export function ChangeQuickBookingDialog({
   const priceNum = parseInt(price, 10);
   const priceValid = price !== "" && Number.isInteger(priceNum) && priceNum >= 0;
   const balance = priceValid ? Math.max(0, priceNum - booking.amount_paid) : 0;
-  const canSubmit = Boolean(roomId && nights > 0 && changed && priceValid);
+  const canSubmit = Boolean(roomId && nights > 0 && changed && priceValid && !takenNight);
   // The route moves a booking; it does not reprice one that stays put.
   const priceOnly = !changed && priceValid && priceNum !== booking.total_price;
 
@@ -120,6 +152,7 @@ export function ChangeQuickBookingDialog({
               ? th(hostKey)
               : t("changeBookingFailed"),
         );
+        if (dateKey) void reloadAvailability();
         return;
       }
       toast.success(t("changeBookingSuccess"));
@@ -131,6 +164,12 @@ export function ChangeQuickBookingDialog({
       setSaving(false);
     }
   };
+
+  const pickerLegend = (
+    <div className="border-t px-3 py-2">
+      <CalendarLegend className="justify-start" items={[{ swatch: LEGEND_SWATCH.full, label: t("qbLegendTaken") }]} />
+    </div>
+  );
 
   return (
     <Dialog open={open} onOpenChange={(o) => !saving && onOpenChange(o)}>
@@ -162,7 +201,7 @@ export function ChangeQuickBookingDialog({
               <Label htmlFor="cb-checkin">{t("checkInLabel")}</Label>
               <Popover open={checkInOpen} onOpenChange={setCheckInOpen}>
                 <PopoverTrigger asChild>
-                  <Button id="cb-checkin" aria-label={`${t("checkInLabel")}: ${checkIn ? fmtDate(checkIn, "d MMM yyyy", locale) : t("qbNotChosen")}`} variant="outline" className="w-full justify-start border-input text-left font-normal">
+                  <Button id="cb-checkin" aria-describedby={takenNight ? "cb-dates-error" : undefined} aria-label={`${t("checkInLabel")}: ${checkIn ? fmtDate(checkIn, "d MMM yyyy", locale) : t("qbNotChosen")}`} variant="outline" className="w-full justify-start border-input text-left font-normal">
                     <CalendarIcon className="mr-2 h-4 w-4 text-earth-600" />
                     {checkIn ? fmtDate(checkIn, "d MMM yyyy", locale) : <span className="text-earth-600">—</span>}
                   </Button>
@@ -175,14 +214,17 @@ export function ChangeQuickBookingDialog({
                     onSelect={(d) => {
                       setCheckIn(d);
                       setCheckInOpen(false);
-                      if (d && checkOut && d >= checkOut) setCheckOut(undefined);
+                      if (d && checkOut && (d >= checkOut || firstUnavailableNight(unavailable, d, checkOut))) setCheckOut(undefined);
                     }}
                     locale={locale === "th" ? thLocale : undefined}
                     captionLayout="dropdown"
                     startMonth={startOfToday()}
                     endMonth={addMonths(startOfToday(), 24)}
-                    disabled={(date) => date < today}
+                    disabled={[{ before: today }, makeStayDisabledMatcher(unavailable, null)]}
+                    modifiers={{ booked: isTaken }}
+                    modifiersClassNames={{ booked: BOOKED_DAY_MODIFIER }}
                   />
+                  {pickerLegend}
                 </PopoverContent>
               </Popover>
             </div>
@@ -190,7 +232,7 @@ export function ChangeQuickBookingDialog({
               <Label htmlFor="cb-checkout">{t("checkOutLabel")}</Label>
               <Popover open={checkOutOpen} onOpenChange={setCheckOutOpen}>
                 <PopoverTrigger asChild>
-                  <Button id="cb-checkout" aria-label={`${t("checkOutLabel")}: ${checkOut ? fmtDate(checkOut, "d MMM yyyy", locale) : t("qbNotChosen")}`} variant="outline" className="w-full justify-start border-input text-left font-normal">
+                  <Button id="cb-checkout" aria-describedby={takenNight ? "cb-dates-error" : undefined} aria-label={`${t("checkOutLabel")}: ${checkOut ? fmtDate(checkOut, "d MMM yyyy", locale) : t("qbNotChosen")}`} variant="outline" className="w-full justify-start border-input text-left font-normal">
                     <CalendarIcon className="mr-2 h-4 w-4 text-earth-600" />
                     {checkOut ? fmtDate(checkOut, "d MMM yyyy", locale) : <span className="text-earth-600">—</span>}
                   </Button>
@@ -208,8 +250,15 @@ export function ChangeQuickBookingDialog({
                     captionLayout="dropdown"
                     startMonth={startOfToday()}
                     endMonth={addMonths(startOfToday(), 24)}
-                    disabled={(date) => (checkIn ? date <= checkIn : date <= today)}
+                    // A taken night can still be the check-out: the guest leaves that morning.
+                    disabled={[
+                      (date) => (checkIn ? date <= checkIn : date <= today),
+                      makeStayDisabledMatcher(unavailable, checkIn ?? null),
+                    ]}
+                    modifiers={{ booked: isTaken }}
+                    modifiersClassNames={{ booked: BOOKED_DAY_MODIFIER }}
                   />
+                  {pickerLegend}
                 </PopoverContent>
               </Popover>
             </div>
@@ -217,6 +266,15 @@ export function ChangeQuickBookingDialog({
           {nights > 0 && (
             <p className="text-xs text-brand font-medium -mt-2">{t("nightsCount", { count: nights })}</p>
           )}
+          {takenNight && (
+            <p id="cb-dates-error" role="alert" className="rounded-lg bg-red-50 px-3 py-2.5 text-[13px] font-semibold text-red-800">
+              {t("qbHouseNotFree", {
+                house: rooms.find((r) => r.id === roomId)?.name ?? "",
+                date: fmtDate(parseISO(takenNight), "d MMM yyyy", locale),
+              })}
+            </p>
+          )}
+          {availability === "failed" && <p className="text-xs text-earth-700">{t("qbAvailabilityFailed")}</p>}
 
           <div className="space-y-1.5">
             <Label htmlFor="cb-price">{t("changeBookingPriceLabel")}</Label>

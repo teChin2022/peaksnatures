@@ -7,6 +7,7 @@ import { computeRoomRateTotal, splitProportional } from "@/lib/booking-pricing";
 import { deductCommission } from "@/lib/billing";
 import { getHostAccess } from "@/lib/host-access";
 import { INTL_PHONE_RE } from "@/lib/utils";
+import { isHeldByGuests } from "@/lib/booking-holds";
 
 const houseSchema = z.object({
   room_id: z.string().uuid(),
@@ -38,35 +39,6 @@ const quickBookingSchema = z.object({
     houseSchema.transform((house) => ({ rooms: [house] })),
   ]),
 );
-
-type ServiceClient = ReturnType<typeof createServiceRoleClient>;
-
-/** True when guests at checkout, plus the bookings already there, fill the house for these dates. */
-async function isHeldByGuests(
-  supabase: ServiceClient,
-  roomId: string,
-  quantity: number,
-  checkIn: string,
-  checkOut: string,
-): Promise<boolean> {
-  const { count: holdCount } = await supabase
-    .from("booking_holds")
-    .select("id", { count: "exact", head: true })
-    .eq("room_id", roomId)
-    .lt("check_in", checkOut)
-    .gt("check_out", checkIn)
-    .gt("expires_at", new Date().toISOString());
-  if (!holdCount) return false;
-
-  const { count: bookingCount } = await supabase
-    .from("bookings")
-    .select("id", { count: "exact", head: true })
-    .eq("room_id", roomId)
-    .in("status", ["pending", "confirmed", "verified"])
-    .lt("check_in", checkOut)
-    .gt("check_out", checkIn);
-  return (bookingCount || 0) + holdCount >= quantity;
-}
 
 export async function POST(req: NextRequest) {
   try {

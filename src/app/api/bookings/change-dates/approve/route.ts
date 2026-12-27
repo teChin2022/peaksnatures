@@ -6,6 +6,7 @@ import { sendDateChangeEmailToGuest } from "@/lib/notifications";
 import type { Booking, Homestay, Host, Room } from "@/types/database";
 import { logEvent, EventType } from "@/lib/history-log";
 import { canActForHost } from "@/lib/host-access";
+import { isHeldByGuests } from "@/lib/booking-holds";
 import { rebillAfterDateChange } from "../rebill";
 
 export async function POST(req: NextRequest) {
@@ -102,6 +103,20 @@ export async function POST(req: NextRequest) {
         { error: "HOST_BLOCKED", message: "Please settle billing before approving date changes." },
         { status: 403 }
       );
+    }
+
+    // The RPC checks bookings and blocked dates only. A guest on the payment page holds the
+    // nights for 10 minutes and may already have transferred: approving now would refuse them.
+    const targetRoomId = dcr.new_room_id ?? booking.room_id;
+    if (targetRoomId) {
+      const { data: roomRow } = await supabase.from("rooms").select("quantity").eq("id", targetRoomId).single();
+      const quantity = (roomRow as { quantity: number } | null)?.quantity || 1;
+      if (await isHeldByGuests(supabase, targetRoomId, quantity, dcr.new_check_in, dcr.new_check_out, booking.id)) {
+        return NextResponse.json(
+          { error: "DATES_HELD", message: "Another guest is booking these dates right now" },
+          { status: 409 }
+        );
+      }
     }
 
     // Call atomic RPC to approve
