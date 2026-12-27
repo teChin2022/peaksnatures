@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { ChevronDown, Menu } from "lucide-react";
+import { CalendarCheck, ChevronDown, House, HousePlus, LogIn, MapPin, Menu } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { AnimatePresence, motion } from "motion/react";
 import { FullScreenMenu } from "@/components/full-screen-menu";
@@ -55,8 +55,8 @@ export function LandingNavbar({ hasDestinations = false, sectionBase = "" }: { h
 
   // Owner's comp (2026-12-19): the page's sections as words beside the logo, from lg.
   const sectionLinks = [
-    { label: th("nav.homestays"), href: `${sectionBase}#unique-homestays` },
-    ...(hasDestinations ? [{ label: th("nav.destinations"), href: `${sectionBase}#destinations` }] : []),
+    { icon: House, label: th("nav.homestays"), href: `${sectionBase}#unique-homestays` },
+    ...(hasDestinations ? [{ icon: MapPin, label: th("nav.destinations"), href: `${sectionBase}#destinations` }] : []),
   ];
   const textButton = `inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-[15px] font-medium transition-colors cursor-pointer outline-none focus-visible:ring-2 ${
     scrolled ? "text-ink hover:bg-mist focus-visible:ring-pine" : "text-white hover:bg-white/10 focus-visible:ring-white"
@@ -157,10 +157,15 @@ export function LandingNavbar({ hasDestinations = false, sectionBase = "" }: { h
         onCloseAutoFocus={(e) => {
           if (myBookingOpen) e.preventDefault();
         }}
-        items={[...sectionLinks, { label: th("myBooking.title"), onSelect: () => setMyBookingOpen(true) }]}
-        secondaryItems={[
-          { label: t("hostRegister"), href: "/register" },
-          { label: t("hostLogin"), href: "/login" },
+        groups={[
+          { items: [...sectionLinks, { icon: CalendarCheck, label: th("myBooking.title"), onSelect: () => setMyBookingOpen(true) }] },
+          {
+            quiet: true,
+            items: [
+              { icon: HousePlus, label: t("hostRegister"), href: "/register" },
+              { icon: LogIn, label: t("hostLogin"), href: "/login" },
+            ],
+          },
         ]}
       />
       <MyBookingDialog open={myBookingOpen} onOpenChange={setMyBookingOpen} />

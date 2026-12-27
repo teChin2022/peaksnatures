@@ -406,7 +406,7 @@ the Tailwind steps above.
 ### Named Rules
 **The No-Track Thai Rule.** Letter-spacing and `uppercase` are Latin-only.
 Tracking pulls Thai vowels and tone marks away from their consonants. Gate it
-UI copy on the locale (`src/components/full-screen-menu.tsx`, the footer's
+UI copy on the locale (the footer's
 labels); gate host text (names, taglines) on its script with `hasThai`
 (`src/lib/utils.ts`), since it stays Thai on the English page when untranslated
 (`booking-footer.tsx`).
@@ -540,8 +540,13 @@ not bubbly.
 - **Guest header:** transparent over the hero; once scrolled, solid white with
   a 1px Sand bottom border, no glass. Brand mark and name left; language and
   menu right, each a 44px target.
-- **Guest phone menu:** `FullScreenMenu`, 44px rows, unspaced Thai, labelled
-  close button (the reference implementation).
+- **Guest phone menu** (`FullScreenMenu`, redesign 2026-12-27): a white panel
+  that drops over the header, as tall as its list, with the page dimmed behind;
+  20px bottom corners, a 400px column at the right from `sm`. Top row 68px like
+  the solid header: name, "TH / EN", labelled X. Then left-aligned 44px rows
+  (20px Pine icon, 16px label) in groups divided by a line; host links are
+  Ink 2. The landing's Pine Book pill stays at the bottom while the list
+  scrolls.
 - **`/book`'s one next step** (`use-next-step.ts`, redesign 2026-12-22): the
   phone bar and the summary strip always offer the same single action: pick
   dates (the check-out alone once the check-in is picked) → pick a house →
