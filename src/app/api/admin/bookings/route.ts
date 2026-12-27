@@ -1,14 +1,53 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import {
   createServerSupabaseClient,
   createServiceRoleClient,
 } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/admin";
+import { bookingStanding, type StandingBooking } from "@/app/admin/bookings/standing";
+import { PENDING_STATUSES, searchOrFilter } from "@/lib/booking-filters";
 import type { BookingStatus } from "@/types/database";
 import { adminSearchTerm, ilikeAny } from "../search-term";
 
 const GUEST_COLUMNS = ["guest_name", "guest_email", "guest_phone"];
-const BOOKING_STATUSES: readonly BookingStatus[] = ["pending", "verified", "confirmed", "rejected", "cancelled", "completed"];
+/** What each filter holds. Nothing writes "verified" or "rejected" any more, but old rows may have them. */
+const FILTERS = {
+  pending: PENDING_STATUSES,
+  confirmed: ["confirmed"],
+  completed: ["completed"],
+  cancelled: ["cancelled", "rejected"],
+} satisfies Record<string, BookingStatus[]>;
+const statusSchema = z.enum(["pending", "confirmed", "completed", "cancelled"]).nullable();
+
+type ServiceClient = ReturnType<typeof createServiceRoleClient>;
+type Row = StandingBooking & {
+  id: string; group_id: string | null; guest_phone: string; num_guests: number; total_price: number; amount_paid: number;
+  homestay: { name: string } | null; room: { name: string } | null;
+};
+
+/** A failed count can come back as null with no error; as a zero it would say no one is waiting. */
+function countOf({ count, error }: { count: number | null; error: unknown }): number {
+  if (error || count == null) throw error ?? new Error("count failed");
+  return count;
+}
+
+/** Guest name, contact, notes or booking code (as the host's own search), then the homestay's or the host's name. */
+async function searchFilter(sc: ServiceClient, q: string): Promise<string> {
+  const { data: hosts, error: hostError } = await sc.from("hosts").select("id").or(ilikeAny(["name"], q)).limit(100);
+  if (hostError) throw hostError;
+  const hostIds = (hosts as { id: string }[]).map((h) => h.id);
+  // shortcut: a term matching over 100 homestays misses some (the ids ride in the URL); move to an RPC then.
+  const { data: homestays, error } = await sc
+    .from("homestays")
+    .select("id")
+    .or(ilikeAny(["name", "slug"], q) + (hostIds.length ? `,host_id.in.(${hostIds.join(",")})` : ""))
+    .limit(100);
+  if (error) throw error;
+  const homestayIds = (homestays as { id: string }[]).map((h) => h.id);
+  // The shared search wants three letters; two are enough here, for names like "Om".
+  return (searchOrFilter(q) ?? ilikeAny(GUEST_COLUMNS, q)) + (homestayIds.length ? `,homestay_id.in.(${homestayIds.join(",")})` : "");
+}
 
 export async function GET(req: NextRequest) {
   try {
@@ -23,118 +62,79 @@ export async function GET(req: NextRequest) {
     }
 
     const url = new URL(req.url);
-    const page = Math.max(1, parseInt(url.searchParams.get("page") || "1"));
-    const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "20")));
-    const offset = (page - 1) * limit;
-    const hostId = url.searchParams.get("host_id");
-    const rawStatus = url.searchParams.get("status");
-    if (rawStatus && !BOOKING_STATUSES.includes(rawStatus as BookingStatus)) {
+    const askedPage = Math.max(1, parseInt(url.searchParams.get("page") || "1") || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(url.searchParams.get("limit") || "20") || 20));
+    const parsed = statusSchema.safeParse(url.searchParams.get("status"));
+    if (!parsed.success) {
       return NextResponse.json({ error: "Invalid status" }, { status: 400 });
     }
-    const status = rawStatus as BookingStatus | null;
-    // A guest calling about "my booking" gives a name, phone or email.
+    const statuses = parsed.data && FILTERS[parsed.data];
     const q = adminSearchTerm(url.searchParams.get("q"));
 
     const sc = createServiceRoleClient();
+    const match = q && (await searchFilter(sc, q));
 
-    // If filtering by host, resolve their homestay IDs first
-    let homestayIdsForHost: string[] | null = null;
-    if (hostId) {
-      const { data: hostHomestays } = await sc
-        .from("homestays")
-        .select("id")
-        .eq("host_id", hostId);
-      homestayIdsForHost = (hostHomestays as { id: string }[] | null)?.map((h) => h.id) ?? [];
-      if (homestayIdsForHost.length === 0) {
-        return NextResponse.json({
-          data: [],
-          total: 0,
-          page,
-          limit,
-          totalPages: 0,
-          hasMore: false,
-        }, { headers: { "Cache-Control": "private, no-store" } });
-      }
-    }
+    let countQuery = sc.from("bookings").select("id", { count: "exact", head: true });
+    if (statuses) countQuery = countQuery.in("status", statuses);
+    if (match) countQuery = countQuery.or(match);
+    const wantsCounts = url.searchParams.get("counts") === "1";
+    const [total, counts] = await Promise.all([
+      countQuery.then(countOf),
+      wantsCounts
+        ? Promise.all([
+            sc.from("bookings").select("id", { count: "exact", head: true }).in("status", FILTERS.pending).then(countOf),
+            sc.from("booking_holds").select("id", { count: "exact", head: true }).gt("expires_at", new Date().toISOString()).then(countOf),
+          ]).then(([pending, checkout]) => ({ pending, checkout }))
+        : undefined,
+    ]);
 
-    // Only fetch total count on page 1 to avoid redundant full-table scan on load-more
-    let total: number | null = null;
-    if (page === 1) {
-      let countQuery = sc
-        .from("bookings")
-        .select("id", { count: "exact", head: true });
-      if (homestayIdsForHost) countQuery = countQuery.in("homestay_id", homestayIdsForHost);
-      if (status) countQuery = countQuery.eq("status", status);
-      if (q) countQuery = countQuery.or(ilikeAny(GUEST_COLUMNS, q));
-      const { count } = await countQuery;
-      total = count;
-    }
-
-    // Fetch limit+1 to determine hasMore without needing count on subsequent pages
-    let bookingsQuery = sc
+    // Hosts answer while the list is open, so its last page can go away: show the new last one, not "none".
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const page = Math.min(askedPage, totalPages);
+    const offset = (page - 1) * limit;
+    let rowsQuery = sc
       .from("bookings")
-      .select("id, homestay_id, room_id, group_id, guest_name, guest_email, guest_phone, check_in, check_out, num_guests, total_price, status, payment_type, amount_paid, created_at")
-      .order("created_at", { ascending: false })
-      .range(offset, offset + limit);
-    if (homestayIdsForHost) bookingsQuery = bookingsQuery.in("homestay_id", homestayIdsForHost);
-    if (status) bookingsQuery = bookingsQuery.eq("status", status);
-    if (q) bookingsQuery = bookingsQuery.or(ilikeAny(GUEST_COLUMNS, q));
-    const { data: bookings, error } = await bookingsQuery;
+      .select(
+        "id, group_id, guest_name, guest_phone, check_in, check_out, num_guests, total_price, amount_paid, status, created_at, checked_in_at, checked_out_at, cancelled_by, cancelled_at, homestay:homestays(name), room:rooms(name)",
+      )
+      // The longest wait first among those waiting; the id keeps a group's houses in one order across pages.
+      .order("created_at", { ascending: parsed.data === "pending" })
+      .order("id")
+      .range(offset, offset + limit - 1);
+    if (statuses) rowsQuery = rowsQuery.in("status", statuses);
+    if (match) rowsQuery = rowsQuery.or(match);
+    const { data: bookings, error } = await rowsQuery;
+    if (error) throw error;
+    const rows = bookings as unknown as Row[];
 
-    if (error) {
-      console.error("[Admin Bookings] query error:", error);
-      return NextResponse.json({ error: "Failed to fetch bookings" }, { status: 500 });
-    }
+    const confirmed = rows.filter((b) => b.status === "confirmed").map((b) => b.id);
+    const { data: changes, error: changesError } = confirmed.length
+      ? await sc.from("date_change_requests").select("booking_id, created_at").eq("status", "pending").in("booking_id", confirmed)
+      : { data: [], error: null };
+    if (changesError) throw changesError;
+    const askedAt = new Map((changes as { booking_id: string; created_at: string }[]).map((c) => [c.booking_id, c.created_at]));
 
-    const allBookings = bookings as {
-      id: string; homestay_id: string; room_id: string | null; group_id: string | null;
-      guest_name: string; guest_email: string; guest_phone: string;
-      check_in: string; check_out: string; num_guests: number;
-      total_price: number; status: string; payment_type: string;
-      amount_paid: number; created_at: string;
-    }[];
-
-    const hasMore = allBookings.length > limit;
-    const typedBookings = hasMore ? allBookings.slice(0, limit) : allBookings;
-
-    // Fetch homestay names
-    const homestayIds = [...new Set(typedBookings.map((b) => b.homestay_id))];
-    const { data: homestays } = homestayIds.length
-      ? await sc.from("homestays").select("id, name, slug").in("id", homestayIds)
-      : { data: [] };
-
-    const homestayMap = new Map<string, { name: string; slug: string }>();
-    for (const h of (homestays as { id: string; name: string; slug: string }[]) || []) {
-      homestayMap.set(h.id, { name: h.name, slug: h.slug });
-    }
-
-    // Fetch room names
-    const roomIds = typedBookings.map((b) => b.room_id).filter(Boolean) as string[];
-    const { data: rooms } = roomIds.length
-      ? await sc.from("rooms").select("id, name").in("id", roomIds)
-      : { data: [] };
-
-    const roomMap = new Map<string, string>();
-    for (const r of (rooms as { id: string; name: string }[]) || []) {
-      roomMap.set(r.id, r.name);
-    }
-
-    const data = typedBookings.map((b) => ({
-      ...b,
-      homestay_name: homestayMap.get(b.homestay_id)?.name || null,
-      homestay_slug: homestayMap.get(b.homestay_id)?.slug || null,
-      room_name: b.room_id ? roomMap.get(b.room_id) || null : null,
-    }));
-
-    const totalCount = total ?? 0;
-    const totalPages = total != null ? Math.ceil(totalCount / limit) : (hasMore ? page + 1 : page);
     return NextResponse.json({
-      data,
-      total: totalCount,
+      data: rows.map((b) => ({
+        id: b.id,
+        guest_name: b.guest_name,
+        guest_phone: b.guest_phone,
+        check_in: b.check_in,
+        check_out: b.check_out,
+        num_guests: b.num_guests,
+        homestay_name: b.homestay?.name ?? null,
+        house_name: b.room?.name ?? null,
+        grouped: !!b.group_id,
+        status: b.status,
+        total_price: b.total_price,
+        amount_paid: b.amount_paid,
+        standing: bookingStanding(b, askedAt.get(b.id)),
+      })),
+      total,
       page,
       limit,
       totalPages,
-      hasMore,
+      counts,
     }, {
       headers: { "Cache-Control": "private, no-store" },
     });

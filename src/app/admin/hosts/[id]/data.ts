@@ -2,7 +2,7 @@ import { createServiceRoleClient } from "@/lib/supabase/server";
 import { HOST_BLOCK_COLUMNS, hostBlockStateFrom, type HostBlockRow } from "@/lib/billing";
 import { isHostBlocked } from "@/lib/plan-expiry";
 import { oldestOpenInvoices, type OpenInvoice } from "@/lib/host-blocked";
-import { fetchHostLogs, hostLogScope } from "@/lib/host-logs";
+import { fetchHostLogs, hostLogScope, logActors } from "@/lib/host-logs";
 import { logTitle } from "@/lib/log-entry";
 import { guestStanding, hostStanding, type Standing } from "../../standing";
 
@@ -175,22 +175,7 @@ export async function getAdminHostDetail(hostId: string): Promise<AdminHostDetai
   const rooms = rowsOf<{ homestay_id: string; quantity: number; is_active: boolean }>(roomsRes);
   const guestOf = new Map(rowsOf<{ id: string; guest_name: string }>(guestsRes).map((b) => [b.id, b.guest_name]));
 
-  const adminIds = [...new Set(logsRes.rows.flatMap((l) => (l.actor_type === "admin" && l.actor_id ? [l.actor_id] : [])))];
-  const admins = rowsOf<{ user_id: string; name: string; email: string }>(
-    adminIds.length ? await sc.from("platform_admins").select("user_id, name, email").in("user_id", adminIds) : await NONE,
-  );
-  /** As the Logs page says it: "Nok, host", "Aom, staff", "Mali, admin". */
-  const doneBy = (l: LogRow): string => {
-    if (l.actor_type === "guest") return "Guest";
-    if (l.actor_type === "system") return "System";
-    if (l.actor_type === "admin") {
-      const admin = admins.find((a) => a.user_id === l.actor_id);
-      return admin ? `${admin.name || admin.email}, admin` : "Admin";
-    }
-    // A staff login acts as "host" (081).
-    const member = staff.find((s) => s.user_id === l.actor_id);
-    return member ? `${member.name}, staff` : l.actor_id === host.user_id ? `${host.name}, host` : "Host";
-  };
+  const doneBy = await logActors(sc, logsRes.rows, host, staff);
 
   const blocked = isHostBlocked(blockState);
   const openInvoice = openInvoices.get(hostId) ?? null;

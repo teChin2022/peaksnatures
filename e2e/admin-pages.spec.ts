@@ -93,12 +93,46 @@ test("bookings: the dashboard's pending total opens the filtered list, and searc
   await expect(pending).toHaveAttribute("href", "/admin/bookings?status=pending");
 
   await openAdmin(page, "/admin/bookings?status=pending");
-  await expect(page.getByRole("combobox", { name: "Filter by status" })).toHaveText("Pending");
+  await expect(page.getByRole("button", { name: /^Waiting for host/ })).toHaveAttribute("aria-pressed", "true");
 
   const searched = page.waitForRequest((r) => r.url().includes("/api/admin/bookings?") && r.url().includes("q=0812345678"));
   await page.getByRole("searchbox", { name: /Search bookings/ }).fill("0812345678");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await searched;
+  await expect(page).toHaveURL(/status=pending&q=0812345678/);
+});
+
+// Redesigned 2026-12-27: a row opens the booking, which an admin only reads.
+test("bookings: a row opens the booking, and Back returns to the same list", async ({ page }) => {
+  await openAdmin(page, "/admin/bookings?status=completed");
+  const first = page.getByRole("region", { name: "Bookings" }).getByRole("link").first();
+  await expect(first.or(page.getByText("No completed bookings"))).toBeVisible();
+  test.skip((await first.count()) === 0, "no completed booking to open");
+
+  await first.click();
+  await expect(page).toHaveURL(/\/admin\/bookings\/[0-9a-f-]{36}$/);
+  for (const name of ["Stay", "Money", "Guest", "Host", "Booking code", "Activity"]) {
+    await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
+  }
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Completed" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("bookings: releasing dates at checkout asks first, and Keep it writes nothing", async ({ page }) => {
+  await page.route("**/api/admin/booking-holds", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { data: [{ id: "x-1", check_in: "2026-12-31", check_out: "2027-01-02", guest_phone: null, house_name: "Hill House", homestay_name: "Sample", minutes_left: 7 }] } })
+      : route.fallback(),
+  );
+  await openAdmin(page, "/admin/bookings?status=checkout");
+  await page.getByRole("button", { name: /^Release Hill House/ }).click();
+  const dialog = page.getByRole("dialog", { name: /^Release Hill House/ });
+  await dialog.getByRole("button", { name: "Keep it" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Release Hill House/ })).toBeFocused();
 });
 
 /** The first approved host's page, or false when there is none. */

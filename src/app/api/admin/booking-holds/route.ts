@@ -19,41 +19,29 @@ export async function GET(req: NextRequest) {
     }
 
     const sc = createServiceRoleClient();
+    const now = new Date();
 
+    // An expired hold keeps nothing (the next guest's hold sweeps it away), so it is not listed.
     const { data: holds, error } = await sc
       .from("booking_holds")
-      .select("id, room_id, check_in, check_out, session_id, expires_at, created_at")
-      .order("created_at", { ascending: false });
+      .select("id, check_in, check_out, guest_phone, expires_at, room:rooms(name, homestay:homestays(name))")
+      .gt("expires_at", now.toISOString())
+      .order("expires_at", { ascending: true });
 
     if (error) {
       console.error("[Admin BookingHolds] query error:", error);
       return NextResponse.json({ error: "Failed to fetch holds" }, { status: 500 });
     }
 
-    const typedHolds = (holds || []) as {
-      id: string; room_id: string; check_in: string; check_out: string;
-      session_id: string; expires_at: string; created_at: string;
-    }[];
-
-    // Fetch room + homestay info
-    const roomIds = [...new Set(typedHolds.map((h) => h.room_id))];
-    const { data: rooms } = roomIds.length
-      ? await sc.from("rooms").select("id, name, homestay_id").in("id", roomIds)
-      : { data: [] };
-
-    const typedRooms = (rooms || []) as { id: string; name: string; homestay_id: string }[];
-    const homestayIds = [...new Set(typedRooms.map((r) => r.homestay_id))];
-    const { data: homestays } = homestayIds.length
-      ? await sc.from("homestays").select("id, name").in("id", homestayIds)
-      : { data: [] };
-
-    const homestayMap = new Map((homestays as { id: string; name: string }[] || []).map((h) => [h.id, h.name]));
-    const roomMap = new Map(typedRooms.map((r) => [r.id, { name: r.name, homestay_name: homestayMap.get(r.homestay_id) || null }]));
-
-    const data = typedHolds.map((h) => ({
+    const data = (holds as unknown as {
+      id: string; check_in: string; check_out: string; guest_phone: string | null; expires_at: string;
+      room: { name: string; homestay: { name: string } | null } | null;
+    }[]).map(({ room, expires_at, ...h }) => ({
       ...h,
-      room_name: roomMap.get(h.room_id)?.name || null,
-      homestay_name: roomMap.get(h.room_id)?.homestay_name || null,
+      house_name: room?.name ?? null,
+      homestay_name: room?.homestay?.name ?? null,
+      // Counted here, on the clock that set it.
+      minutes_left: Math.max(1, Math.ceil((Date.parse(expires_at) - now.getTime()) / 60_000)),
     }));
 
     return NextResponse.json({ data }, {

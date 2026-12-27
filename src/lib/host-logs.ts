@@ -62,3 +62,33 @@ export async function fetchHostLogs<T extends { id: string; created_at: string }
   const rows = [...byId.values()].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, q.limit);
   return { rows, error: null };
 }
+
+/**
+ * Who did each entry, as the Logs page says it: "Nok, host", "Aom, staff", "Mali, admin".
+ * A failed read throws: as an empty list it would leave every admin nameless.
+ */
+export async function logActors(
+  sc: ServiceClient,
+  logs: { actor_type: string; actor_id: string | null }[],
+  host: { user_id: string; name: string } | null,
+  staff: { user_id: string; name: string }[],
+): Promise<(log: { actor_type: string; actor_id: string | null }) => string> {
+  const adminIds = [...new Set(logs.flatMap((l) => (l.actor_type === "admin" && l.actor_id ? [l.actor_id] : [])))];
+  const { data, error } = adminIds.length
+    ? await sc.from("platform_admins").select("user_id, name, email").in("user_id", adminIds)
+    : { data: [], error: null };
+  if (error) throw error;
+  const admins = (data ?? []) as { user_id: string; name: string; email: string }[];
+
+  return (l) => {
+    if (l.actor_type === "guest") return "Guest";
+    if (l.actor_type === "system") return "System";
+    if (l.actor_type === "admin") {
+      const admin = admins.find((a) => a.user_id === l.actor_id);
+      return admin ? `${admin.name || admin.email}, admin` : "Admin";
+    }
+    // A staff login acts as "host" (081).
+    const member = staff.find((s) => s.user_id === l.actor_id);
+    return member ? `${member.name}, staff` : host && l.actor_id === host.user_id ? `${host.name}, host` : "Host";
+  };
+}

@@ -1,13 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, ExternalLink, Mail, Phone } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/admin/confirm-dialog";
+import { ActivityList, BIG, DETAIL_CARD, Empty, HomestayLink, LEDGER_ROW, MailLink, PHONE_SMALL, PhoneLink, SUB, Section, What } from "@/components/admin/detail";
 import { FilterChips } from "@/components/admin/filter-chips";
 import { NETWORK_ERROR, actionFailed } from "@/components/admin/load-error";
 import { StandingLine } from "@/components/admin/standing-line";
@@ -31,9 +30,6 @@ type Tab = "wallet" | "invoices" | "bookings" | "activity";
 type Limits = Record<"wallet" | "invoices" | "bookings", number>;
 
 const FIRST_TAB: Record<string, Tab> = { commission: "wallet", fixed_rate: "invoices" };
-const LINK = "underline-offset-3 hover:text-brand hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand rounded";
-const BIG = "text-base font-semibold text-earth-900 lining-nums";
-const SUB = "text-sm text-earth-600 lining-nums wrap-anywhere";
 
 /** One host, everything editable in place, beside the history those edits are judged by. */
 export function HostScreen({ detail, config, limits }: { detail: AdminHostDetail; config: PlatformBillingConfig | null; limits: Limits }) {
@@ -110,16 +106,10 @@ export function HostScreen({ detail, config, limits }: { detail: AdminHostDetail
 
   return (
     <div className="mt-4 grid gap-6 md:mt-5 md:grid-cols-[320px_minmax(0,1fr)]">
-      <Card ref={box} className="gap-0 self-start divide-y divide-earth-100 border-earth-100 py-0 text-sm text-earth-800 shadow-none">
+      <Card ref={box} className={DETAIL_CARD}>
         <Section title="Contact">
-          {host.phone && (
-            <a href={`tel:${host.phone}`} className={cn(LINK, "flex min-h-8 w-fit items-center gap-2 lining-nums md:min-h-[26px]")}>
-              <Phone className="size-[15px] shrink-0 text-earth-600" aria-hidden />{host.phone}
-            </a>
-          )}
-          <a href={`mailto:${host.email}`} className={cn(LINK, "flex min-h-8 w-fit items-center gap-2 wrap-anywhere md:min-h-[26px]")}>
-            <Mail className="size-[15px] shrink-0 text-earth-600" aria-hidden />{host.email}
-          </a>
+          {host.phone && <PhoneLink phone={host.phone} />}
+          <MailLink email={host.email} />
           <p className={SUB}>Joined {fullDay(dayOf(host.created_at))}</p>
         </Section>
 
@@ -129,15 +119,7 @@ export function HostScreen({ detail, config, limits }: { detail: AdminHostDetail
             <div key={h.id} className={cn(i > 0 && "mt-3")}>
               <p className={BIG}>{h.name}</p>
               <StandingLine standing={h.guests} />
-              {h.is_active ? (
-                <a href={`/${h.slug}`} target="_blank" rel="noopener noreferrer" className={cn(LINK, "inline-flex min-h-8 items-center gap-1.5 wrap-anywhere md:min-h-[26px]")}>
-                  /{h.slug}
-                  <ExternalLink className="size-[13px] shrink-0 text-earth-600" aria-hidden />
-                  <span className="sr-only">(opens in a new tab)</span>
-                </a>
-              ) : (
-                <p className={SUB}>/{h.slug}</p>
-              )}
+              <HomestayLink slug={h.slug} isActive={h.is_active} />
             </div>
           ))}
         </Section>
@@ -244,18 +226,6 @@ function SectionButton(props: React.ComponentProps<typeof Button>) {
   return <Button variant="outline" size="sm" className="h-11 cursor-pointer border-earth-200 px-3.5 text-earth-800 shadow-none md:h-8 md:px-3" {...props} />;
 }
 
-function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section className={cn("px-4 py-3.5 md:px-5", action && "pt-2 md:pt-2.5")}>
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-xs font-medium text-earth-600">{title}</h2>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
-
 function planNote(h: AdminHost): string {
   if (h.plan_type === "commission") return "A share of each booking, from the wallet";
   if (h.plan_type === "fixed_rate") {
@@ -293,19 +263,8 @@ function Rates({ host, config }: { host: AdminHost; config: PlatformBillingConfi
 // History
 // ============================================================
 
-const LEDGER_ROW = "grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 px-4 py-[11px] md:grid-cols-[104px_minmax(0,1fr)_84px_84px] md:gap-x-4 md:px-5 md:py-2.5";
 const PAID_ROW = "grid grid-cols-[minmax(0,1fr)_auto_64px] items-center gap-x-3 px-4 py-[11px] md:grid-cols-[minmax(0,1fr)_92px_84px] md:gap-x-4 md:px-5 md:py-2.5";
 const MONEY = "text-right font-medium lining-nums tabular-nums";
-/** On a phone, a small line under the row's first one. */
-const PHONE_SMALL = "text-earth-600 lining-nums tabular-nums max-md:text-xs";
-
-const Empty = ({ children }: { children: string }) => <p className="px-4 py-7 text-center text-earth-600">{children}</p>;
-const What = ({ title, note }: { title: string; note?: string }) => (
-  <span className="min-w-0 wrap-anywhere">
-    <span className="font-medium">{title}</span>
-    {note && <span className="block text-xs text-earth-600 lining-nums">{note}</span>}
-  </span>
-);
 
 function History({ detail, tab }: { detail: AdminHostDetail; tab: Tab }) {
   if (tab === "wallet") {
@@ -362,25 +321,5 @@ function History({ detail, tab }: { detail: AdminHostDetail; tab: Tab }) {
     );
   }
 
-  if (!detail.logs.length) return <Empty>No recorded activity.</Empty>;
-  return (
-    <>
-      <ul className="divide-y divide-earth-100">
-        {detail.logs.map((l) => (
-          <li key={l.id} className={cn(LEDGER_ROW, "md:grid-cols-[104px_minmax(0,1fr)_auto]")}>
-            <span className={cn(PHONE_SMALL, "max-md:order-3")} title={fmtBangkokTime(l.created_at)}>{stamp(l.created_at)}</span>
-            <What title={l.title} />
-            <span className="text-right text-earth-600">{l.done_by}</span>
-          </li>
-        ))}
-      </ul>
-      <Link
-        href={`/admin/logs?host_id=${detail.host.id}`}
-        className="flex min-h-11 items-center gap-1 border-t border-earth-100 px-4 font-medium text-brand hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand md:px-5"
-      >
-        All activity in Logs
-        <ChevronRight className="size-4" aria-hidden />
-      </Link>
-    </>
-  );
+  return <ActivityList logs={detail.logs} href={`/admin/logs?host_id=${detail.host.id}`} more="All activity in Logs" />;
 }

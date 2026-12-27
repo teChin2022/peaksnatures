@@ -417,6 +417,11 @@ From earlier sessions with the owner:
   (`src/app/admin/standing.ts`), at every width. A host row opens the host,
   where plan, rates, wallet and badge are edited in place, one at a time, beside
   their history. A homestay row keeps one control, its Online switch.
+- **`/admin/bookings` (owner, 2026-12-27):** the same list, wording in
+  `src/app/admin/bookings/standing.ts`. A row opens the booking, which an
+  admin only reads: confirming, cancelling and the slip itself stay with the
+  host. Houses booked together keep a row each, marked "Group". Dates held at
+  checkout are a filter there, and releasing them asks first.
 
 - **Guest pages palette (2026-11-13):** Mist Ridge (DESIGN.md "Mist Ridge"),
   guest pages only. `/[slug]` shipped first: hero name and tagline centred

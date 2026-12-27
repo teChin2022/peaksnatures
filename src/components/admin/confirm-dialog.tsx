@@ -14,6 +14,8 @@ export interface Question {
   action: string;
   /** Takes something away: the button is red. */
   danger?: boolean;
+  /** The button that leaves things alone, when "Cancel" could be read as cancelling the thing itself. */
+  keep?: string;
   run: () => void;
 }
 
@@ -36,12 +38,12 @@ export function ConfirmDialog({ question, busy, onCancel }: { question: Question
         }}
       >
         <DialogHeader className="pr-6 text-left">
-          <DialogTitle className="font-serif text-xl leading-[1.3] font-normal">{shown?.title}</DialogTitle>
+          <DialogTitle className="font-serif text-xl leading-[1.3] font-normal text-balance">{shown?.title}</DialogTitle>
           <DialogDescription className="text-earth-700">{shown?.body}</DialogDescription>
         </DialogHeader>
         <DialogFooter className="grid grid-cols-2 sm:flex">
           <Button variant="outline" className={cn("cursor-pointer border-earth-200 text-earth-800 shadow-none", PHONE_TAP)} onClick={onCancel} disabled={busy}>
-            Cancel
+            {shown?.keep ?? "Cancel"}
           </Button>
           <Button
             variant={shown?.danger ? "destructive" : "default"}
