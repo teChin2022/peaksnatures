@@ -198,6 +198,11 @@ test("bookings: the host moves a booking they entered to new dates at a new pric
       })),
     });
   });
+  // The form's own read of taken nights: no other booking, and the night after the new stay closed.
+  await page.route(/\/rest\/v1\/bookings\?select=room_id%2Ccheck_in%2Ccheck_out/, (route) =>
+    route.fulfill({ contentType: "application/json", body: "[]" }));
+  await page.route(/\/rest\/v1\/blocked_dates/, (route) =>
+    route.fulfill({ contentType: "application/json", body: JSON.stringify([{ homestay_id: "any", room_id: null, date: newCheckOut }]) }));
   await openDashboard(page, "/dashboard/bookings?tab=all");
 
   const D = T.dashboard;
@@ -210,7 +215,21 @@ test("bookings: the host moves a booking they entered to new dates at a new pric
   await expect(save, "nothing changed yet").toBeDisabled();
 
   await dialog.locator("#cb-checkout").click();
-  await page.locator(`td[data-day="${newCheckOut}"] button`).click();
+  const pickCheckOut = async (day: string) => {
+    const picker = page.locator("[data-radix-popper-content-wrapper]").last();
+    await expect(picker.getByText(D.qbLegendTaken)).toBeVisible();
+    // The day may sit in next month's page.
+    if (!(await picker.locator(`td[data-day="${day}"] button`).count())) await picker.getByRole("button", { name: /next/i }).click();
+    await picker.locator(`td[data-day="${day}"] button`).click();
+  };
+  // Across the closed night: named, and not saved.
+  await pickCheckOut(dayFromToday(34));
+  await expect(dialog.locator("#cb-dates-error")).toBeVisible();
+  await expect(save).toBeDisabled();
+  // Leaving on the morning before it is fine.
+  await dialog.locator("#cb-checkout").click();
+  await pickCheckOut(newCheckOut);
+  await expect(dialog.locator("#cb-dates-error")).toHaveCount(0);
   const price = dialog.locator("#cb-price");
   const newPrice = Number(await price.inputValue()) + 1000;
   await price.fill(String(newPrice));

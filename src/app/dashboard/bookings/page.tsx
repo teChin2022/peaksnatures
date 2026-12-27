@@ -739,6 +739,8 @@ export default function BookingsPage() {
           toast.error(t("dateChangeDatesUnavailable"));
         } else if (data.error === "DATES_BLOCKED") {
           toast.error(t("dateChangeDatesBlocked"));
+        } else if (data.error === "DATES_HELD") {
+          toast.error(t("dateChangeDatesHeld"));
         } else {
           toast.error(refusal(data, t("dateChangeApproveFailed")));
         }

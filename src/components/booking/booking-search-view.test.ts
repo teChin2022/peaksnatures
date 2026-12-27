@@ -40,14 +40,16 @@ let box: HTMLDivElement;
 let root: Root;
 let found: unknown[];
 let preview: Record<string, unknown>;
+let bookedRanges: { id: string; room_id: string; check_in: string; check_out: string }[];
 
 beforeEach(() => {
   vi.useFakeTimers({ now: new Date(2026, 11, 24, 9), toFake: ["Date"] });
   vi.stubEnv("NEXT_PUBLIC_TURNSTILE_SITE_KEY", "site-key");
   h.mobile = false;
   preview = PRICE;
+  bookedRanges = [];
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-    const body = url.includes("/search") ? { bookings: found, cancellation_days: 0 } : url.includes("/change-dates") ? preview : url.includes("/availability") ? { bookedRanges: [] } : {};
+    const body = url.includes("/search") ? { bookings: found, cancellation_days: 0 } : url.includes("/change-dates") ? preview : url.includes("/availability") ? { bookedRanges } : {};
     return new Response(JSON.stringify(body), { status: 200 });
   }));
   URL.createObjectURL = vi.fn(() => "blob:slip");
@@ -162,6 +164,39 @@ describe("changing the dates", () => {
     expect(button("submitDateChange")).toBeUndefined();
     await press(day("2026-12-29"));
     expect(button("dcConfirmPaySubmit:1,500")!.disabled).toBe(true);
+  });
+
+  // 2026-12-27: the guest's own booking closed its nights, so a stay could not be extended or shifted by one.
+  it("keeps the guest's own nights open, and everybody else's closed", async () => {
+    const own = booking();
+    bookedRanges = [
+      { id: own.id, room_id: "house-a", check_in: "2026-12-26", check_out: "2026-12-27" },
+      { id: "somebody-else", room_id: "house-a", check_in: "2026-12-29", check_out: "2026-12-30" },
+    ];
+    await find("change-booking", [own]);
+    await press(button("changeDates"));
+    expect(day("2026-12-26").disabled).toBe(false);
+    expect(day("2026-12-29").disabled).toBe(true);
+
+    // One night longer.
+    await press(day("2026-12-26"));
+    await press(day("2026-12-28"));
+    expect(button("dcConfirmPaySubmit:1,500")).toBeDefined();
+  });
+
+  it("says so when the guest picks the stay they already have, and asks the server nothing", async () => {
+    await find("change-booking", [booking()]);
+    await press(button("changeDates"));
+    await press(day("2026-12-26"));
+    await press(day("2026-12-27"));
+    expect(box.textContent).toContain("dcSameStay");
+    expect(button("submitDateChange")!.disabled).toBe(true);
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("/change-dates"))).toEqual([]);
+
+    await press(day("2026-12-28"));
+    await press(day("2026-12-29"));
+    expect(box.textContent).not.toContain("dcSameStay");
+    expect(button("dcConfirmPaySubmit:1,500")).toBeDefined();
   });
 
   it("puts the homestay's address in the phone's slip link", async () => {

@@ -87,6 +87,50 @@ test("after a house change, the dialog names the new house", async ({ page, cont
   expect(changePosts()[0].body).toMatchObject({ booking_id: BOOKING_ID, guest_email: "e2e@example.com", new_room_id: HOUSES[1].id });
 });
 
+// 2026-12-27: the guest's own booking used to close its nights, so a stay could not be made one night longer.
+test("the guest's own nights can be picked again, somebody else's can't", async ({ page, context }) => {
+  const own = stubbedBooking();
+  const dayAfter = (iso: string, days: number) => new Date(Date.parse(iso) + days * 86_400_000).toISOString().slice(0, 10);
+  const taken = dayAfter(own.check_out, 1);
+  const slug = requireSlug();
+  session = await startSession(page, context);
+  await stubChangeBooking(page);
+  await page.route("**/api/bookings/availability*", (route) =>
+    route.fulfill({
+      contentType: "application/json",
+      body: JSON.stringify({
+        bookedRanges: [
+          { id: own.id, room_id: own.room_id, check_in: own.check_in, check_out: own.check_out },
+          { id: "somebody-else", room_id: own.room_id, check_in: taken, check_out: dayAfter(taken, 1) },
+        ],
+      }),
+    }),
+  );
+  await findBooking(page, slug);
+  await page.getByRole("button", { name: t.changeDates }).click();
+
+  const day = (iso: string) => page.locator(`button[data-day="${iso}"]`);
+  const show = async (iso: string) => {
+    // In main: the site header is a nav with buttons too, and is there before the calendar draws.
+    for (let i = 0; i < 3 && !(await day(iso).count()); i++) await page.locator("main nav button").last().click();
+    return day(iso);
+  };
+  await (await show(own.check_in)).click();
+  await (await show(own.check_out)).click();
+  await expect(page.getByText(t.dcSameStay)).toBeVisible();
+  await expect(page.getByRole("button", { name: t.submitDateChange })).toBeDisabled();
+  expect(previews()).toHaveLength(0);
+
+  await expect(await show(taken)).toBeDisabled();
+  // One night longer: the other booking's night is this guest's leaving morning.
+  await (await show(own.check_in)).click();
+  await (await show(taken)).click();
+  await expect(page.getByText(t.dcSameStay)).toHaveCount(0);
+  await submit(page);
+  await expect(page.getByRole("dialog").getByRole("heading", { name: t.dcSentTitle })).toBeVisible();
+  expect(changePosts()[0].body).toMatchObject({ new_check_in: own.check_in, new_check_out: taken });
+});
+
 test("the page's controls have names a screen reader can read", async ({ page, context }) => {
   await openChangeForm(page, context);
   await expect(page.locator("[data-site-header]").getByRole("link", { name: T.bookPage.backToStay })).toBeVisible();
