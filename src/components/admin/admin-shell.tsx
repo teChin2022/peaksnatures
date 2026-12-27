@@ -39,6 +39,9 @@ export type NavCounts = {
   guestAiRequests: number;
 };
 
+/** Sent on window by a page that finished some of that work without leaving, so the badges count again. */
+export const WORK_DONE = "admin-work-done";
+
 type NavItem = { key: string; href: string; icon: LucideIcon; count?: keyof NavCounts; countLabel?: string };
 
 const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
@@ -248,14 +251,18 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   // A failed fetch keeps the last counts: badges are a hint, the pages are the truth.
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/admin/nav-counts")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((c: NavCounts | null) => {
-        if (!cancelled && c) setCounts(c);
-      })
-      .catch(() => {});
+    const load = () =>
+      fetch("/api/admin/nav-counts")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((c: NavCounts | null) => {
+          if (!cancelled && c) setCounts(c);
+        })
+        .catch(() => {});
+    load();
+    window.addEventListener(WORK_DONE, load);
     return () => {
       cancelled = true;
+      window.removeEventListener(WORK_DONE, load);
     };
   }, [pathname]);
   // Work waiting anywhere, so a closed drawer still says there is something to do.

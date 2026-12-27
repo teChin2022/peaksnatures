@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DELETE } from "./route";
+import { DELETE, GET } from "./route";
 import { type QueryResponse } from "../../../../../test/helpers/supabase";
 import { signIn, signOut } from "../../../../../test/helpers/auth";
 import { makeRequest, readJson } from "../../../../../test/helpers/request";
@@ -88,5 +88,34 @@ describe("DELETE /api/admin/booking-holds", () => {
     await expect(readJson(await del())).resolves.toEqual({ status: 500, body: { error: "Failed to delete hold" } });
     await runAfter();
     expect(h.logEvent).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/admin/booking-holds", () => {
+  const get = () => GET(makeRequest("/api/admin/booking-holds", { method: "GET" }));
+  const row = { id: "hold-1", check_in: "2026-12-31", check_out: "2027-01-02", guest_phone: null, expires_at: "2026-12-27T03:26:30Z", room: { name: "Hill House", homestay: { name: "Baan Suan Doi" } } };
+
+  it("lists only holds still running, with the minutes left", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime("2026-12-27T03:20:00Z");
+    try {
+      const sc = withHold({ data: [row] });
+      await expect(readJson(await get())).resolves.toEqual({
+        status: 200,
+        body: { data: [{ id: "hold-1", check_in: "2026-12-31", check_out: "2027-01-02", guest_phone: null, house_name: "Hill House", homestay_name: "Baan Suan Doi", minutes_left: 7 }] },
+      });
+      expect(sc.builderFor("booking_holds").gt).toHaveBeenCalledWith("expires_at", "2026-12-27T03:20:00.000Z");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("refuses anyone who is not an admin, and reports a failed read", async () => {
+    signIn(h, { admin: false });
+    expect((await get()).status).toBe(401);
+    signOut(h);
+    expect((await get()).status).toBe(401);
+    withHold({ error: { message: "db down" } });
+    await expect(readJson(await get())).resolves.toEqual({ status: 500, body: { error: "Failed to fetch holds" } });
   });
 });

@@ -45,7 +45,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.afterCallbacks.length = 0;
   h.logEvent.mockResolvedValue(undefined);
-  h.sendHostRejectionEmail.mockResolvedValue({ success: true });
+  h.sendHostRejectionEmail.mockReset().mockResolvedValue({ success: true });
   withHost([{ data: applicant }, {}]);
 });
 
@@ -132,6 +132,20 @@ describe("DELETE /api/admin/hosts/[id]/reject", () => {
   it("reports 404 for a host that does not exist", async () => {
     withHost([{ data: null }]);
     await expect(readJson(await del())).resolves.toEqual({ status: 404, body: { error: "Host not found" } });
+  });
+
+  // A tab left open since before the approval still shows Reject.
+  it("refuses to delete a host who is no longer waiting, and tells nobody", async () => {
+    const sc = withHost([{ data: { ...applicant, status: "approved" } }, {}]);
+
+    await expect(readJson(await del())).resolves.toEqual({
+      status: 409,
+      body: { error: "This host is already approved. Reload the page." },
+    });
+    expect(sc.calls.filter((c) => c.table === "hosts")).toHaveLength(1);
+    expect(sc.auth.admin.deleteUser).not.toHaveBeenCalled();
+    expect(h.sendHostRejectionEmail).not.toHaveBeenCalled();
+    expect(h.afterCallbacks).toHaveLength(0);
   });
 
   it("reports 500 when the host row cannot be deleted", async () => {

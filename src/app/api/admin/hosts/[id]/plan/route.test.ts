@@ -311,6 +311,33 @@ describe("PATCH /api/admin/hosts/[id]/plan", () => {
     });
   });
 
+  describe("the Free end date", () => {
+    const saved = (sc: ReturnType<typeof scenario>) =>
+      (sc.builderFor("hosts", 0).update as ReturnType<typeof vi.fn>).mock.calls[0][0] as Record<string, unknown>;
+
+    // The form says "Leave it empty for no end date", and an empty date arrives as null.
+    it("removes the end date when it is sent empty", async () => {
+      const sc = scenario();
+      expect((await patch({ plan_type: "free", plan_free_expires_at: null })).status).toBe(200);
+      expect(saved(sc)).toHaveProperty("plan_free_expires_at", null);
+    });
+
+    it("leaves the date alone when none is sent", async () => {
+      const sc = scenario();
+      await patch({ plan_type: "free" });
+      expect(saved(sc)).not.toHaveProperty("plan_free_expires_at");
+    });
+
+    it("refuses something that is not a date, before writing", async () => {
+      const sc = scenario();
+      await expect(readJson(await patch({ plan_type: "free", plan_free_expires_at: "soon" }))).resolves.toEqual({
+        status: 400,
+        body: { error: "Invalid end date" },
+      });
+      expect(sc.calls).toHaveLength(0);
+    });
+  });
+
   describe("guards", () => {
     it("rejects an unknown plan type", async () => {
       await expect(readJson(await patch({ plan_type: "enterprise" }))).resolves.toEqual({

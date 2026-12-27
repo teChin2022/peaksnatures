@@ -80,7 +80,7 @@ test("taking a homestay offline asks first, and Cancel writes nothing", async ({
   test.skip((await on.count()) === 0, "no homestay is online to try this on");
 
   await on.click();
-  const dialog = page.getByRole("dialog", { name: "Take homestay offline" });
+  const dialog = page.getByRole("dialog", { name: /^Take .+ offline\?$/ });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect(dialog).toHaveCount(0);
@@ -93,27 +93,81 @@ test("bookings: the dashboard's pending total opens the filtered list, and searc
   await expect(pending).toHaveAttribute("href", "/admin/bookings?status=pending");
 
   await openAdmin(page, "/admin/bookings?status=pending");
-  await expect(page.getByRole("combobox", { name: "Filter by status" })).toHaveText("Pending");
+  await expect(page.getByRole("button", { name: /^Waiting for host/ })).toHaveAttribute("aria-pressed", "true");
 
   const searched = page.waitForRequest((r) => r.url().includes("/api/admin/bookings?") && r.url().includes("q=0812345678"));
   await page.getByRole("searchbox", { name: /Search bookings/ }).fill("0812345678");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await searched;
+  await expect(page).toHaveURL(/status=pending&q=0812345678/);
 });
 
-// Mobile first (2026-11-20): phones get rows, and an approved host's actions sit behind one Manage button.
-test("phones: a host's Manage sheet runs the action it was tapped for", async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== "phone", "the Manage sheet is phone-only");
-  await openAdmin(page, "/admin/hosts?status=approved");
-  const manage = page.getByRole("button", { name: /^Manage / }).first();
-  test.skip((await manage.count()) === 0, "no approved host to try this on");
+// Redesigned 2026-12-27: a row opens the booking, which an admin only reads.
+test("bookings: a row opens the booking, and Back returns to the same list", async ({ page }) => {
+  await openAdmin(page, "/admin/bookings?status=completed");
+  const first = page.getByRole("region", { name: "Bookings" }).getByRole("link").first();
+  await expect(first.or(page.getByText("No completed bookings"))).toBeVisible();
+  test.skip((await first.count()) === 0, "no completed booking to open");
 
-  await manage.click();
-  // The sheet must not close before its button's own handler runs (it did once: the dialog never opened).
-  await page.getByRole("dialog").getByRole("button", { name: "Rate" }).click();
-  await expect(page.getByRole("dialog", { name: "Rate Override" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await first.click();
+  await expect(page).toHaveURL(/\/admin\/bookings\/[0-9a-f-]{36}$/);
+  for (const name of ["Stay", "Money", "Guest", "Host", "Booking code", "Activity"]) {
+    await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible();
+  }
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  await page.goBack();
+  await expect(page.getByRole("button", { name: "Completed" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("bookings: releasing dates at checkout asks first, and Keep it writes nothing", async ({ page }) => {
+  await page.route("**/api/admin/booking-holds", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ json: { data: [{ id: "x-1", check_in: "2026-12-31", check_out: "2027-01-02", guest_phone: null, house_name: "Hill House", homestay_name: "Sample", minutes_left: 7 }] } })
+      : route.fallback(),
+  );
+  await openAdmin(page, "/admin/bookings?status=checkout");
+  await page.getByRole("button", { name: /^Release Hill House/ }).click();
+  const dialog = page.getByRole("dialog", { name: /^Release Hill House/ });
+  await dialog.getByRole("button", { name: "Keep it" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Release Hill House/ })).toBeFocused();
+});
+
+/** The first approved host's page, or false when there is none. */
+async function openFirstHost(page: Page): Promise<boolean> {
+  await openAdmin(page, "/admin/hosts");
+  const first = page.locator('main a[href^="/admin/hosts/"]').first();
+  await expect(first.or(page.getByText(/^No hosts/))).toBeVisible();
+  if ((await first.count()) === 0) return false;
+  await first.click();
+  await expect(page).toHaveURL(/\/admin\/hosts\/[0-9a-f-]{36}$/);
+  return true;
+}
+
+// Redesigned 2026-12-27: a row opens the host, and everything about them is edited there in place.
+test("a host opens from the list, and a rate of 0 is refused in place", async ({ page }) => {
+  test.skip(!(await openFirstHost(page)), "no approved host to try this on");
+  await page.getByRole("button", { name: "Edit rates" }).click();
+  const rate = page.getByLabel("Guest bookings", { exact: true });
+  await expect(rate).toBeFocused();
+  await rate.fill("0");
+  await page.getByRole("button", { name: "Save rates" }).click();
+  await expect(page.getByText("Enter a number above 0, up to 100.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "Edit rates" })).toBeFocused();
+});
+
+test("hosts: a search goes in the URL, and Clear search brings everyone back", async ({ page }) => {
+  await openAdmin(page, "/admin/hosts");
+  await page.getByRole("searchbox", { name: /Search hosts/ }).fill("zzzz-no-such-host");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\?q=zzzz-no-such-host$/);
+  await expect(page.getByText("No hosts found")).toBeVisible();
+  await page.getByText("Clear search", { exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/hosts$/);
+  await expect(page.getByRole("searchbox", { name: /Search hosts/ })).toHaveValue("");
 });
 
 test("billing keeps its status filter in the URL", async ({ page }) => {
@@ -127,15 +181,13 @@ test("the dashboard's blocked-hosts link opens the Blocked filter", async ({ pag
   const listed = page.waitForRequest((r) => r.url().includes("/api/admin/hosts?") && r.url().includes("status=blocked"));
   await openAdmin(page, "/admin/hosts?status=blocked");
   await listed;
-  await expect(page.getByRole("button", { name: "Blocked", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /^Bookings blocked/ })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByText(/^Couldn't load/)).toHaveCount(0);
 });
 
 test("a host's activity opens in Logs, filtered to that host", async ({ page }) => {
-  await openAdmin(page, "/admin/hosts");
-  const first = page.locator('a[href^="/admin/hosts/"]:visible').first();
-  test.skip((await first.count()) === 0, "no host to open");
-  await first.click();
+  test.skip(!(await openFirstHost(page)), "no host to open");
+  await page.getByRole("button", { name: "Activity", exact: true }).click();
   const allActivity = page.getByRole("link", { name: "All activity in Logs" });
   test.skip((await allActivity.count()) === 0, "this host has no recorded activity");
 

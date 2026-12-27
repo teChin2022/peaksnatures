@@ -10,7 +10,9 @@ const h = vi.hoisted(() => ({
   isAdmin: vi.fn(),
   afterCallbacks: [] as Array<() => unknown>,
   logEvent: vi.fn(),
+  revalidateTag: vi.fn(),
 }));
+vi.mock("next/cache", () => ({ revalidateTag: h.revalidateTag }));
 vi.mock("@/lib/supabase/server", () => ({
   createServerSupabaseClient: h.createServerSupabaseClient,
   createServiceRoleClient: h.createServiceRoleClient,
@@ -43,7 +45,8 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   h.afterCallbacks.length = 0;
   h.logEvent.mockResolvedValue(undefined);
-  withHomestay([{ data: { id: HOMESTAY_ID, is_active: true } }, {}]);
+  h.revalidateTag.mockReset();
+  withHomestay([{ data: { id: HOMESTAY_ID, slug: "baan-suan", is_active: true } }, {}]);
 });
 
 describe("PATCH /api/admin/homestays/[id]/toggle", () => {
@@ -60,6 +63,21 @@ describe("PATCH /api/admin/homestays/[id]/toggle", () => {
   it("brings an offline homestay back", async () => {
     withHomestay([{ data: { id: HOMESTAY_ID, is_active: false } }, {}]);
     expect((await readJson(await patch())).body).toEqual({ id: HOMESTAY_ID, is_active: true });
+  });
+
+  // Saved copies: /[slug] keeps 30s and then serves one more visit, the home page 60s.
+  it("clears the saved guest page and home page cards, so guests see it at once", async () => {
+    expect((await patch()).status).toBe(200);
+    expect(h.revalidateTag.mock.calls).toEqual([
+      ["homestay-page:baan-suan", { expire: 0 }],
+      ["landing-rows", { expire: 0 }],
+    ]);
+  });
+
+  it("clears nothing when the save failed", async () => {
+    withHomestay([{ data: { id: HOMESTAY_ID, slug: "baan-suan", is_active: true } }, { error: { message: "constraint" } }]);
+    await patch();
+    expect(h.revalidateTag).not.toHaveBeenCalled();
   });
 
   it("records who flipped it and from what", async () => {

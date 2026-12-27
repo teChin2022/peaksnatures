@@ -51,7 +51,7 @@ describe("GET /api/admin/hosts", () => {
       tables: {
         hosts: [{ count: 2 }, { data: [{ ...hostRow, id: "owing", plan_type: "fixed_rate" }, hostRow] }],
         homestays: { data: [] },
-        invoices: { data: [{ host_id: "owing" }] },
+        invoices: { data: [{ host_id: "owing", amount: 900, due_date: "2026-12-01" }] },
       },
     });
     const { body } = await readJson(await get());
@@ -143,7 +143,7 @@ describe("GET /api/admin/hosts", () => {
           tables: {
             hosts: { data: [expiredFree, hostRow, owing] },
             homestays: { data: [] },
-            invoices: { data: [{ host_id: "owing" }] },
+            invoices: { data: [{ host_id: "owing", amount: 900, due_date: "2026-12-01" }] },
           },
         });
       const ids = (body: unknown) => (body as { data: { id: string; blocked: boolean }[] }).data.map((h) => [h.id, h.blocked]);
@@ -228,5 +228,66 @@ describe("GET /api/admin/hosts: search", () => {
     const sc = withHosts();
     await get({ q: "  " });
     expect(sc.builderFor("hosts", 1).or).not.toHaveBeenCalled();
+  });
+});
+
+// An admin often knows the place, not who runs it.
+describe("GET /api/admin/hosts: search by homestay", () => {
+  it("adds the hosts whose homestay name or link matches", async () => {
+    const sc = withHosts([hostRow], [{ host_id: "host-1", name: "Rim Nam", slug: "rim-nam", is_active: true }]);
+    await get({ q: "Rim" });
+
+    expect(sc.builderFor("homestays", 0).or).toHaveBeenCalledWith('name.ilike."%Rim%",slug.ilike."%Rim%"');
+    const expected = 'name.ilike."%Rim%",email.ilike."%Rim%",phone.ilike."%Rim%",id.in.(host-1)';
+    expect(sc.builderFor("hosts", 0).or).toHaveBeenCalledWith(expected);
+    expect(sc.builderFor("hosts", 1).or).toHaveBeenCalledWith(expected);
+  });
+
+  it("reports 500 when that lookup fails, rather than a list with hosts missing", async () => {
+    signIn(mocks, { tables: { homestays: { error: { message: "boom" } } } });
+    expect((await get({ q: "Rim" })).status).toBe(500);
+  });
+});
+
+describe("GET /api/admin/hosts: standing and counts", () => {
+  const owing = { ...hostRow, id: "owing", plan_type: "fixed_rate", fixed_rate_term_months: 3, fixed_rate_term_ends_at: "2027-02-28" };
+  const withApproved = (pending: { count?: number; error?: unknown } = { count: 3 }) =>
+    signIn(mocks, {
+      tables: {
+        hosts: [{ data: [owing, hostRow] }, pending],
+        homestays: { data: [] },
+        invoices: { data: [{ host_id: "owing", amount: 2700, due_date: "2020-12-01" }] },
+      },
+    });
+
+  it("says why a host is blocked", async () => {
+    withApproved();
+    const { body } = await readJson(await get({ status: "approved", counts: "1" }));
+    expect((body as { data: { id: string; standing: unknown }[] }).data.map((h) => [h.id, h.standing])).toEqual([
+      ["owing", { tone: "bad", title: "Bookings blocked", note: "Dec 1, 2020 invoice unpaid" }],
+      ["host-1", { tone: "warn", title: "Wallet ฿100", note: "Low, under ฿300" }],
+    ]);
+  });
+
+  it("counts every filter when asked, from one read of the approved hosts", async () => {
+    const sc = withApproved();
+    const { body } = await readJson(await get({ status: "approved", counts: "1", limit: "1" }));
+    expect(body).toMatchObject({ counts: { pending: 3, approved: 2, blocked: 1 }, total: 2, totalPages: 2, data: [{ id: "owing" }] });
+    expect(sc.calls.filter((c) => c.table === "hosts")).toHaveLength(2);
+  });
+
+  it("does not count for the pages that only need names", async () => {
+    withHosts();
+    expect((await readJson(await get({ limit: "100" }))).body).not.toHaveProperty("counts");
+  });
+
+  it("reports 500 when the waiting count fails, never zero", async () => {
+    withApproved({ error: { message: "boom" } });
+    expect((await get({ status: "approved", counts: "1" })).status).toBe(500);
+  });
+
+  it("reports 500 when the homestays cannot be read, never \"No homestay yet\"", async () => {
+    signIn(mocks, { tables: { hosts: [{ count: 1 }, { data: [hostRow] }], homestays: { error: { message: "boom" } } } });
+    expect((await get()).status).toBe(500);
   });
 });

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Search, X } from "lucide-react";
+import { cn } from "@/lib/utils";
 
 /**
  * Search a list by submitting (Enter or the button), not on every keystroke:
@@ -12,14 +13,22 @@ export function SearchBox({
   onSearch,
   label,
   placeholder,
+  className,
 }: {
   /** The term the list is filtered by now. */
   value: string;
   onSearch: (term: string) => void;
   label: string;
   placeholder: string;
+  className?: string;
 }) {
   const [draft, setDraft] = useState(value);
+  // Changed from outside (Clear search, Back): the box follows.
+  const [shown, setShown] = useState(value);
+  if (value !== shown) {
+    setShown(value);
+    setDraft(value);
+  }
 
   return (
     <form
@@ -28,7 +37,7 @@ export function SearchBox({
         e.preventDefault();
         onSearch(draft.trim());
       }}
-      className="flex w-full items-center gap-2 sm:w-96"
+      className={cn("flex w-full items-center gap-2 sm:w-96", className)}
     >
       <div className="relative flex-1">
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-earth-600" aria-hidden />
@@ -38,7 +47,11 @@ export function SearchBox({
           onChange={(e) => setDraft(e.target.value)}
           aria-label={label}
           placeholder={placeholder}
-          className="h-11 w-full rounded-full border border-earth-500 bg-white pl-9 pr-11 text-base text-earth-900 md:h-10 md:pr-9 md:text-sm placeholder:text-earth-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 [&::-webkit-search-cancel-button]:hidden"
+          className={cn(
+            "h-11 w-full rounded-full border border-earth-500 bg-white pl-9 text-base text-earth-900 md:h-10 md:text-sm placeholder:text-earth-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 [&::-webkit-search-cancel-button]:hidden",
+            // Room for the clear button only when it is there, or phones cut the placeholder.
+            draft ? "pr-11 md:pr-9" : "pr-3",
+          )}
         />
         {draft && (
           <button

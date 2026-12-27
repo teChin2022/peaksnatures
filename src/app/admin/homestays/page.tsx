@@ -1,22 +1,18 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { Home, Loader2 } from "lucide-react";
+import { ChevronRight, ExternalLink } from "lucide-react";
 import { toast } from "sonner";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
-} from "@/components/ui/dialog";
-import { PageHeader } from "@/components/admin/page-header";
-import { StatusBadge } from "@/components/admin/status-badge";
+import { ConfirmDialog } from "@/components/admin/confirm-dialog";
 import { EmptyState } from "@/components/admin/empty-state";
-import { PHONE_TAP, STICKY_END, TABLE, TABLE_CARD, TABLE_WRAP, TBODY, TD, TD_LEAD, TD_TRAIL, TH, TH_ROW, TR } from "@/components/admin/table-classes";
-import { cn } from "@/lib/utils";
+import { EmptyAction, ListBar, Pager, RowCard, RowsSkeleton, useListParams, useLoaded } from "@/components/admin/list-page";
 import { LoadError, NETWORK_ERROR, actionFailed } from "@/components/admin/load-error";
-import { fmtDate } from "@/lib/format-date";
+import { PageHeader } from "@/components/admin/page-header";
+import { StandingLine } from "@/components/admin/standing-line";
+import { cn } from "@/lib/utils";
+import type { Standing } from "../standing";
 
 interface HomestayRow {
   id: string;
@@ -25,197 +21,161 @@ interface HomestayRow {
   slug: string;
   location: string;
   is_active: boolean;
-  created_at: string;
-  host: { name: string; email: string } | null;
+  host: { name: string } | null;
+  /** What a guest meets on its page. */
+  guests: Standing;
 }
 
-interface PaginatedResponse {
+interface HomestaysResponse {
   data: HomestayRow[];
-  total: number;
-  page: number;
-  limit: number;
   totalPages: number;
+  counts: { all: number; open: number; not: number; offline: number };
+}
+
+const FILTERS = ["open", "not", "offline"] as const;
+const COLUMNS = "md:grid-cols-[minmax(0,1.25fr)_minmax(0,1.15fr)_minmax(0,0.85fr)_minmax(0,1.35fr)_48px]";
+const LINK = "rounded underline-offset-3 hover:text-brand hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand";
+
+async function loadHomestays(query: string, signal: AbortSignal): Promise<HomestaysResponse> {
+  const r = await fetch(`/api/admin/homestays?${query}`, { signal });
+  if (!r.ok) throw new Error("homestays");
+  return r.json();
+}
+
+function HomestayLine({ homestay: h, busy, onSwitch }: { homestay: HomestayRow; busy: boolean; onSwitch: () => void }) {
+  // Phones: the name with its switch, what guests meet, the place, then the page's link and the host.
+  return (
+    <li className={cn("grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 px-4 py-[13px] text-sm leading-normal text-earth-800 md:min-h-16 md:gap-x-5 md:px-5 md:py-[11px]", COLUMNS)}>
+      <div className="min-w-0 max-md:contents">
+        <p className="text-base font-semibold text-earth-900 max-md:order-1 md:text-sm">{h.name}</p>
+        {h.is_active ? (
+          <a
+            href={`/${h.slug}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(LINK, "inline-flex w-fit items-center gap-1 text-earth-600 wrap-anywhere max-md:order-5 max-md:-mb-2.5 max-md:min-h-11 md:text-xs")}
+          >
+            /{h.slug}
+            <ExternalLink className="size-[13px] shrink-0" aria-hidden />
+            <span className="sr-only">(opens in a new tab)</span>
+          </a>
+        ) : (
+          <p className="text-earth-600 wrap-anywhere max-md:order-5 max-md:-mb-2.5 max-md:flex max-md:min-h-11 max-md:items-center md:text-xs">/{h.slug}</p>
+        )}
+      </div>
+      <p className="max-md:order-4 max-md:col-span-2 max-md:text-xs max-md:text-earth-600">{h.location}</p>
+      <div className="min-w-0 max-md:order-6 max-md:-mb-2.5">
+        {h.host ? (
+          <Link href={`/admin/hosts/${h.host_id}`} className={cn(LINK, "inline-flex items-center gap-0.5 max-md:min-h-11 max-md:font-medium")}>
+            {h.host.name}
+            <ChevronRight className="size-4 text-earth-600 md:hidden" aria-hidden />
+          </Link>
+        ) : (
+          "—"
+        )}
+      </div>
+      <StandingLine standing={h.guests} className="max-md:order-3 max-md:col-span-2" noteClassName="max-md:ml-1.5 max-md:inline" />
+      {/* The label makes the whole 44px corner a target on phones. */}
+      <label className="grid h-11 w-13 cursor-pointer place-items-center max-md:order-2 max-md:-mt-2 max-md:-mr-2 max-md:justify-self-end md:-mt-1.5 md:-mr-1 md:ml-auto md:h-9 md:w-11">
+        <Switch checked={h.is_active} aria-label={`${h.name} online`} onCheckedChange={onSwitch} disabled={busy} className="cursor-pointer data-[state=unchecked]:bg-earth-500" />
+      </label>
+    </li>
+  );
 }
 
 export default function AdminHomestaysPage() {
-  const [res, setRes] = useState<PaginatedResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [page, setPage] = useState(1);
-  const [toggling, setToggling] = useState<string | null>(null);
-  const [confirmOff, setConfirmOff] = useState<HomestayRow | null>(null);
+  const { filter, q, page, go } = useListParams("/admin/homestays", "state", FILTERS);
+  const { data, last, loading, failed, reload, retry } = useLoaded(
+    new URLSearchParams({ page: String(page), limit: "20", ...(filter && { state: filter }), ...(q && { q }) }).toString(),
+    loadHomestays,
+  );
+  const [askOff, setAskOff] = useState<HomestayRow | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
-  const fetchHomestays = useCallback(async (p: number) => {
-    setLoading(true);
+  const toggle = async (h: HomestayRow) => {
+    setBusy(h.id);
     try {
-      const r = await fetch(`/api/admin/homestays?page=${p}&limit=20`);
-      if (r.ok) setRes(await r.json());
-      setLoadFailed(!r.ok);
-    } catch {
-      setLoadFailed(true);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchHomestays(page);
-  }, [page, fetchHomestays]);
-
-  const handleToggle = async (homestayId: string) => {
-    setToggling(homestayId);
-    try {
-      const r = await fetch(`/api/admin/homestays/${homestayId}/toggle`, { method: "PATCH" });
+      const r = await fetch(`/api/admin/homestays/${h.id}/toggle`, { method: "PATCH" });
       if (r.ok) {
-        const updated = await r.json();
-        setRes((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            data: prev.data.map((h) =>
-              h.id === homestayId ? { ...h, is_active: updated.is_active } : h
-            ),
-          };
-        });
-        toast.success(updated.is_active ? "Homestay is online" : "Homestay is offline");
+        const { is_active } = await r.json();
+        toast.success(`${h.name} is ${is_active ? "online" : "offline"}`);
+        // What guests meet, the counts and the filter may all have changed with it.
+        reload();
       } else {
         toast.error(actionFailed("change the homestay"));
       }
     } catch {
       toast.error(NETWORK_ERROR);
     } finally {
-      setToggling(null);
-      setConfirmOff(null);
+      setBusy(null);
+      setAskOff(null);
     }
   };
 
+  const counts = last?.counts;
+
   return (
     <div>
-      <PageHeader
-        subtitle={res ? `${res.total} total` : "Loading…"}
-        title="Homestays"
+      <PageHeader title="Homestays" subtitle="Newest first" className="mb-4 md:mb-5" />
+
+      <ListBar
+        search={{ value: q, onSearch: (term) => go({ q: term }), label: "Search homestays by name, place or host", placeholder: "Homestay, place or host" }}
+        chips={{
+          label: "Show",
+          value: filter,
+          onChange: (f) => go({ filter: f }),
+          options: [
+            { value: "", label: "All", count: counts?.all },
+            { value: "open", label: "Open", count: counts?.open },
+            { value: "not", label: "Not bookable", count: counts?.not },
+            { value: "offline", label: "Offline", count: counts?.offline },
+          ],
+        }}
       />
 
       {loading ? (
-        <div className="space-y-2">
-          {[1, 2, 3, 4, 5, 6].map((i) => (
-            <div key={i} className="skeleton-warm h-14 w-full rounded-xl" />
-          ))}
-        </div>
-      ) : loadFailed ? (
-        <LoadError what="homestays" onRetry={() => fetchHomestays(page)} />
-      ) : !res || res.data.length === 0 ? (
+        <RowsSkeleton what="homestays" />
+      ) : failed || !data ? (
+        <div className="mt-4"><LoadError what="homestays" onRetry={retry} /></div>
+      ) : data.data.length === 0 ? (
         <EmptyState
-          icon={Home}
-          title="No homestays found"
-          description="Homestays created by approved hosts will appear here."
+          className="mt-4"
+          title={q ? "No homestays found" : filter ? "None right now" : "No homestays yet"}
+          description={q ? `Nothing matches “${q}”.` : filter ? "No homestay is in this list." : "Homestays that approved hosts set up appear here."}
+          action={
+            q ? <EmptyAction onClick={() => go({ q: "" })}>Clear search</EmptyAction>
+              : filter ? <EmptyAction onClick={() => go({ filter: "" })}>Show all homestays</EmptyAction> : undefined
+          }
         />
       ) : (
         <>
-          {/* Rows on phones (homestay and its switch, host, place), a table from md. */}
-          <Card className={TABLE_CARD}>
-            <CardContent className="p-0">
-              <div className={TABLE_WRAP}>
-                <table className={cn(TABLE, "md:min-w-[680px]")}>
-                  <thead>
-                    <tr className={TH_ROW}>
-                      <th scope="col" className={cn(TH, "min-w-44")}>Homestay</th>
-                      <th scope="col" className={TH}>Host</th>
-                      <th scope="col" className={TH}>Location</th>
-                      <th scope="col" className={cn(TH, "hidden xl:table-cell")}>Created</th>
-                      <th scope="col" className={cn(TH, "w-px text-right", STICKY_END)}>Online</th>
-                    </tr>
-                  </thead>
-                  <tbody className={TBODY}>
-                    {res.data.map((homestay) => (
-                      <tr key={homestay.id} className={TR}>
-                        <td className={TD_LEAD}>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-semibold text-earth-900">{homestay.name}</span>
-                            <StatusBadge status={homestay.is_active ? "active" : "inactive"} />
-                          </div>
-                          <p className="mt-0.5 font-mono text-xs text-earth-600">/{homestay.slug}</p>
-                        </td>
-                        <td className={cn(TD, "max-md:mt-1")}>
-                          {homestay.host ? (
-                            <Link
-                              href={`/admin/hosts/${homestay.host_id}`}
-                              className="rounded underline-offset-4 hover:text-brand hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                            >
-                              {homestay.host.name}
-                            </Link>
-                          ) : (
-                            "—"
-                          )}
-                          {homestay.host?.email && <p className="mt-0.5 break-all text-xs text-earth-600 max-md:hidden">{homestay.host.email}</p>}
-                        </td>
-                        <td className={cn(TD, "max-md:text-xs max-md:text-earth-600 md:max-w-64")}>{homestay.location}</td>
-                        <td className={cn(TD, "hidden whitespace-nowrap text-xs tabular-nums text-earth-600 xl:table-cell")}>
-                          {fmtDate(new Date(homestay.created_at), "MMM d, yyyy · HH:mm", "en")}
-                        </td>
-                        <td className={cn(TD_TRAIL, STICKY_END)}>
-                          {/* A label around the switch makes the whole 44px corner tappable on phones. */}
-                          <label className="flex items-center justify-end gap-2 max-md:-mr-2 max-md:-mt-2.5 max-md:min-h-11 max-md:min-w-11 max-md:cursor-pointer max-md:justify-center">
-                            <span className="text-xs text-earth-600 max-md:hidden" aria-hidden>{homestay.is_active ? "On" : "Off"}</span>
-                            <Switch
-                              checked={homestay.is_active}
-                              aria-label={`${homestay.name} booking site online`}
-                              // Taking a guest-facing site offline is confirmed; putting it back is one click.
-                              onCheckedChange={() => (homestay.is_active ? setConfirmOff(homestay) : handleToggle(homestay.id))}
-                              disabled={toggling === homestay.id}
-                              className="cursor-pointer data-[state=checked]:bg-brand"
-                            />
-                          </label>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </CardContent>
-          </Card>
-
-          {res.totalPages > 1 && (
-            <div className="mt-4 flex items-center justify-between pt-2">
-              <p className="text-sm text-earth-600">
-                Page {res.page} of {res.totalPages}
-              </p>
-              <div className="flex items-center gap-2">
-                <Button variant="outline" size="sm" className={cn("cursor-pointer border-earth-200", PHONE_TAP)} onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}>
-                  Previous
-                </Button>
-                <Button variant="outline" size="sm" className={cn("cursor-pointer border-earth-200", PHONE_TAP)} onClick={() => setPage((p) => Math.min(res.totalPages, p + 1))} disabled={page >= res.totalPages}>
-                  Next
-                </Button>
-              </div>
-            </div>
-          )}
+          <RowCard
+            label="Homestays"
+            head={["Homestay", "Place", "Host", "For guests", <span key="online" className="block text-right">Online</span>]}
+            columns={COLUMNS}
+          >
+            {data.data.map((h) => (
+              // Taking a guest-facing page offline is asked first; putting it back is one press.
+              <HomestayLine key={h.id} homestay={h} busy={busy === h.id} onSwitch={() => (h.is_active ? setAskOff(h) : toggle(h))} />
+            ))}
+          </RowCard>
+          <Pager page={page} totalPages={data.totalPages} onPage={(p) => go({ page: p })} />
         </>
       )}
 
-      <Dialog open={!!confirmOff} onOpenChange={(open) => { if (!open) setConfirmOff(null); }}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="font-serif">Take homestay offline</DialogTitle>
-            <DialogDescription>
-              Take <strong>{confirmOff?.name}</strong> offline? Guests can no longer open or book{" "}
-              <span className="font-mono">/{confirmOff?.slug}</span> until you turn it back on. Existing bookings are kept.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" className="cursor-pointer border-earth-200" onClick={() => setConfirmOff(null)}>Cancel</Button>
-            <Button
-              variant="destructive"
-              className="cursor-pointer"
-              onClick={() => confirmOff && handleToggle(confirmOff.id)}
-              disabled={toggling !== null}
-            >
-              {toggling && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              Take offline
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        question={
+          askOff && {
+            title: `Take ${askOff.name} offline?`,
+            body: `Guests cannot open or book /${askOff.slug} until you turn it back on. Bookings already made are kept. The host gets no message about it.`,
+            action: "Take offline",
+            danger: true,
+            run: () => toggle(askOff),
+          }
+        }
+        busy={busy !== null}
+        onCancel={() => setAskOff(null)}
+      />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { revalidateTag } from "next/cache";
 import {
   createServerSupabaseClient,
   createServiceRoleClient,
@@ -35,7 +36,7 @@ export async function PATCH(
     // Get current status
     const { data: homestay, error: fetchError } = await sc
       .from("homestays")
-      .select("id, is_active")
+      .select("id, slug, is_active")
       .eq("id", id)
       .single();
 
@@ -43,7 +44,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Homestay not found" }, { status: 404 });
     }
 
-    const current = homestay as { id: string; is_active: boolean };
+    const current = homestay as { id: string; slug: string; is_active: boolean };
     const newStatus = !current.is_active;
 
     const { error: updateError } = await sc
@@ -55,6 +56,10 @@ export async function PATCH(
       console.error("[Admin Toggle] update error:", updateError);
       return NextResponse.json({ error: "Failed to update" }, { status: 500 });
     }
+
+    // Guests must not open, or miss, it from a saved copy.
+    revalidateTag(`homestay-page:${current.slug}`, { expire: 0 });
+    revalidateTag("landing-rows", { expire: 0 });
 
     // Log toggle in background
     after(async () => {
