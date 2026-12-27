@@ -1,10 +1,6 @@
 import { StaffCard } from "@/components/dashboard/staff-card";
 
-/** Owner-only: the middleware sends staff logins away, and /api/host/staff refuses them. */
+/** Owner-only: the middleware sends staff logins away, and /api/host/staff and its activity route refuse them. */
 export default function TeamPage() {
-  return (
-    <div className="mx-auto max-w-2xl">
-      <StaffCard />
-    </div>
-  );
+  return <StaffCard />;
 }

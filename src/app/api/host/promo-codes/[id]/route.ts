@@ -1,9 +1,10 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse, after } from "next/server";
 import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supabase/server";
 import { canActForHost } from "@/lib/host-access";
+import { logEvent, EventType } from "@/lib/history-log";
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   ctx: { params: Promise<{ id: string }> },
 ) {
   try {
@@ -23,13 +24,14 @@ export async function DELETE(
     // Verify ownership: promo_code → homestay → host, owned or staffed by the user
     const { data: codeRow } = await sc
       .from("promo_codes")
-      .select("id, code, homestay:homestays(host:hosts(id, user_id, name))")
+      .select("id, code, homestay_id, homestay:homestays(host:hosts(id, user_id, name))")
       .eq("id", id)
       .maybeSingle();
 
     type CodeWithChain = {
       id: string;
       code: string;
+      homestay_id: string;
       homestay: {
         host: { id: string; user_id: string; name: string } | null;
       } | null;
@@ -79,6 +81,19 @@ export async function DELETE(
       console.error("[DeletePromoCode] Delete failed:", deleteError);
       return NextResponse.json({ error: "Failed to delete promo code" }, { status: 500 });
     }
+
+    after(() =>
+      logEvent({
+        homestayId: row.homestay_id,
+        entityType: "promo_code",
+        entityId: id,
+        eventType: EventType.PROMO_CODE_DELETED,
+        actorType: "host",
+        actorId: user.id,
+        data: { code: row.code },
+        req,
+      }),
+    );
 
     return NextResponse.json({ success: true });
   } catch (e) {

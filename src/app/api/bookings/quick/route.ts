@@ -7,7 +7,7 @@ import { computeRoomRateTotal, splitProportional } from "@/lib/booking-pricing";
 import { deductCommission } from "@/lib/billing";
 import { getHostAccess } from "@/lib/host-access";
 import { INTL_PHONE_RE } from "@/lib/utils";
-import { isHeldByGuests } from "@/lib/booking-holds";
+import { guestClaim } from "@/lib/booking-holds";
 
 const houseSchema = z.object({
   room_id: z.string().uuid(),
@@ -130,17 +130,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid date range" }, { status: 400 });
     }
 
-    // Check for active booking holds from other sessions
-    const held = await Promise.all(
-      houses.map((h) => isHeldByGuests(supabase, h.room_id, h.room?.quantity || 0, data.check_in, data.check_out)),
+    // A guest at checkout, or waiting to move to these nights, goes before the host's booking
+    const claims = await Promise.all(
+      houses.map((h) => guestClaim(supabase, h.room_id, h.room?.quantity || 0, data.check_in, data.check_out)),
     );
-    const heldHouse = houses.find((_, i) => held[i]);
-    if (heldHouse) {
+    const claimed = claims.findIndex((claim) => claim !== null);
+    if (claimed !== -1) {
+      const held = claims[claimed] === "hold";
       return NextResponse.json(
         {
-          error: "DATES_HELD",
-          message: "These dates are currently being booked by a guest.",
-          room_id: heldHouse.room_id,
+          error: held ? "DATES_HELD" : "DATES_REQUESTED",
+          message: held ? "These dates are currently being booked by a guest." : "A guest has asked to move to these dates.",
+          room_id: houses[claimed].room_id,
         },
         { status: 409 }
       );
@@ -279,6 +280,7 @@ export async function POST(req: NextRequest) {
     // Log event
     try {
       await logEvent({
+        homestayId: data.homestay_id,
         entityType: "booking",
         entityId: createdId as string,
         eventType: EventType.BOOKING_CONFIRMED,

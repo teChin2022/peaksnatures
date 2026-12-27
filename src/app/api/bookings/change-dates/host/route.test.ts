@@ -74,7 +74,8 @@ function mockClient({
   ownerId = "user-1",
   room = { id: ROOM_B, homestay_id: "hs-1", quantity: 1 },
   pending = [] as unknown[],
-  holds = 0,
+  holds = { count: 0 } as QueryResponse,
+  requests = 0,
   rpc = {} as QueryResponse,
 }: {
   booking?: Record<string, unknown>;
@@ -82,7 +83,8 @@ function mockClient({
   ownerId?: string;
   room?: unknown;
   pending?: unknown[];
-  holds?: number;
+  holds?: QueryResponse;
+  requests?: number;
   rpc?: QueryResponse;
 } = {}) {
   return signIn(h, {
@@ -91,9 +93,9 @@ function mockClient({
       homestays: { data: { id: "hs-1", hosts: { id: "host-1", user_id: ownerId, name: "Peaks", plan_type } } },
       host_staff: { data: null },
       // Pending check, competing requests count, insert, delete.
-      date_change_requests: [{ data: pending }, { count: 0 }, { data: { id: "dcr-new" } }, {}],
+      date_change_requests: [{ data: pending }, { count: requests }, { data: { id: "dcr-new" } }, {}],
       rooms: { data: room },
-      booking_holds: { count: holds },
+      booking_holds: holds,
     },
     rpc: { approve_date_change_atomic: rpc },
   });
@@ -187,10 +189,22 @@ describe("POST /api/bookings/change-dates/host", () => {
   });
 
   it("refuses a house another guest is holding at checkout, before writing anything", async () => {
-    const supabase = mockClient({ holds: 1 });
+    const supabase = mockClient({ holds: { count: 1 } });
     await expect(readJson(await change())).resolves.toEqual({ status: 409, body: { error: "DATES_HELD" } });
     expect(supabase.rpc).not.toHaveBeenCalled();
     expect(supabase.calls.filter((c) => c.table === "date_change_requests")).toHaveLength(2);
+  });
+
+  it("refuses a house another guest is waiting to move to", async () => {
+    const supabase = mockClient({ requests: 1 });
+    await expect(readJson(await change())).resolves.toEqual({ status: 409, body: { error: "DATES_HELD" } });
+    expect(supabase.rpc).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing when it cannot tell whether a guest is paying", async () => {
+    const supabase = mockClient({ holds: { error: { message: "timeout" } } });
+    expect((await change()).status).toBe(500);
+    expect(supabase.rpc).not.toHaveBeenCalled();
   });
 
   it.each([

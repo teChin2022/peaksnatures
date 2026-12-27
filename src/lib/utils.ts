@@ -70,3 +70,10 @@ export function lineUrl(lineId: string): string {
   if (value.startsWith("@")) return `https://line.me/R/ti/p/${encodeURIComponent(value)}`;
   return `https://line.me/ti/p/~${encodeURIComponent(value)}`;
 }
+
+/** First letter for the avatar disc: skips a Thai leading vowel (เ แ โ ใ ไ) so "เอก" shows "อ". */
+export function initialOf(name: string): string {
+  const chars = Array.from(name.trim());
+  const first = chars.find((c) => !"เแโใไ".includes(c)) ?? chars[0] ?? "?";
+  return first.toLocaleUpperCase();
+}

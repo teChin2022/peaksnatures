@@ -117,6 +117,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // The check below can take most of a minute. A guest who sent the slip in the last seconds keeps
+    // their nights until it is done. Only a hold still live: one that ran out may be someone else's now.
+    const sessionId = formData.get("session_id");
+    if (typeof sessionId === "string" && sessionId) {
+      const now = Date.now();
+      const checkedBy = new Date(now + 2 * 60_000).toISOString();
+      const { error: holdError } = await supabase
+        .from("booking_holds")
+        .update({ expires_at: checkedBy } as never)
+        .eq("session_id", sessionId)
+        .gt("expires_at", new Date(now).toISOString())
+        .lt("expires_at", checkedBy);
+      if (holdError) console.error("[Verify Slip] keeping the hold failed (non-fatal):", holdError);
+    }
+
     // Upload slip to temporary storage (will be moved to booking path after booking creation)
     const tempId = crypto.randomUUID();
     const ext = file.name.split(".").pop() || "jpg";

@@ -27,17 +27,17 @@ import { STATUS_LABEL, cartId, stayText, type BookingRow } from "../bookings/boo
 import { HouseRow, TONE, nightId, stayId, type StayTone } from "./house-row";
 import { ICON_BUTTON, MonthPanel, MonthTrigger } from "./month-picker";
 import {
-  blockRuns, covers, dayAfter, freeLine, monthSpan, nightCount, nightState, nightsOf, overlaps, pickNight, stayLines,
+  blockRuns, covers, dayAfter, endWhenLeft, freeLine, monthSpan, nightCount, nightState, nightsOf, overlaps, pickNight, stayLines,
   type BlockRun, type BlockedDate, type Span,
 } from "./timeline";
 
 const STAY_COLUMNS =
-  "id, group_id, room_id, guest_name, guest_phone, check_in, check_out, num_guests, total_price, discount_amount, amount_paid, payment_type, status, checked_in_at, booking_source, easyslip_verified, payment_slip_hash, payment_slip_url";
+  "id, group_id, room_id, guest_name, guest_phone, check_in, check_out, num_guests, total_price, discount_amount, amount_paid, payment_type, status, checked_in_at, checked_out_at, booking_source, easyslip_verified, payment_slip_hash, payment_slip_url";
 
 type Stay = Pick<
   BookingRow,
   | "id" | "group_id" | "room_id" | "guest_name" | "guest_phone" | "check_in" | "check_out" | "num_guests" | "total_price" | "discount_amount" | "amount_paid"
-  | "payment_type" | "status" | "checked_in_at" | "booking_source" | "easyslip_verified" | "payment_slip_hash" | "payment_slip_url"
+  | "payment_type" | "status" | "checked_in_at" | "checked_out_at" | "booking_source" | "easyslip_verified" | "payment_slip_hash" | "payment_slip_url"
 >;
 
 interface Room {
@@ -59,10 +59,10 @@ async function readStays(homestayId: string, { from, to }: Span): Promise<Stay[]
   if (error) throw error;
   const stays = (data as unknown as Stay[]) ?? [];
   const carts = [...new Set(stays.flatMap((s) => s.group_id ?? []))];
-  if (carts.length === 0) return stays;
+  if (carts.length === 0) return stays.map(endWhenLeft);
   const rest = await live().in("group_id", carts);
   if (rest.error) throw rest.error;
-  return mergeById(stays, (rest.data as unknown as Stay[]) ?? []);
+  return mergeById(stays, (rest.data as unknown as Stay[]) ?? []).map(endWhenLeft);
 }
 
 /** The stays of a span, kept while the next span loads: `nights` says which ones they are. */

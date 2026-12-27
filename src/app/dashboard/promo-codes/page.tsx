@@ -16,6 +16,7 @@ import { useBackToClose } from "@/hooks/use-back-to-close";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { fmtTHB } from "@/lib/format-currency";
+import { logClientEvent } from "@/lib/history-log-client";
 import { readAll } from "@/lib/read-all";
 import { refreshGuestPages } from "@/lib/refresh-guest-pages";
 import { createClient } from "@/lib/supabase/client";
@@ -246,11 +247,17 @@ export default function PromoCodesPage() {
     const { homestay, by } = promos!;
     const error = await save(() => createClient().from("homestays").update({ promo_codes_enabled: on, updated_by: by } as never).eq("id", homestay!.id));
     // Guest pages keep a copy of this.
-    if (!error) refreshGuestPages();
+    if (!error) {
+      refreshGuestPages();
+      logClientEvent({ homestay_id: homestay!.id, entity_type: "homestay", entity_id: homestay!.id, event_type: "PROPERTY_UPDATED", data: { promo_codes_enabled: on } });
+    }
     settle(error, t(on ? "masterOnDone" : "masterOffDone"), focus);
   };
+  const log = (event_type: string, id: string, data: Record<string, unknown>) =>
+    logClientEvent({ homestay_id: promos!.homestay!.id, entity_type: "promo_code", entity_id: id, event_type, data });
   const setActive = async (code: PromoCode, on: boolean) => {
     const error = await save(() => createClient().from("promo_codes").update({ is_active: on, updated_by: promos!.by } as never).eq("id", code.id));
+    if (!error) log("PROMO_CODE_UPDATED", code.id, { code: code.code, enabled: on });
     settle(error, t(on ? "turnedOn" : "turnedOff", { code: code.code }), "promo-flip");
   };
 
@@ -280,6 +287,7 @@ export default function PromoCodesPage() {
       return;
     }
     if (!error) {
+      log(code ? "PROMO_CODE_UPDATED" : "PROMO_CODE_CREATED", id, { code: code?.code ?? row.code, discount_type: row.discount_type, discount_value: row.discount_value });
       setTab("codes");
       setForm(null);
       setPicked(id);

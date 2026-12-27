@@ -74,7 +74,7 @@ export interface Availability {
   quantity: Record<string, number>;
 }
 
-type DatesError = "DATES_UNAVAILABLE" | "DATES_BLOCKED" | "DATES_HELD";
+type DatesError = "DATES_UNAVAILABLE" | "DATES_BLOCKED" | "DATES_HELD" | "DATES_REQUESTED";
 
 /**
  * The houses' taken nights, read fresh with the host's own session (the public
@@ -366,7 +366,7 @@ export function QuickBookingDialog({
 
       if (!res.ok) {
         const err = await res.json();
-        if (err.error === "DATES_UNAVAILABLE" || err.error === "DATES_BLOCKED" || err.error === "DATES_HELD") {
+        if (err.error === "DATES_UNAVAILABLE" || err.error === "DATES_BLOCKED" || err.error === "DATES_HELD" || err.error === "DATES_REQUESTED") {
           // Said under the houses, and the list catches up with what was taken.
           setDatesError({ code: err.error, houseId: err.room_id ?? picked[0].id });
           void reloadAvailability();
@@ -418,9 +418,11 @@ export function QuickBookingDialog({
         ? t("qbDatesClosed", { house: clashHouse.name })
         : datesError?.code === "DATES_HELD"
           ? t("qbDatesHeld", { house: clashHouse.name })
-          : clashNight
-            ? t("qbHouseNotFree", { house: clashHouse.name, date: fmtDate(parseISO(clashNight), "d MMM yyyy", locale) })
-            : "";
+          : datesError?.code === "DATES_REQUESTED"
+            ? t("qbDatesRequested", { house: clashHouse.name })
+            : clashNight
+              ? t("qbHouseNotFree", { house: clashHouse.name, date: fmtDate(parseISO(clashNight), "d MMM yyyy", locale) })
+              : "";
 
   // Why the buttons are greyed
   const blocker = takenHouse ? (

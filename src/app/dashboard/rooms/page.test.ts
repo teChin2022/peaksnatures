@@ -125,6 +125,9 @@ describe("RoomsPage: the list", () => {
     await press("openForBooking: Baan a");
     expect(writes(client)).toEqual([["update rooms", { is_active: false, updated_by: "Doi" }]]);
     expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+    expect(h.logClientEvent).toHaveBeenCalledWith({
+      homestay_id: "hs-1", entity_type: "room", entity_id: "a", event_type: "ROOM_UPDATED", data: { name: "Baan a", is_active: false },
+    });
   });
 });
 
@@ -195,8 +198,46 @@ describe("RoomsPage: saving one row", () => {
     await press("save");
     expect(h.logClientEvent).toHaveBeenCalledWith({
       homestay_id: "hs-1", entity_type: "room", entity_id: "a", event_type: "PRICE_UPDATED",
-      data: { season_id: "high", name: "High", start_date: "2026-12-01", end_date: "2026-12-31", price_per_night: 2600 },
+      data: { section: "season", season_id: "high", name: "High", start_date: "2026-12-01", end_date: "2026-12-31", price_per_night: 2600, old_price_per_night: 2500 },
     });
+  });
+
+  it("logs the price a house had before, and which part of it changed", async () => {
+    await render({ rooms: HOUSES });
+    await open("house-a");
+    await open("row-base-new");
+    await type("house-price", "1600");
+    await press("save");
+    expect(h.logClientEvent.mock.calls.map(([e]) => [e.event_type, e.data])).toEqual([
+      ["ROOM_UPDATED", { name: "Baan a", price_per_night: 1600, section: "base", old_price_per_night: 1500 }],
+    ]);
+  });
+
+  it("logs a new service", async () => {
+    await render({ rooms: HOUSES, room_options: { data: { id: "bbq" } } });
+    await open("house-a");
+    await open("row-option-new");
+    await type("house-name", "BBQ");
+    await type("house-price", "300");
+    await press("save");
+    expect(h.logClientEvent.mock.calls.map(([e]) => [e.event_type, e.data])).toEqual([
+      ["PRICE_UPDATED", { section: "option", action: "created", name: "BBQ", price: 300, pricing_type: "per_night" }],
+    ]);
+  });
+
+  it("logs a deleted season as it was, and nothing when the delete fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await render({ rooms: HOUSES, room_seasonal_prices: [{ error: { message: "boom" } }, {}] });
+    await open("house-a");
+    await open("row-season-high");
+    await press("deleteItem");
+    await press("delete");
+    expect(h.logClientEvent).not.toHaveBeenCalled();
+    await press("deleteItem");
+    await press("delete");
+    expect(h.logClientEvent.mock.calls.map(([e]) => [e.event_type, e.data])).toEqual([
+      ["PRICE_UPDATED", { section: "season", action: "deleted", name: "High", start_date: "2026-12-01", end_date: "2026-12-31", price_per_night: 2500 }],
+    ]);
   });
 });
 

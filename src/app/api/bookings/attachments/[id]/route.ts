@@ -101,7 +101,7 @@ export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: stri
         entityId: attachment.booking_id,
         eventType: EventType.BOOKING_ATTACHMENT_REMOVED,
         actorType: "host",
-        actorId: owner.id,
+        actorId: user.id,
         data: { attachment_id: id },
         req,
       });

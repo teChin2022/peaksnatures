@@ -4,6 +4,7 @@ import { Fragment, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { Check, Copy, Eye, EyeOff, KeyRound, Loader2, MoreHorizontal, Shuffle, Trash2, UserPlus, Users, X } from "lucide-react";
 import { toast } from "sonner";
+import { StaffActivity } from "@/app/dashboard/team/staff-activity";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -24,7 +25,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { cn, isValidEmail, PASSWORD_RE } from "@/lib/utils";
+import { cn, initialOf, isValidEmail, PASSWORD_RE } from "@/lib/utils";
 
 /** Mirrors MAX_STAFF_PER_HOST in src/lib/host-staff.ts (server-only); the API enforces it. */
 const MAX_STAFF = 10;
@@ -38,13 +39,6 @@ const TAP = "h-11 lg:h-9";
 const PRIMARY = "rounded-full bg-brand text-white hover:bg-brand-hover";
 const OUTLINE = "rounded-full border-earth-200 text-earth-800 shadow-none hover:bg-earth-50";
 const FIELD = "rounded-xl shadow-none";
-
-/** First letter for the avatar disc: skips a Thai leading vowel (เ แ โ ใ ไ) so "เอก" shows "อ". */
-export function initialOf(name: string): string {
-  const chars = Array.from(name.trim());
-  const first = chars.find((c) => !"เแโใไ".includes(c)) ?? chars[0] ?? "?";
-  return first.toLocaleUpperCase();
-}
 
 /** An email that wraps after a dot or before the "@" rather than mid-word. */
 function EmailText({ email }: { email: string }) {
@@ -179,7 +173,7 @@ export function StaffCard() {
 
   return (
     <div>
-      <div className="mb-4">
+      <div className="mb-4 lg:mb-5">
         <div className="flex items-baseline justify-between gap-3">
           <h1 className="text-xl font-bold text-earth-900">{t("title")}</h1>
           {staff && (
@@ -191,118 +185,124 @@ export function StaffCard() {
         <p className="mt-1 text-sm text-earth-700">{t("intro")}</p>
       </div>
 
-      {loadFailed ? (
-        <div role="alert" className="flex items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3">
-          <p className="text-sm text-red-700">{t("errorLoad")}</p>
-          <Button variant="outline" className={cn(TAP, OUTLINE, "shrink-0")} onClick={load}>
-            {t("retry")}
-          </Button>
-        </div>
-      ) : staff === null ? (
-        <div role="status" className={cn(surface, "divide-y divide-earth-200")}>
-          <span className="sr-only">{tc("loading")}</span>
-          {[0, 1].map((i) => (
-            <div key={i} className="flex items-start gap-3 px-4 py-3.5">
-              <Skeleton className="size-10 shrink-0 rounded-full bg-earth-100" />
-              <div className="flex-1 space-y-2 py-1">
-                <Skeleton className="h-4 w-2/5 bg-earth-100" />
-                <Skeleton className="h-3.5 w-3/4 bg-earth-100" />
-              </div>
+      {/* Two columns from lg, for as long as there is an activity list to put in the second. */}
+      <div className="grid gap-8 lg:items-start lg:gap-6 lg:has-[>section]:grid-cols-[336px_minmax(0,1fr)]">
+        <div className={cn("min-w-0", staff?.length === 0 && "max-w-2xl")}>
+          {loadFailed ? (
+            <div role="alert" className="flex items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3">
+              <p className="text-sm text-red-700">{t("errorLoad")}</p>
+              <Button variant="outline" className={cn(TAP, OUTLINE, "shrink-0")} onClick={load}>
+                {t("retry")}
+              </Button>
             </div>
-          ))}
-        </div>
-      ) : staff.length === 0 ? (
-        <div className={cn(surface, "px-5 py-8 text-center")}>
-          <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-brand-50 text-brand">
-            <Users className="size-6" aria-hidden />
-          </span>
-          <p className="mt-3 text-base font-semibold text-earth-900">{t("emptyTitle")}</p>
-          <p className="mx-auto mt-1 max-w-xs text-sm text-earth-600">{t("emptyBody")}</p>
-          <Button className={cn("mt-5 h-12 px-6", PRIMARY)} onClick={openAdd}>
-            <UserPlus />
-            {t("add")}
-          </Button>
-        </div>
-      ) : (
-        <ul aria-label={t("title")} className={cn(surface, "divide-y divide-earth-200")}>
-          {staff.map((row) => (
-            <li key={row.id} className="flex items-start gap-3 py-3.5 pr-2 pl-4">
-              <span
-                aria-hidden
-                className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-50 text-sm font-semibold text-brand-700"
-              >
-                {initialOf(row.name)}
+          ) : staff === null ? (
+            <div role="status" className={cn(surface, "divide-y divide-earth-200")}>
+              <span className="sr-only">{tc("loading")}</span>
+              {[0, 1].map((i) => (
+                <div key={i} className="flex items-start gap-3 px-4 py-3.5">
+                  <Skeleton className="size-10 shrink-0 rounded-full bg-earth-100" />
+                  <div className="flex-1 space-y-2 py-1">
+                    <Skeleton className="h-4 w-2/5 bg-earth-100" />
+                    <Skeleton className="h-3.5 w-3/4 bg-earth-100" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : staff.length === 0 ? (
+            <div className={cn(surface, "px-5 py-8 text-center")}>
+              <span className="mx-auto flex size-12 items-center justify-center rounded-full bg-brand-50 text-brand">
+                <Users className="size-6" aria-hidden />
               </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-base font-semibold text-earth-900 [overflow-wrap:anywhere]">{row.name}</p>
-                <p className="text-sm text-earth-600 [overflow-wrap:anywhere]">
-                  <EmailText email={row.email} />
-                </p>
-                <p className="mt-0.5 text-xs text-earth-600">{t("addedOn", { date: addedOn(row.created_at) })}</p>
-              </div>
-              {/* Not modal: a modal menu closing as the dialog opens can leave the page unclickable. */}
-              <DropdownMenu modal={false}>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className="-mt-1 size-11 shrink-0 rounded-full text-earth-600 hover:text-earth-900 lg:size-9"
-                    aria-label={t("rowMenuAria", { name: row.name })}
-                  >
-                    <MoreHorizontal />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="min-w-48 rounded-xl">
-                  <DropdownMenuItem className="min-h-11 lg:min-h-9" onSelect={() => setDialog({ mode: "reset", row })}>
-                    <KeyRound />
-                    {t("resetPassword")}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    variant="destructive"
-                    className="min-h-11 text-red-700 lg:min-h-9"
-                    onSelect={() => setDialog({ mode: "remove", row })}
-                  >
-                    <Trash2 />
-                    {t("confirmRemove")}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </li>
-          ))}
-          <li>
-            {atLimit ? (
-              <p className="px-4 py-4 text-sm text-earth-700">{t("limitReached", { max: MAX_STAFF })}</p>
-            ) : (
-              <button
-                type="button"
-                onClick={openAdd}
-                className="flex min-h-14 w-full items-center gap-3 rounded-b-2xl px-4 py-2 text-left text-base font-semibold text-brand outline-none transition-colors hover:bg-brand-50 focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
-              >
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-50">
-                  <UserPlus className="size-5" aria-hidden />
-                </span>
+              <p className="mt-3 text-base font-semibold text-earth-900">{t("emptyTitle")}</p>
+              <p className="mx-auto mt-1 max-w-xs text-sm text-earth-600">{t("emptyBody")}</p>
+              <Button className={cn("mt-5 h-12 px-6", PRIMARY)} onClick={openAdd}>
+                <UserPlus />
                 {t("add")}
-              </button>
-            )}
-          </li>
-        </ul>
-      )}
+              </Button>
+            </div>
+          ) : (
+            <ul aria-label={t("title")} className={cn(surface, "divide-y divide-earth-200")}>
+              {staff.map((row) => (
+                <li key={row.id} className="flex items-start gap-3 py-3.5 pr-2 pl-4">
+                  <span
+                    aria-hidden
+                    className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-50 text-sm font-semibold text-brand-700"
+                  >
+                    {initialOf(row.name)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-base font-semibold text-earth-900 [overflow-wrap:anywhere]">{row.name}</p>
+                    <p className="text-sm text-earth-600 [overflow-wrap:anywhere]">
+                      <EmailText email={row.email} />
+                    </p>
+                    <p className="mt-0.5 text-xs text-earth-600">{t("addedOn", { date: addedOn(row.created_at) })}</p>
+                  </div>
+                  {/* Not modal: a modal menu closing as the dialog opens can leave the page unclickable. */}
+                  <DropdownMenu modal={false}>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="-mt-1 size-11 shrink-0 rounded-full text-earth-600 hover:text-earth-900 lg:size-9"
+                        aria-label={t("rowMenuAria", { name: row.name })}
+                      >
+                        <MoreHorizontal />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="min-w-48 rounded-xl">
+                      <DropdownMenuItem className="min-h-11 lg:min-h-9" onSelect={() => setDialog({ mode: "reset", row })}>
+                        <KeyRound />
+                        {t("resetPassword")}
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        variant="destructive"
+                        className="min-h-11 text-red-700 lg:min-h-9"
+                        onSelect={() => setDialog({ mode: "remove", row })}
+                      >
+                        <Trash2 />
+                        {t("confirmRemove")}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                </li>
+              ))}
+              <li>
+                {atLimit ? (
+                  <p className="px-4 py-4 text-sm text-earth-700">{t("limitReached", { max: MAX_STAFF })}</p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={openAdd}
+                    className="flex min-h-14 w-full items-center gap-3 rounded-b-2xl px-4 py-2 text-left text-base font-semibold text-brand outline-none transition-colors hover:bg-brand-50 focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset"
+                  >
+                    <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand-50">
+                      <UserPlus className="size-5" aria-hidden />
+                    </span>
+                    {t("add")}
+                  </button>
+                )}
+              </li>
+            </ul>
+          )}
 
-      <ul className="mt-6 space-y-2 text-sm text-earth-700">
-        <li className="flex gap-2">
-          <Check className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden />
-          <span>
-            <span className="font-semibold text-earth-900">{t("canTitle")}</span> {t("canList")}
-          </span>
-        </li>
-        <li className="flex gap-2">
-          <X className="mt-0.5 size-4 shrink-0 text-earth-600" aria-hidden />
-          <span>
-            <span className="font-semibold text-earth-900">{t("cannotTitle")}</span> {t("cannotList")}
-          </span>
-        </li>
-      </ul>
+          <ul className="mt-6 space-y-2 text-sm text-earth-700">
+            <li className="flex gap-2">
+              <Check className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden />
+              <span>
+                <span className="font-semibold text-earth-900">{t("canTitle")}</span> {t("canList")}
+              </span>
+            </li>
+            <li className="flex gap-2">
+              <X className="mt-0.5 size-4 shrink-0 text-earth-600" aria-hidden />
+              <span>
+                <span className="font-semibold text-earth-900">{t("cannotTitle")}</span> {t("cannotList")}
+              </span>
+            </li>
+          </ul>
+        </div>
+        <StaffActivity key={reloadKey} noStaff={staff?.length === 0} />
+      </div>
 
       <Dialog open={dialog !== null} onOpenChange={(open) => !open && setDialog(null)}>
         {dialog && (

@@ -12,6 +12,13 @@ describe("logTitle", () => {
     expect(logTitle(entry(E.HOST_VERIFIED, { is_verified: false }))).toBe("Host verification removed");
   });
 
+  it("says when a house was opened or closed, and when a price is new or gone", () => {
+    expect(logTitle(entry(E.ROOM_UPDATED, { name: "Doi View", is_active: false }))).toBe("House closed");
+    expect(logTitle(entry(E.ROOM_UPDATED, { name: "Doi View", section: "basic" }))).toBe("House updated");
+    expect(logTitle(entry(E.PRICE_UPDATED, { action: "deleted" }))).toBe("Price deleted");
+    expect(logTitle(entry(E.PRICE_UPDATED, {}))).toBe("Price updated");
+  });
+
   it("falls back to the event's name when the entry does not say", () => {
     expect(logTitle(entry(E.PROPERTY_TOGGLED, null))).toBe("Homestay turned on or off");
   });
@@ -28,6 +35,8 @@ describe("logSummary", () => {
     ["a cheaper date change", E.BOOKING_DATE_CHANGE_REQUESTED, { price_difference: -600 }, "Ton", "Ton · −฿600"],
     ["a review", E.REVIEW_SUBMITTED, { rating: 5, guest_name: "Kanya" }, null, "Kanya · 5 out of 5"],
     ["a season's price", E.PRICE_UPDATED, { action: "created", name: "New Year", price_per_night: 2400 }, "Doi View", "Doi View · New Year · ฿2,400 a night"],
+    ["a service", E.PRICE_UPDATED, { section: "option", name: "BBQ", price: 300 }, "Doi View", "Doi View · BBQ · ฿300"],
+    ["a promo code switched off", E.PROMO_CODE_UPDATED, { code: "NEWYEAR100", enabled: false }, null, "NEWYEAR100 · Turned off"],
     ["prices copied to other houses", E.PRICE_UPDATED, { copied_section: "seasons", target_rooms: ["Cabin 1", "Cabin 2"] }, "Doi View", "Doi View · Copied seasons to Cabin 1, Cabin 2"],
     ["a deleted house", E.ROOM_DELETED, { name: "Old Barn" }, null, "Old Barn"],
     ["a house deleted before its name was kept", E.ROOM_DELETED, {}, null, ""],

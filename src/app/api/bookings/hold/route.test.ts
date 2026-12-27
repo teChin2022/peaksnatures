@@ -104,6 +104,15 @@ describe("POST /api/bookings/hold", () => {
       expect(result).toMatchObject({ error: "DATES_HELD" });
     });
 
+    // 2026-12-27: a page opened before the host closed the nights could still hold and pay for them.
+    it("reports a conflict when the host has closed the nights", async () => {
+      mockClient(rpcError("DATES_BLOCKED"));
+      const { status, body: result } = await readJson(await acquire(body()));
+
+      expect(status).toBe(409);
+      expect(result).toMatchObject({ error: "DATES_BLOCKED" });
+    });
+
     it("reports 404 when the room is gone", async () => {
       mockClient(rpcError("ROOM_NOT_FOUND"));
       expect((await acquire(body())).status).toBe(404);

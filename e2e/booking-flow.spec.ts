@@ -1713,3 +1713,18 @@ test.describe("sending the slip from a phone", () => {
     }
   });
 });
+
+// 2026-12-27: a page opened before the host closed the nights let the guest pay for them, then refused the booking.
+test("nights the host has just closed are refused before the guest sees how to pay", async ({ page, context }) => {
+  const slug = requireSlug();
+  const s = await open(page, context, "normal");
+  await reachReview(page, slug);
+  s.respond("POST /api/bookings/hold", { status: 409, body: { error: "DATES_BLOCKED" } });
+  await page.getByRole("button", { name: T.booking.confirmProceed }).click();
+
+  await expect(page.getByText(T.booking.errorDatesUnavailable)).toBeVisible();
+  await expect(page.locator('[data-checkout="open"]')).toHaveCount(0);
+  await expect(page.getByText(T.booking.amountToTransfer)).toHaveCount(0);
+  await openCalendar(page);
+  expect(bookingPosts(s)).toEqual([]);
+});

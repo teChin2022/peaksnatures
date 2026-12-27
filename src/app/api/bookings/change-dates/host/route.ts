@@ -6,6 +6,7 @@ import { createServerSupabaseClient, createServiceRoleClient } from "@/lib/supab
 import type { Booking, Host } from "@/types/database";
 import { logEvent, EventType } from "@/lib/history-log";
 import { canActForHost } from "@/lib/host-access";
+import { guestClaim } from "@/lib/booking-holds";
 import { rebillAfterDateChange } from "../rebill";
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format");
@@ -102,13 +103,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No changes requested" }, { status: 400 });
     }
 
-    const [{ data: existingReq }, { data: roomRow }, { count: holdCount }, { count: dcrCount }] = await Promise.all([
+    const [{ data: existingReq }, { data: roomRow }] = await Promise.all([
       supabase.from("date_change_requests").select("id").eq("booking_id", booking.id).eq("status", "pending").limit(1),
       supabase.from("rooms").select("id, homestay_id, quantity").eq("id", data.new_room_id).single(),
-      // The RPC checks bookings and blocked dates only: a guest mid-checkout
-      // (hold) or another pending request may still claim the house.
-      supabase.from("booking_holds").select("id", { count: "exact", head: true }).eq("room_id", data.new_room_id).gt("expires_at", new Date().toISOString()).lt("check_in", data.new_check_out).gt("check_out", data.new_check_in),
-      supabase.from("date_change_requests").select("id", { count: "exact", head: true }).eq("status", "pending").eq("new_room_id", data.new_room_id).neq("booking_id", booking.id).lt("new_check_in", data.new_check_out).gt("new_check_out", data.new_check_in),
     ]);
 
     if (existingReq && existingReq.length > 0) {
@@ -119,19 +116,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid room" }, { status: 400 });
     }
 
-    const claims = (holdCount || 0) + (dcrCount || 0);
-    if (claims > 0) {
-      const { count: overlapCount } = await supabase
-        .from("bookings")
-        .select("id", { count: "exact", head: true })
-        .eq("room_id", room.id)
-        .neq("id", booking.id)
-        .in("status", ["pending", "confirmed", "verified"])
-        .lt("check_in", data.new_check_out)
-        .gt("check_out", data.new_check_in);
-      if ((overlapCount || 0) + claims >= (room.quantity || 1)) {
-        return NextResponse.json({ error: "DATES_HELD" }, { status: 409 });
-      }
+    // The RPC checks bookings and blocked dates only: a guest mid-checkout
+    // (hold) or another pending request may still claim the house.
+    if (await guestClaim(supabase, room.id, room.quantity || 1, data.new_check_in, data.new_check_out, booking.id)) {
+      return NextResponse.json({ error: "DATES_HELD" }, { status: 409 });
     }
 
     const { data: requestRow, error: insertError } = await supabase

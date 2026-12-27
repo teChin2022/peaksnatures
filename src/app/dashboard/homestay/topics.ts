@@ -53,6 +53,22 @@ export const TOPIC_FIELDS = {
 
 export type Topic = keyof typeof TOPIC_FIELDS;
 
+/** Each topic's name, as its key in the dashboardHomestay messages. */
+export const TOPIC_LABELS = {
+  images: "images",
+  basic: "basicInfo",
+  location: "locationInfo",
+  amenities: "amenities",
+  social: "socialMedia",
+  times: "checkInOutTimes",
+  rules: "prohibitions",
+  info: "checkInInfoTitle",
+  faq: "faqTitle",
+  deposit: "depositTopic",
+  cancellation: "cancellationTopic",
+  mode: "modeTopic",
+} as const satisfies Record<Topic, string>;
+
 export const TOPIC_GROUPS = [
   { label: "groupGuestPage", topics: ["images", "basic", "location", "amenities", "social"] },
   { label: "groupBeforeStay", topics: ["times", "rules", "info", "faq"] },

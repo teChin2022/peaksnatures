@@ -4,13 +4,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSupabaseMock, type QueryResponse } from "../../../../test/helpers/supabase";
 
-const h = vi.hoisted(() => ({ createClient: vi.fn(), refreshGuestPages: vi.fn(), toast: { success: vi.fn(), error: vi.fn() } }));
+const h = vi.hoisted(() => ({ createClient: vi.fn(), refreshGuestPages: vi.fn(), logClientEvent: vi.fn(), toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => key, useLocale: () => "th" }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/dashboard/homestay", useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: h.toast }));
 vi.mock("next/image", () => ({ default: () => null }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: h.createClient }));
-vi.mock("@/lib/history-log-client", () => ({ logClientEvent: vi.fn() }));
+vi.mock("@/lib/history-log-client", () => ({ logClientEvent: h.logClientEvent }));
 vi.mock("@/lib/refresh-guest-pages", () => ({ refreshGuestPages: h.refreshGuestPages }));
 
 import Page from "./page";
@@ -131,6 +131,7 @@ describe("HomestayPage: saving a topic", () => {
     await type("host-deposit", "1000");
     await press("save");
     expect(writes(client)).toEqual([["update hosts", { deposit_amount: 1000, deposit_by_month: null, updated_by: "Doi" }]]);
+    expect(h.logClientEvent).toHaveBeenLastCalledWith(expect.objectContaining({ event_type: "PROPERTY_UPDATED", data: expect.objectContaining({ topic: "deposit" }) }));
   });
 
   // The cancellation topic is the one that writes both tables.

@@ -20,7 +20,9 @@ const h = vi.hoisted(() => ({
   mobile: true,
   toastError: vi.fn(),
   trackDemand: vi.fn(),
+  refresh: vi.fn(),
 }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: h.refresh }) }));
 
 // Keys stand in for the copy; values are appended so they can be asserted.
 vi.mock("next-intl", () => {
@@ -136,11 +138,12 @@ beforeEach(() => {
   holdMs = 10 * 60_000;
   responses = {};
   h.toastError.mockClear();
+  h.refresh.mockClear();
 
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? "GET";
-    const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : init?.body instanceof FormData ? Object.fromEntries(init.body) : null;
     calls.push({ url, method, body });
     const key = `${method} ${url.split("?")[0]}`;
     if (responses[key]) return responses[key]();
@@ -607,6 +610,33 @@ describe("placing a quick booking", () => {
   });
 });
 
+// 2026-12-27: a page opened before the host closed the nights let the guest pay for them, then refused the booking.
+describe("when the nights cannot be held for payment", () => {
+  const refuseHold = async (error: string) => {
+    responses["POST /api/bookings/hold"] = () => json({ error }, 409);
+    await renderForm("normal");
+    await toDetails();
+    await fillDetails();
+    await click(buttonByText("continuePayment"));
+    await click(buttonByText("confirmProceed"));
+  };
+
+  it("sends the guest back to the dates, and reads the closed nights again, when the host has closed them", async () => {
+    await refuseHold("DATES_BLOCKED");
+    await vi.waitFor(() => expect(h.toastError).toHaveBeenCalledWith("errorDatesUnavailable"));
+    await vi.waitFor(() => expect(checkoutState()).toBe("closed"));
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+    expect(text()).not.toContain("amountToTransfer");
+  });
+
+  it("does not reload the page's data when another guest booked them: the availability read covers that", async () => {
+    await refuseHold("DATES_UNAVAILABLE");
+    await vi.waitFor(() => expect(h.toastError).toHaveBeenCalledWith("errorDatesUnavailable"));
+    await vi.waitFor(() => expect(checkoutState()).toBe("closed"));
+    expect(h.refresh).not.toHaveBeenCalled();
+  });
+});
+
 describe("when the server turns a quick booking down", () => {
   const refuse = (status: number, code?: string) => {
     responses["POST /api/bookings"] = () => json(code ? { error: "no", code } : { error: "no" }, status);
@@ -968,6 +998,29 @@ describe("when the 10-minute hold runs out on the payment step", () => {
     await waitForText("quickExpiredTitle", 5000);
     expect(buttonByText("submitBooking")).toBeUndefined();
   });
+
+  it("still books for a guest whose slip was being checked when the time ran out, on the hold the server keeps", async () => {
+    holdMs = 2500;
+    responses["POST /api/verify-slip"] = async () => {
+      await new Promise((r) => setTimeout(r, 3000));
+      return json({ verified: true, slip_hash: "hash-1", slip_trans_ref: "TR1", payment_slip_url: "pending/x.jpg", easyslip_response: { ok: true } });
+    };
+    await renderForm("normal");
+    await reachPayment();
+    await waitForText("waitingForSlip");
+    const input = document.body.querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(input, "files", { value: [new File(["x"], "slip.jpg", { type: "image/jpeg" })], configurable: true });
+    await act(async () => void input.dispatchEvent(new Event("change", { bubbles: true })));
+    await vi.waitFor(() => expect((buttonByText("submitBooking") as HTMLButtonElement).disabled).toBe(false));
+    await click(buttonByText("submitBooking"));
+    await waitForText("confirmedTitle", 6000);
+
+    // The server needs this session's id to keep its hold, and nothing let go of it before the booking was made.
+    const sent = (key: string) => calls.findIndex((c) => `${c.method} ${c.url}` === key);
+    expect(calls[sent("POST /api/verify-slip")].body!.session_id).toBe(calls[sent("POST /api/bookings/hold")].body!.session_id);
+    const released = sent("DELETE /api/bookings/hold");
+    expect(released === -1 || released > sent("POST /api/bookings")).toBe(true);
+  }, 15_000);
 
   it("starts over from the dates", async () => {
     holdMs = 1500;

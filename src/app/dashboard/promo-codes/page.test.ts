@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSupabaseMock, type QueryResponse, type SupabaseMock } from "../../../../test/helpers/supabase";
 
-const h = vi.hoisted(() => ({ createClient: vi.fn(), fetch: vi.fn(), refreshGuestPages: vi.fn(), toast: { success: vi.fn(), error: vi.fn() } }));
+const h = vi.hoisted(() => ({ createClient: vi.fn(), fetch: vi.fn(), refreshGuestPages: vi.fn(), logClientEvent: vi.fn(), toast: { success: vi.fn(), error: vi.fn() } }));
 
 // Keys and their values stand in for the copy: this tests what happens, not its wording.
 vi.mock("next-intl", () => ({
@@ -16,6 +16,7 @@ vi.mock("next-intl", () => ({
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: h.createClient }));
+vi.mock("@/lib/history-log-client", () => ({ logClientEvent: h.logClientEvent }));
 vi.mock("@/lib/refresh-guest-pages", () => ({ refreshGuestPages: h.refreshGuestPages }));
 vi.mock("sonner", () => ({ toast: h.toast }));
 
@@ -97,6 +98,8 @@ const writes = () =>
   client.calls.flatMap(({ table, builder }) =>
     (["insert", "update"] as const).flatMap((how) => (builder[how] as ReturnType<typeof vi.fn>).mock.calls.map(([row]) => [how, table, row] as const)),
   );
+/** What was logged: which event, about what, and its details. */
+const logged = () => h.logClientEvent.mock.calls.map(([e]) => [e.homestay_id, e.event_type, e.entity_id, e.data]);
 const ticks = () => [...document.querySelectorAll<HTMLInputElement>("input[type=checkbox]")];
 const answer = (status: number, body: unknown = {}) => h.fetch.mockResolvedValueOnce({ ok: status < 400, status, json: async () => body });
 
@@ -152,6 +155,7 @@ describe("PromoCodesPage: the switch for every code", () => {
     await press("offAllGo");
     expect(writes()).toEqual([["update", "homestays", { promo_codes_enabled: false, updated_by: "Doi" }]]);
     expect(h.refreshGuestPages).toHaveBeenCalledOnce();
+    expect(logged()).toEqual([["hs-1", "PROPERTY_UPDATED", "hs-1", { promo_codes_enabled: false }]]);
   });
 
   it("turns them on without asking", async () => {
@@ -167,6 +171,7 @@ describe("PromoCodesPage: the switch for every code", () => {
     await press("allowCodes");
     expect(h.toast.error).toHaveBeenCalledWith("saveFailed");
     expect(h.refreshGuestPages).not.toHaveBeenCalled();
+    expect(logged()).toEqual([]);
   });
 });
 
@@ -250,6 +255,7 @@ describe("PromoCodesPage: creating and editing", () => {
     expect(container.textContent).toContain("codeTaken");
     expect(el("promo-code").value).toBe("new1");
     expect(document.activeElement).toBe(el("promo-code"));
+    expect(logged()).toEqual([]);
   });
 
   it("opens the code it just made", async () => {
@@ -260,6 +266,7 @@ describe("PromoCodesPage: creating and editing", () => {
     await submit();
     expect(el("promo-heading").textContent).toBe("NEW1");
     expect(h.toast.success).toHaveBeenCalledWith("created");
+    expect(logged()).toEqual([["hs-1", "PROMO_CODE_CREATED", "new1", { code: "NEW1", discount_type: "percentage", discount_value: 10 }]]);
   });
 
   it("suggests a short code", async () => {
@@ -279,6 +286,7 @@ describe("PromoCodesPage: creating and editing", () => {
     const [[, , row]] = writes();
     expect(row).toMatchObject({ recommender_name: "Bee" });
     expect(row).not.toHaveProperty("code");
+    expect(logged()).toMatchObject([["hs-1", "PROMO_CODE_UPDATED", "ann", { code: "ANN" }]]);
   });
 
   it("asks before dropping what was typed", async () => {
@@ -301,6 +309,7 @@ describe("PromoCodesPage: deleting", () => {
     await press([...dialog()!.querySelectorAll<HTMLElement>("button")].at(-1));
     expect(h.fetch).not.toHaveBeenCalled();
     expect(writes()).toEqual([["update", "promo_codes", { is_active: false, updated_by: "Doi" }]]);
+    expect(logged()).toEqual([["hs-1", "PROMO_CODE_UPDATED", "ann", { code: "ANN", enabled: false }]]);
   });
 
   it("goes through when nothing is owed", async () => {

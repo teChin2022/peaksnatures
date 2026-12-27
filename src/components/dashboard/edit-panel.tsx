@@ -56,6 +56,15 @@ export function TextField({ id, label, hint, error, warning, prefix, suffix, cla
   );
 }
 
+/** What a list says when it has no rows to show. */
+export const Nothing = ({ title, hint, alert, children }: { title: string; hint?: string; alert?: boolean; children?: ReactNode }) => (
+  <div role={alert ? "alert" : undefined} className="px-4 pt-10 pb-11 text-center text-sm text-balance text-earth-700">
+    <p className="text-base font-semibold text-earth-900">{title}</p>
+    {hint && <p className="mt-0.5">{hint}</p>}
+    {children}
+  </div>
+);
+
 /** One choice out of a few, as pills. */
 export function PillChoice<T extends number | string>({ id, label, hint, options, value, name, onChange }: {
   id: string;

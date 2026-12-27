@@ -189,6 +189,16 @@ export function columnsOf(draft: Draft, kind: Target["kind"] | null) {
   }
 }
 
+/** The price an edit replaces, for the activity log. Empty when the price stays, or the item is new. */
+export function oldPrice(house: House, target: Target, saved: object) {
+  if (isList(target.kind) && target.id === null) return {};
+  const before: object = columnsOf(draftOf(house, target), target.kind);
+  const now = new Map<string, unknown>(Object.entries(saved));
+  return Object.fromEntries(
+    Object.entries(before).filter(([key, was]) => ["price_per_night", "surcharge", "price"].includes(key) && was !== now.get(key)).map(([key, was]) => [`old_${key}`, was]),
+  );
+}
+
 /** Where a new item goes: after the last one. Seasons keep no order of their own. */
 export function nextOrder(house: House, kind: ListKind) {
   return kind === "season" ? {} : { sort_order: Math.max(-1, ...house[LISTS[kind]].map((row) => row.sort_order)) + 1 };

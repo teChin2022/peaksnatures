@@ -1,4 +1,5 @@
 import { addDays, differenceInCalendarDays, format, parseISO } from "date-fns";
+import { billingTodayStr } from "@/lib/billing-dates";
 import type { AvailabilityLookup } from "@/lib/booking-dates";
 
 // The calendar's rules, on calendar days as yyyy-MM-dd strings. A span holds the nights slept:
@@ -25,6 +26,18 @@ interface Stay {
   id: string;
   check_in: string;
   check_out: string;
+}
+
+/**
+ * A stay as it was lived: it ends the day the guest checked out, since the nights after that are sold again.
+ * A guest who left on the day they came keeps one night, or the booking would vanish from the calendar.
+ */
+export function endWhenLeft<T extends Stay & { status: string; checked_out_at: string | null }>(stay: T): T {
+  if (stay.status !== "completed" || !stay.checked_out_at) return stay;
+  const left = billingTodayStr(new Date(stay.checked_out_at));
+  const firstMorning = dayAfter(stay.check_in);
+  const end = left > firstMorning ? left : firstMorning;
+  return end < stay.check_out ? { ...stay, check_out: end } : stay;
 }
 
 /** Each stay with its line in the house's row: the first one nobody is on, so several units show side by side. */

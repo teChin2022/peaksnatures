@@ -54,6 +54,13 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      if (error.message?.includes("DATES_BLOCKED")) {
+        return NextResponse.json(
+          { error: "DATES_BLOCKED", message: "Some of these nights are closed." },
+          { status: 409 }
+        );
+      }
+
       if (error.message?.includes("DATES_HELD")) {
         return NextResponse.json(
           { error: "DATES_HELD", message: "These dates are currently being booked by another guest." },
