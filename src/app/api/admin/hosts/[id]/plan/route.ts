@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { z } from "zod";
 import {
   createServerSupabaseClient,
   createServiceRoleClient,
@@ -13,6 +14,9 @@ import {
   isValidTermMonths,
 } from "@/lib/billing";
 import type { PlatformBillingConfig } from "@/types/database";
+
+/** Null is "no end date"; left out, the date stays as it is. */
+const freeEndSchema = z.union([z.iso.date(), z.iso.datetime({ offset: true })]).nullable().optional();
 
 export async function PATCH(
   req: NextRequest,
@@ -36,6 +40,9 @@ export async function PATCH(
     if (!plan_type || !["free", "commission", "fixed_rate"].includes(plan_type)) {
       return NextResponse.json({ error: "Invalid plan_type" }, { status: 400 });
     }
+    if (!freeEndSchema.safeParse(plan_free_expires_at).success) {
+      return NextResponse.json({ error: "Invalid end date" }, { status: 400 });
+    }
 
     const sc = createServiceRoleClient();
 
@@ -53,10 +60,10 @@ export async function PATCH(
       updated_by: adminName,
     };
 
-    if (plan_type === "free" && plan_free_expires_at) {
-      updateData.plan_free_expires_at = plan_free_expires_at;
-    } else if (plan_type !== "free") {
+    if (plan_type !== "free") {
       updateData.plan_free_expires_at = null;
+    } else if (plan_free_expires_at !== undefined) {
+      updateData.plan_free_expires_at = plan_free_expires_at;
     }
 
     // Clear pending plan switch when admin sets plan directly

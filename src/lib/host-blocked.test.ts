@@ -3,7 +3,7 @@ import { createSupabaseMock } from "../../test/helpers/supabase";
 
 vi.mock("@/lib/supabase/server", () => ({ createServerSupabaseClient: vi.fn(), createServiceRoleClient: vi.fn() }));
 
-import { blockedHostIds } from "./host-blocked";
+import { blockedHostIds, oldestOpenInvoices } from "./host-blocked";
 
 const base = { plan_free_expires_at: null, wallet_balance: 0, wallet_credit_limit: 0, wallet_negative_since: null };
 
@@ -42,5 +42,24 @@ describe("blockedHostIds", () => {
       sc as never,
     );
     expect(sc.builderFor("invoices").in).toHaveBeenCalledWith("host_id", ["a"]);
+  });
+});
+
+describe("oldestOpenInvoices", () => {
+  it("keeps each host's oldest unpaid invoice", async () => {
+    const invoice = (host_id: string, due_date: string) => ({ host_id, amount: 900, due_date });
+    const sc = createSupabaseMock({
+      tables: { invoices: { data: [invoice("a", "2026-12-01"), invoice("b", "2026-11-05"), invoice("a", "2026-11-01")] } },
+    });
+    const found = await oldestOpenInvoices(["a", "b"], sc as never);
+    expect([...found].map(([id, i]) => [id, i.due_date])).toEqual([["a", "2026-11-01"], ["b", "2026-11-05"]]);
+    expect(sc.builderFor("invoices").order).toHaveBeenCalledWith("due_date", { ascending: false });
+  });
+
+  it("asks nothing for no hosts, and throws on a failed read", async () => {
+    const sc = createSupabaseMock({ tables: { invoices: { error: new Error("boom") } } });
+    expect((await oldestOpenInvoices([], sc as never)).size).toBe(0);
+    expect(sc.calls).toHaveLength(0);
+    await expect(oldestOpenInvoices(["a"], sc as never)).rejects.toThrow("boom");
   });
 });

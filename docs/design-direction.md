@@ -409,10 +409,14 @@ From earlier sessions with the owner:
   cell shares its line with an amount, status or switch on the right; the
   rest take a line each); from md it is a table folded to fit without
   sideways scrolling. Phone targets are 44px. The phone menu stays a drawer,
-  with the total waiting-work count on its button. An approved host's
-  actions sit behind one Manage button (bottom sheet) on phones; pending
-  hosts keep Approve / Reject full width. Long page help folds into "How this
+  with the total waiting-work count on its button. Pending hosts keep
+  Approve / Reject full width. Long page help folds into "How this
   works" on phones (`Explainer`).
+- **`/admin/hosts` and `/admin/homestays` (owner, 2026-12-27; replaces the
+  2026-11-20 Manage button):** the lists only say how each one stands and why
+  (`src/app/admin/standing.ts`), at every width. A host row opens the host,
+  where plan, rates, wallet and badge are edited in place, one at a time, beside
+  their history. A homestay row keeps one control, its Online switch.
 
 - **Guest pages palette (2026-11-13):** Mist Ridge (DESIGN.md "Mist Ridge"),
   guest pages only. `/[slug]` shipped first: hero name and tagline centred

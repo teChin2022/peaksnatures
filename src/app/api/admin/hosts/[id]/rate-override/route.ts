@@ -1,10 +1,22 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { z } from "zod";
 import {
   createServerSupabaseClient,
   createServiceRoleClient,
 } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/admin";
 import { logEvent, EventType } from "@/lib/history-log";
+
+/**
+ * Null puts the host back on the platform rate. 0 is refused, not saved: billing
+ * reads a 0 override as "not set" and would charge the platform rate.
+ */
+const pct = z.number().gt(0).max(100).nullable().optional();
+const ratesSchema = z.object({
+  commission_pct_override: pct,
+  quick_commission_pct_override: pct,
+  fixed_rate_override: z.number().int().positive().nullable().optional(),
+});
 
 export async function PATCH(
   req: NextRequest,
@@ -22,8 +34,14 @@ export async function PATCH(
     }
 
     const { id } = await params;
-    const body = await req.json();
-    const { commission_pct_override, quick_commission_pct_override, fixed_rate_override } = body;
+    const parsed = ratesSchema.safeParse(await req.json());
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "A commission must be above 0 and at most 100, and the monthly price a whole number of baht above 0." },
+        { status: 400 },
+      );
+    }
+    const { commission_pct_override, quick_commission_pct_override, fixed_rate_override } = parsed.data;
 
     const sc = createServiceRoleClient();
 

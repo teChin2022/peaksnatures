@@ -31,7 +31,12 @@ const host = {
   wallet_negative_since: null,
 };
 const invoice = { id: "inv-1", amount: 500, period_start: "2026-11-01", period_end: "2026-11-30", status: "pending", due_date: "2026-11-05", paid_at: null, term_months: 1 };
-const log = (id: string, created_at: string) => ({ id, event_type: "X", actor_type: "host", created_at });
+const log = (id: string, created_at: string, over = {}) => ({ id, event_type: "X", actor_type: "host", actor_id: null, data: null, created_at, ...over });
+const BOOKING_ID = "22222222-2222-4222-8222-222222222222";
+const entry = (over = {}) => ({
+  id: "t", type: "commission", amount: -45, balance_after: 120, description: "Commission 5% on booking 22222222", status: "verified",
+  created_at: "2026-11-02T00:00:00Z", created_by: "system", reference_id: BOOKING_ID, ...over,
+});
 
 const withData = (tables: Record<string, QueryResponse | QueryResponse[]>) => {
   const sc = createSupabaseMock({
@@ -116,5 +121,62 @@ describe("getAdminHostDetail", () => {
     withData({ hosts: { data: { ...host, plan_type: "fixed_rate" } } });
     expect((await getAdminHostDetail(HOST_ID))?.blocked).toBe(false);
   });
-});
 
+  // An empty list would say "No invoices" about a host who owes one.
+  it.each(["hosts", "homestays", "host_staff", "wallet_transactions", "rooms", "bookings", "history_logs"])(
+    "throws when %s cannot be read",
+    async (table) => {
+      withData({ [table]: { error: { message: "down" } } });
+      await expect(getAdminHostDetail(HOST_ID)).rejects.toBeTruthy();
+    },
+  );
+
+  it("says what moved the wallet: the guest, the host, or the admin's reason", async () => {
+    withData({
+      wallet_transactions: {
+        data: [
+          entry({ id: "1" }),
+          entry({ id: "2", type: "topup", amount: 500, description: "PromptPay", created_by: "Somchai", reference_id: "slip-ref-not-an-id" }),
+          entry({ id: "3", type: "adjustment", amount: 100, description: "Admin adjustment: Goodwill", created_by: "Mali", reference_id: null }),
+          entry({ id: "4", type: "refund", amount: 45, description: "Commission refund for booking 22222222" }),
+          entry({ id: "5", type: "ai_usage", amount: -12, description: "ค่าผู้ช่วย AI 2026-12-25 (24 คำตอบ)", reference_id: null }),
+        ],
+      },
+      bookings: [{ data: [] }, { data: [{ id: BOOKING_ID, guest_name: "Dao" }] }],
+    });
+    const detail = await getAdminHostDetail(HOST_ID);
+    expect(detail?.wallet.map((t) => [t.title, t.note])).toEqual([
+      ["Commission", "5%, Dao"],
+      ["Top-up", "By Somchai"],
+      ["Adjustment", "Goodwill · by Mali, admin"],
+      ["Refund", "Dao"],
+      ["Guest AI", "24 replies"],
+    ]);
+  });
+
+  it("names who did each thing", async () => {
+    withData({
+      host_staff: { data: [{ id: "s-1", user_id: "user-2", name: "Aom", email: "aom@example.com" }] },
+      platform_admins: { data: [{ user_id: "user-3", name: "Mali", email: "mali@example.com" }] },
+      history_logs: [
+        {
+          data: [
+            log("a", "2026-11-05T00:00:00Z", { actor_id: "user-1" }),
+            log("b", "2026-11-04T00:00:00Z", { actor_id: "user-2" }),
+            log("c", "2026-11-03T00:00:00Z", { actor_type: "admin", actor_id: "user-3" }),
+            log("d", "2026-11-02T00:00:00Z", { actor_type: "system" }),
+            log("e", "2026-11-01T00:00:00Z", { actor_type: "guest" }),
+          ],
+        },
+        { data: [] },
+      ],
+    });
+    const detail = await getAdminHostDetail(HOST_ID);
+    expect(detail?.logs.map((l) => l.done_by)).toEqual(["Somchai, host", "Aom, staff", "Mali, admin", "System", "Guest"]);
+  });
+
+  it("says what guests meet on each homestay's page", async () => {
+    withData({ rooms: { data: [{ homestay_id: "hs-1", quantity: 1, is_active: false }] } });
+    expect((await getAdminHostDetail(HOST_ID))?.homestays[0].guests.title).toBe("Nothing to book");
+  });
+});

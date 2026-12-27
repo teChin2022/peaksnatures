@@ -20,6 +20,12 @@ export function SearchBox({
   placeholder: string;
 }) {
   const [draft, setDraft] = useState(value);
+  // Changed from outside (Clear search, Back): the box follows.
+  const [shown, setShown] = useState(value);
+  if (value !== shown) {
+    setShown(value);
+    setDraft(value);
+  }
 
   return (
     <form

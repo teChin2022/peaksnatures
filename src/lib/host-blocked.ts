@@ -31,3 +31,26 @@ export async function blockedHostIds(
       .map((h) => h.id),
   );
 }
+
+export interface OpenInvoice {
+  host_id: string;
+  amount: number;
+  due_date: string;
+}
+
+/**
+ * Each host's oldest unpaid invoice, due already or not. It only words why a
+ * host is blocked; blockedHostIds decides whether. Throws on a failed read.
+ */
+export async function oldestOpenInvoices(hostIds: string[], sc: ServiceClient): Promise<Map<string, OpenInvoice>> {
+  if (hostIds.length === 0) return new Map();
+  const { data, error } = await sc
+    .from("invoices")
+    .select("host_id, amount, due_date")
+    .in("host_id", hostIds)
+    .in("status", ["pending", "overdue"])
+    .order("due_date", { ascending: false });
+  if (error) throw error;
+  // Newest first, so the oldest is written last and stays.
+  return new Map(((data ?? []) as OpenInvoice[]).map((i) => [i.host_id, i]));
+}

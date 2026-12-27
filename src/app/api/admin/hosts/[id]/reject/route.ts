@@ -39,6 +39,11 @@ export async function DELETE(
 
     const hostRow = host as { id: string; user_id: string; name: string; email: string; status: string };
 
+    // An out-of-date tab must not delete a host who has been approved since.
+    if (hostRow.status !== "pending") {
+      return NextResponse.json({ error: "This host is already approved. Reload the page." }, { status: 409 });
+    }
+
     // Log rejection in background
     after(async () => {
       await logEvent({
