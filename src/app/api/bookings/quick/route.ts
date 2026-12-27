@@ -279,6 +279,7 @@ export async function POST(req: NextRequest) {
     // Log event
     try {
       await logEvent({
+        homestayId: data.homestay_id,
         entityType: "booking",
         entityId: createdId as string,
         eventType: EventType.BOOKING_CONFIRMED,

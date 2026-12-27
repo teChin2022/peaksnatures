@@ -27,7 +27,7 @@ import { Switch } from "@/components/ui/switch";
 import { CopyDialog } from "./copy-dialog";
 import { HouseForm, MAX_PHOTOS, NewHouseFields } from "./house-forms";
 import {
-  BLANK, LISTS, LIST_KINDS, arranged, columnsOf, copiesFor, draftOf, isList, nextOrder, problems, whenText,
+  BLANK, LISTS, LIST_KINDS, arranged, columnsOf, copiesFor, draftOf, isList, nextOrder, oldPrice, problems, whenText,
   type Draft, type House, type ListKind, type Problems, type Target,
 } from "./houses";
 
@@ -363,7 +363,7 @@ export default function RoomsPage() {
     if (failed) toast.error(t("errorUpload"));
   };
 
-  /** What the admin's activity log keeps about a price change. Guest groups and services have never been logged. */
+  /** What the activity log keeps about a price, a guest group or a service: the row as saved, or as it was when deleted. */
   const logPrice = (roomId: string, data: Record<string, unknown>) =>
     logClientEvent({ homestay_id: account?.homestayId, entity_type: "room", entity_id: roomId, event_type: "PRICE_UPDATED", data });
 
@@ -394,7 +394,7 @@ export default function RoomsPage() {
       const { error } = await supabase.from("rooms").update({ ...columns, updated_by: by } as never).eq("id", at.id);
       if (error) throw error;
       const { name, price_per_night } = { ...at, ...columns };
-      logClientEvent({ homestay_id: homestayId, entity_type: "room", entity_id: at.id, event_type: "ROOM_UPDATED", data: { name, price_per_night } });
+      logClientEvent({ homestay_id: homestayId, entity_type: "room", entity_id: at.id, event_type: "ROOM_UPDATED", data: { name, price_per_night, section: kind, ...oldPrice(at, target, columns) } });
     } else {
       const isNew = id === null;
       if (isNew) {
@@ -409,9 +409,7 @@ export default function RoomsPage() {
         const { error } = await supabase.from(LISTS[kind]).update({ ...columns, updated_by: by } as never).eq("id", id!);
         if (error) throw error;
       }
-      if (kind === "season" || kind === "special") {
-        logPrice(at.id, { ...(isNew ? { action: "created" } : { [`${kind}_id`]: id }), ...columns });
-      }
+      logPrice(at.id, { section: kind, ...(isNew ? { action: "created" } : { [`${kind}_id`]: id }), ...columns, ...oldPrice(at, target, columns) });
     }
 
     const next = (await reload(homestayId))?.find((h) => h.id === at.id);
@@ -463,6 +461,7 @@ export default function RoomsPage() {
       if (error) throw error;
       setHouses((prev) => prev.map((h) => (h.id === at.id ? { ...h, is_active } : h)));
       if (is_active) setFreshId(null);
+      logClientEvent({ homestay_id: account.homestayId, entity_type: "room", entity_id: at.id, event_type: "ROOM_UPDATED", data: { name: at.name, is_active } });
       refreshGuestPages();
       toast.success(t(is_active ? "opened" : "closed", { name: at.name }));
     } catch (error) {
@@ -490,6 +489,7 @@ export default function RoomsPage() {
         try {
           const { error } = await createClient().from(LISTS[kind]).delete().eq("id", id);
           if (error) throw error;
+          logPrice(at.id, { section: kind, action: "deleted", ...columnsOf(draftOf(at, { kind, id }), kind) });
           const next = (await reload(account.homestayId))?.find((h) => h.id === at.id);
           if (!next) return;
           closeRow(next, rowId({ kind, id: null }));

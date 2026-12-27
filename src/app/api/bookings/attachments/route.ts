@@ -211,7 +211,7 @@ export async function POST(req: NextRequest) {
         entityId: bookingId,
         eventType: EventType.BOOKING_ATTACHMENT_ADDED,
         actorType: "host",
-        actorId: owner.id,
+        actorId: user.id,
         data: { attachment_id: attachmentId, byte_size: file.size, mime_type: file.type },
         req,
       });

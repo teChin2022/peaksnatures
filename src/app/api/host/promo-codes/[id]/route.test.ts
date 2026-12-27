@@ -6,6 +6,16 @@ import { makeRequest, readJson } from "../../../../../../test/helpers/request";
 const h = vi.hoisted(() => ({
   createServerSupabaseClient: vi.fn(),
   createServiceRoleClient: vi.fn(),
+  logEvent: vi.fn(),
+}));
+
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  after: (run: () => unknown) => run(),
+}));
+vi.mock("@/lib/history-log", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/history-log")>()),
+  logEvent: h.logEvent,
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -18,7 +28,7 @@ function mockClient(hostUserId: string, staffRow: unknown = null) {
     tables: {
       // First call is the ownership read, second is the delete.
       promo_codes: [
-        { data: { id: "pc-1", code: "SUMMER", homestay: { host: { id: "host-1", user_id: hostUserId, name: "Peaks" } } } },
+        { data: { id: "pc-1", code: "SUMMER", homestay_id: "hs-1", homestay: { host: { id: "host-1", user_id: hostUserId, name: "Peaks" } } } },
         {},
       ],
       promo_redemptions: { data: [] },
@@ -40,6 +50,7 @@ const deleted = (supabase: ReturnType<typeof mockClient>) =>
     .some((c) => (c.builder.delete as ReturnType<typeof vi.fn>).mock.calls.length > 0);
 
 beforeEach(() => {
+  h.logEvent.mockClear();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -56,12 +67,16 @@ describe("DELETE /api/host/promo-codes/[id]", () => {
     expect((await del()).status).toBe(200);
     expect(supabase.builderFor("host_staff").eq).toHaveBeenCalledWith("host_id", "host-1");
     expect(deleted(supabase)).toBe(true);
+    expect(h.logEvent).toHaveBeenCalledWith(expect.objectContaining({
+      homestayId: "hs-1", entityType: "promo_code", entityId: "pc-1", eventType: "PROMO_CODE_DELETED", actorId: "user-1", data: { code: "SUMMER" },
+    }));
   });
 
   it("refuses a login that is neither owner nor staff of this host", async () => {
     const supabase = mockClient("owner-9");
     expect((await del()).status).toBe(403);
     expect(deleted(supabase)).toBe(false);
+    expect(h.logEvent).not.toHaveBeenCalled();
   });
 
   it("turns away a signed-out caller", async () => {

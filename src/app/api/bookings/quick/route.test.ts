@@ -389,6 +389,7 @@ describe("POST /api/bookings/quick", () => {
 
     expect(h.logEvent).toHaveBeenCalledWith(
       expect.objectContaining({
+        homestayId: HOMESTAY_ID,
         entityId: BOOKING_ID,
         actorType: "host",
         actorId: "user-1",

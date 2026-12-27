@@ -101,7 +101,7 @@ export async function POST(req: NextRequest) {
         eventType: EventType.STAFF_ADDED,
         actorType: "host",
         actorId: owner.userId,
-        data: { staff_user_id: created.user.id, staff_email: email },
+        data: { staff_user_id: created.user.id, staff_name: name, staff_email: email },
         req,
       });
       await sendStaffAccountEmail(owner.email, {

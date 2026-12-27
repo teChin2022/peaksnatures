@@ -1,11 +1,10 @@
 "use client";
 
-import type { ReactNode } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronRight, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { CARD, FOCUS, PILL_BUTTON } from "@/components/dashboard/edit-panel";
+import { CARD, FOCUS, Nothing, PILL_BUTTON } from "@/components/dashboard/edit-panel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -100,15 +99,6 @@ function MoveRow({ move }: { move: Move }) {
     <Link href={`/dashboard/bookings?booking=${ref}`} className={cn(row, "transition-colors hover:bg-earth-50 focus-visible:rounded-xl focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none focus-visible:ring-inset")}>{cells}</Link>
   ) : <div className={row}>{cells}</div>;
 }
-
-/** What the list says when it has no rows to show. */
-const Nothing = ({ title, hint, alert, children }: { title: string; hint?: string; alert?: boolean; children?: ReactNode }) => (
-  <div role={alert ? "alert" : undefined} className="px-4 pt-10 pb-11 text-center text-sm text-balance text-earth-700">
-    <p className="text-base font-semibold text-earth-900">{title}</p>
-    {hint && <p className="mt-0.5">{hint}</p>}
-    {children}
-  </div>
-);
 
 const Reading = () => (
   <div aria-hidden className="space-y-4 border-t border-earth-200 py-4">

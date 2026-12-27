@@ -31,6 +31,8 @@ let session: HostSession | undefined;
 test.beforeEach(async ({ page }) => {
   requireHost();
   session = await startHostSession(page);
+  // Every change is logged as well.
+  await session.stubWrite("POST", /\/api\/history-log$/, () => ({ body: { success: true } }));
   const answer = (url: RegExp, body: unknown) => page.route(url, (route) => (route.request().method() === "GET" ? route.fulfill({ json: body }) : route.fallback()));
   await answer(/\/rest\/v1\/homestays\?.*promo_codes_enabled/, { id: id(9), slug: "e2e-baan-doi", promo_codes_enabled: true });
   await answer(/\/rest\/v1\/promo_codes\?/, [CODE]);
@@ -68,7 +70,7 @@ test("promo codes: a blank discount is refused, and the new code is sent as type
   await form.getByRole("spinbutton", { name: P.feePerUse }).fill("5");
   await form.getByRole("button", { name: P.create }).click();
   await expect(page.getByText(P.created)).toBeVisible();
-  expect(session!.writes).toHaveLength(1);
+  await expect.poll(() => session!.writes.map((w) => w.key)).toEqual(["POST /rest/v1/promo_codes", "POST /api/history-log"]);
   expect(session!.writes[0].body).toMatchObject({ discount_type: "percentage", discount_value: 0, recommender_name: "ครูใหม่", commission_value: 5, start_at: null, expires_at: null, max_uses: null });
 });
 

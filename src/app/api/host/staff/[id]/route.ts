@@ -37,17 +37,18 @@ async function ownStaffRow(owner: StaffOwner, id: string): Promise<StaffRow | nu
   return row && row.user_id !== owner.userId ? row : null;
 }
 
-function notify(req: NextRequest, owner: StaffOwner, row: StaffRow, action: "password_reset" | "removed") {
+async function notify(req: NextRequest, owner: StaffOwner, row: StaffRow, action: "password_reset" | "removed") {
+  // Before the response: the Team page reloads at once, and a removed login's name is only in this entry.
+  await logEvent({
+    entityType: "host",
+    entityId: owner.host.id,
+    eventType: action === "removed" ? EventType.STAFF_REMOVED : EventType.STAFF_PASSWORD_RESET,
+    actorType: "host",
+    actorId: owner.userId,
+    data: { staff_user_id: row.user_id, staff_name: row.name, staff_email: row.email },
+    req,
+  });
   after(async () => {
-    await logEvent({
-      entityType: "host",
-      entityId: owner.host.id,
-      eventType: action === "removed" ? EventType.STAFF_REMOVED : EventType.STAFF_PASSWORD_RESET,
-      actorType: "host",
-      actorId: owner.userId,
-      data: { staff_user_id: row.user_id, staff_email: row.email },
-      req,
-    });
     await sendStaffAccountEmail(owner.email, {
       ownerName: owner.host.name,
       staffName: row.name,
@@ -86,7 +87,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
       return NextResponse.json({ error: "Failed to reset password" }, { status: 500 });
     }
 
-    notify(req, owner, row, "password_reset");
+    await notify(req, owner, row, "password_reset");
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error("[HostStaff] PATCH error:", err);
@@ -124,7 +125,7 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
       return NextResponse.json({ error: "Failed to remove staff" }, { status: 500 });
     }
 
-    notify(req, owner, row, "removed");
+    await notify(req, owner, row, "removed");
     return NextResponse.json({ success: true });
   } catch (err) {
     console.error("[HostStaff] DELETE error:", err);

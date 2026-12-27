@@ -98,7 +98,7 @@ export interface LogDetails {
 const PAIRS: [string, string][] = [["from", "to"], ["previous", "new"], ["before", "after"]];
 const PREFIXES: [string, string][] = [["old_", "new_"], ["previous_", "new_"], ["from_", "to_"]];
 /** Ids and hashes that lead nowhere from this page. */
-const HIDDEN = new Set(["request_id", "attachment_id", "group_id", "season_id", "special_id", "slip_hash", "slip_path", "result_keys"]);
+const HIDDEN = new Set(["request_id", "attachment_id", "group_id", "season_id", "special_id", "tier_id", "option_id", "slip_hash", "slip_path", "result_keys"]);
 
 export function logDetails(entry: LogEntry): LogDetails {
   const d = entry.data ?? {};
@@ -148,6 +148,12 @@ export function logTitle({ event_type, data }: LogEntry): string {
   }
   if (event_type === EventType.HOST_VERIFIED && typeof data?.is_verified === "boolean") {
     return data.is_verified ? "Host verified" : "Host verification removed";
+  }
+  if (event_type === EventType.ROOM_UPDATED && typeof data?.is_active === "boolean") {
+    return data.is_active ? "House opened" : "House closed";
+  }
+  if (event_type === EventType.PRICE_UPDATED && (data?.action === "created" || data?.action === "deleted")) {
+    return data.action === "created" ? "Price added" : "Price deleted";
   }
   return eventLabel(event_type);
 }
@@ -224,8 +230,12 @@ export function logSummary(entry: LogEntry): string {
       }
       // A price's data.name is the season or rule, not the house.
       const rule = event_type === EventType.PRICE_UPDATED && subject ? text(d.name) : "";
-      return line(house, rule !== house && rule, baht(d.price_per_night) && `${baht(d.price_per_night)} a night`, baht(d.surcharge) && `+${baht(d.surcharge)}`);
+      return line(house, rule !== house && rule, baht(d.price_per_night) && `${baht(d.price_per_night)} a night`, baht(d.surcharge) && `+${baht(d.surcharge)}`, baht(d.price));
     }
+    case EventType.PROMO_CODE_CREATED:
+    case EventType.PROMO_CODE_UPDATED:
+    case EventType.PROMO_CODE_DELETED:
+      return line(text(d.code), typeof d.enabled === "boolean" && (d.enabled ? "Turned on" : "Turned off"));
     case EventType.BLOCKED_DATE_ADDED:
     case EventType.BLOCKED_DATE_REMOVED:
       return line(text(d.room) || "All houses", dates(d.dates), reason(entry));

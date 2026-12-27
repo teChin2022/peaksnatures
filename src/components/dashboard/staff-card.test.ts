@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, useEffect } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PASSWORD_RE } from "@/lib/utils";
+import { initialOf, PASSWORD_RE } from "@/lib/utils";
 
-const h = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn() }));
+const h = vi.hoisted(() => ({ toastSuccess: vi.fn(), toastError: vi.fn(), activityOpened: vi.fn() }));
 
 // Keys and their values stand in for the copy: this tests what is shown, not its wording.
 vi.mock("next-intl", () => ({
@@ -12,12 +12,19 @@ vi.mock("next-intl", () => ({
     values ? `${key}:${Object.values(values).join(",")}` : key,
   useLocale: () => "th",
 }));
+// Has its own test, and reads its own list.
+vi.mock("@/app/dashboard/team/staff-activity", () => ({
+  StaffActivity: ({ noStaff }: { noStaff: boolean }) => {
+    useEffect(() => h.activityOpened(), []);
+    return createElement("section", { id: "activity", "data-none": noStaff });
+  },
+}));
 vi.mock("sonner", () => ({ toast: { success: h.toastSuccess, error: h.toastError } }));
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({ auth: { getUser: async () => ({ data: { user: { email: "owner@example.com" } } }) } }),
 }));
 
-import { StaffCard, generateStaffPassword, initialOf, staffErrorKey, type StaffRow } from "./staff-card";
+import { StaffCard, generateStaffPassword, staffErrorKey, type StaffRow } from "./staff-card";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -98,6 +105,7 @@ beforeEach(() => {
   Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
   h.toastSuccess.mockReset();
   h.toastError.mockReset();
+  h.activityOpened.mockReset();
 });
 
 afterEach(() => {
@@ -348,6 +356,9 @@ describe("StaffCard: removing a login", () => {
     expect(h.toastSuccess).toHaveBeenCalledWith("removed:Noi");
     expect(document.querySelector("[role=dialog]")).toBeNull();
     expect(container.textContent).toContain("empty");
+    // The activity is read again: the login now belongs under the removed ones.
+    expect(h.activityOpened).toHaveBeenCalledTimes(2);
+    expect(document.getElementById("activity")?.dataset.none).toBe("true");
   });
 
   it("clears a wrong owner password and says why under the field", async () => {

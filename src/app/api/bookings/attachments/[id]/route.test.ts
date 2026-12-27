@@ -144,6 +144,8 @@ describe("DELETE /api/bookings/attachments/[id]", () => {
           entityId: BOOKING_ID,
           eventType: "BOOKING_ATTACHMENT_REMOVED",
           actorType: "host",
+          // The login that did it, not the host's row: staff add these too.
+          actorId: "user-1",
           homestayId: HOMESTAY_ID,
         }),
       );

@@ -22,22 +22,22 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { AskDialog, CARD, EditPanel, PHONE_SCREEN, PRIMARY, TopicRow } from "@/components/dashboard/edit-panel";
 import { ErrorView } from "@/components/error-view";
 import { LocationField, MAX_GALLERY, NameField, SlugField, TopicForm, type FieldErrors, type PhotoSlot } from "./topic-forms";
-import { TOPIC_GROUPS, cleaned, columnsFor, fieldsFrom, isSlug, newHomestayColumns, slugFrom, type Fields, type Topic } from "./topics";
+import { TOPIC_GROUPS, TOPIC_LABELS, cleaned, columnsFor, fieldsFrom, isSlug, newHomestayColumns, slugFrom, type Fields, type Topic } from "./topics";
 
-const TOPICS = {
-  images: ["images", ImageIcon],
-  basic: ["basicInfo", Home],
-  location: ["locationInfo", MapPin],
-  amenities: ["amenities", Tag],
-  social: ["socialMedia", Share2],
-  times: ["checkInOutTimes", Clock],
-  rules: ["prohibitions", ShieldAlert],
-  info: ["checkInInfoTitle", Info],
-  faq: ["faqTitle", CircleHelp],
-  deposit: ["depositTopic", CreditCard],
-  cancellation: ["cancellationTopic", CalendarX],
-  mode: ["modeTopic", Zap],
-} as const satisfies Record<Topic, readonly [string, LucideIcon]>;
+const TOPIC_ICONS = {
+  images: ImageIcon,
+  basic: Home,
+  location: MapPin,
+  amenities: Tag,
+  social: Share2,
+  times: Clock,
+  rules: ShieldAlert,
+  info: Info,
+  faq: CircleHelp,
+  deposit: CreditCard,
+  cancellation: CalendarX,
+  mode: Zap,
+} as const satisfies Record<Topic, LucideIcon>;
 
 /** From lg the list and the open topic sit side by side; below it a topic takes the list's place. */
 const isSplit = () => window.matchMedia("(min-width: 1024px)").matches;
@@ -307,7 +307,7 @@ export default function HomestayPage() {
             throw error;
           }
         }
-        logClientEvent({ ...event, homestay_id: homestay.id, entity_id: homestay.id, event_type: "PROPERTY_UPDATED" });
+        logClientEvent({ ...event, homestay_id: homestay.id, entity_id: homestay.id, event_type: "PROPERTY_UPDATED", data: { ...event.data, topic } });
       }
 
       refreshGuestPages();
@@ -461,11 +461,11 @@ export default function HomestayPage() {
               <h2 className="mb-2 text-sm font-semibold text-earth-700 lg:mb-1.5">{t(group.label)}</h2>
               <ul className={cn(CARD, "divide-y divide-earth-100")}>
                 {group.topics.map((key) => {
-                  const [label, Icon] = TOPICS[key];
+                  const Icon = TOPIC_ICONS[key];
                   const { text, missing } = summary(key, saved, t);
                   return (
                     <li key={key}>
-                      <TopicRow id={`topic-${key}`} icon={Icon} label={t(label)} text={text} missing={missing} current={key === topic} onOpen={() => go(key)} />
+                      <TopicRow id={`topic-${key}`} icon={Icon} label={t(TOPIC_LABELS[key])} text={text} missing={missing} current={key === topic} onOpen={() => go(key)} />
                     </li>
                   );
                 })}
@@ -475,7 +475,7 @@ export default function HomestayPage() {
         </nav>
 
         <EditPanel
-          title={t(TOPICS[topic][0])}
+          title={t(TOPIC_LABELS[topic])}
           open={phoneOpen}
           session={session}
           dirty={dirty}
