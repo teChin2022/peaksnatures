@@ -1398,6 +1398,7 @@ export default function BookingsPage() {
           key={changeTarget.id}
           booking={changeTarget}
           rooms={quickBookingRooms.filter((r) => r.homestay_id === changeTarget.homestay_id)}
+          otherHouses={(shown ?? []).filter((b) => b.id !== changeTarget.id && b.status !== "cancelled" && b.status !== "rejected").length}
           open
           onOpenChange={(open) => {
             if (!open) setChangeTarget(null);
