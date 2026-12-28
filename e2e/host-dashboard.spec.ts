@@ -210,29 +210,26 @@ test("bookings: the host moves a booking they entered to new dates at a new pric
 
   await page.getByRole("button", { name: D.changeBookingButton }).click();
   const dialog = page.getByRole("dialog", { name: D.changeBookingTitle });
-  await expect(dialog.getByText(D.changeBookingGuestNote)).toBeVisible();
   const save = dialog.getByRole("button", { name: D.changeBookingSave });
   await expect(save, "nothing changed yet").toBeDisabled();
 
   await dialog.locator("#cb-checkout").click();
-  const pickCheckOut = async (day: string) => {
-    const picker = page.locator("[data-radix-popper-content-wrapper]").last();
-    await expect(picker.getByText(D.qbLegendTaken)).toBeVisible();
+  const day = async (iso: string) => {
+    const button = dialog.locator(`td[data-day="${iso}"] button`);
     // The day may sit in next month's page.
-    if (!(await picker.locator(`td[data-day="${day}"] button`).count())) await picker.getByRole("button", { name: /next/i }).click();
-    await picker.locator(`td[data-day="${day}"] button`).click();
+    if (!(await button.count())) await dialog.getByRole("button", { name: T.dashboardCalendar.nextMonth }).click();
+    return button;
   };
-  // Across the closed night: named, and not saved.
-  await pickCheckOut(dayFromToday(34));
-  await expect(dialog.locator("#cb-dates-error")).toBeVisible();
-  await expect(save).toBeDisabled();
-  // Leaving on the morning before it is fine.
-  await dialog.locator("#cb-checkout").click();
-  await pickCheckOut(newCheckOut);
-  await expect(dialog.locator("#cb-dates-error")).toHaveCount(0);
+  // Across the closed night: no house is free, so it can't be picked. Leaving that morning is fine.
+  await expect(await day(dayFromToday(34))).toBeDisabled();
+  if (!(await dialog.locator(`td[data-day="${newCheckOut}"]`).count())) await dialog.getByRole("button", { name: T.dashboardCalendar.prevMonth }).click();
+  await (await day(newCheckOut)).click();
+  await expect(dialog.locator("#cb-calendar").getByRole("grid")).toHaveCount(0);
+  await expect(dialog.locator("#cb-note"), "one more night at the old price").toHaveText(D.changeBookingSamePriceMore.replace("{count}", "1"));
   const price = dialog.locator("#cb-price");
   const newPrice = Number(await price.inputValue()) + 1000;
   await price.fill(String(newPrice));
+  await expect(dialog.getByText(D.changeBookingGuestNote)).toBeVisible();
   // Once moved, the page reads the booking and the list again: what is stored may differ from what was sent.
   const reread = [/[?&]id=eq\./, /[?&]limit=20/].map((part) =>
     page.waitForResponse((r) => r.url().includes("/rest/v1/bookings?") && part.test(r.url())),
