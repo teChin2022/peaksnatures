@@ -1,16 +1,22 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { ownerHost } from "@/app/api/host/expenses/shared";
 import { alertAdmins } from "@/lib/admin-alert";
+import { billingTodayStr } from "@/lib/billing-dates";
+import { guestAiStop, guestAiUsage, walletAfterReply } from "@/lib/guest-ai/host-usage";
+import { guestAiWalletFloor } from "@/lib/guest-ai/rules";
 import { logEvent, EventType } from "@/lib/history-log";
 import { HOST_AI_COLUMNS, canRequestAi, hostAiSettingsSchema } from "@/lib/host-ai";
+import { richTextToPlainText } from "@/lib/sanitize";
 import type { HostAiStatus } from "@/types/database";
 
 /**
  * The host's guest AI assistant (migration 084). Owner only: staff logins have
  * no hosts row, so ownerHost() answers them 404 (owner's call, 2026-11-19).
  *
- * GET   → { settings, pricePerReply } (settings null before the first request; the price is the
- *         platform's, 086, so the host sees what a reply costs before turning it on)
+ * GET   → { settings, pricePerReply, usage, stop, walletAfter, walletFloor, missing, slug, phone }
+ *         (settings null before the first request; the price is the platform's, 086, so the host sees
+ *         what a reply costs before asking; `stop` is why guests get no answer although it is on;
+ *         `missing` names the empty homestay topics it would answer from; `phone` is the public one)
  * POST  → ask for the assistant (again after a rejection); admins are alerted
  * PATCH → change the host's own switch, permissions and instructions, only
  *         once approved. Status and the daily cap are the admin's.
@@ -23,18 +29,62 @@ export async function GET() {
     const owner = await ownerHost();
     if (owner instanceof NextResponse) return owner;
     const { sc, hostId } = owner;
+    const today = billingTodayStr();
 
-    const [{ data, error }, { data: platform }] = await Promise.all([
+    const [settingsRead, platformRead, usageRead, platformTodayRead, hostRead, homestayRead] = await Promise.all([
       sc.from("host_ai_settings").select(HOST_AI_COLUMNS).eq("host_id", hostId).maybeSingle(),
-      sc.from("platform_guest_ai_config").select("price_per_reply").maybeSingle(),
+      sc.from("platform_guest_ai_config").select("enabled, daily_cap, price_per_reply").maybeSingle(),
+      // This month, and any older day the cron has not charged yet: the wallet floor counts those too.
+      sc.from("ai_usage_daily").select("day, replies, amount, charged_amount, charged_at").eq("host_id", hostId).or(`day.gte.${today.slice(0, 7)}-01,charged_at.is.null`),
+      sc.from("ai_usage_daily").select("replies").eq("day", today),
+      sc.from("hosts").select("plan_type, wallet_balance, phone").eq("id", hostId).maybeSingle(),
+      sc.from("homestays").select("slug, is_active, faq, check_in_info").eq("host_id", hostId).limit(1).maybeSingle(),
     ]);
-    if (error) {
+    // A figure that could not be read is an error, never a zero or "still answering".
+    const error = [settingsRead, platformRead, usageRead, platformTodayRead, hostRead, homestayRead].find((read) => read.error)?.error;
+    if (error || !hostRead.data) {
       console.error("[Host AI] fetch error:", error);
       return NextResponse.json({ error: "Failed to load" }, { status: 500 });
     }
-    // NUMERIC arrives as a string; no config row (before 085 / 086) reads as free.
-    const pricePerReply = Number((platform as { price_per_reply: number | string } | null)?.price_per_reply ?? 0);
-    return NextResponse.json({ settings: data ?? null, pricePerReply }, { headers: NO_STORE });
+
+    const settings = settingsRead.data as { daily_reply_cap: number } | null;
+    const platform = platformRead.data as { enabled: boolean; daily_cap: number; price_per_reply: number | string } | null;
+    const host = hostRead.data as { plan_type: string; wallet_balance: number | null; phone: string | null };
+    const homestay = homestayRead.data as { slug: string; is_active: boolean; faq: { question: string; answer: string }[] | null; check_in_info: string | null } | null;
+    const rows = (usageRead.data ?? []) as Parameters<typeof guestAiUsage>[0];
+
+    // NUMERIC arrives as a string.
+    const pricePerReply = Number(platform?.price_per_reply ?? 0);
+    const usage = guestAiUsage(rows, today);
+    const walletFloor = guestAiWalletFloor(host.plan_type);
+    const walletAfter = walletAfterReply(host.wallet_balance ?? 0, rows, pricePerReply);
+    return NextResponse.json(
+      {
+        settings,
+        pricePerReply,
+        usage,
+        stop: settings && guestAiStop({
+          platformOn: !!platform?.enabled,
+          platformCap: platform?.daily_cap ?? 0,
+          platformToday: ((platformTodayRead.data ?? []) as { replies: number }[]).reduce((sum, row) => sum + row.replies, 0),
+          hostCap: settings.daily_reply_cap,
+          hostToday: usage.today,
+          price: pricePerReply,
+          walletAfter,
+          walletFloor,
+        }),
+        walletAfter,
+        walletFloor,
+        missing: [
+          ...(homestay?.faq?.some((item) => item.question.trim() && item.answer.trim()) ? [] : ["faq"]),
+          ...(richTextToPlainText(homestay?.check_in_info) ? [] : ["info"]),
+        ],
+        // The booking page exists for guests only while the homestay is open.
+        slug: homestay?.is_active ? homestay.slug : null,
+        phone: host.phone,
+      },
+      { headers: NO_STORE },
+    );
   } catch (error) {
     console.error("[Host AI] GET error:", error);
     return NextResponse.json({ error: "Something went wrong" }, { status: 500 });

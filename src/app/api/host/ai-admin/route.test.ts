@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GET, PATCH, POST } from "./route";
 import { signIn, signOut, sessionError } from "../../../../../test/helpers/auth";
 import { makeRequest, readJson } from "../../../../../test/helpers/request";
@@ -57,18 +57,82 @@ beforeEach(() => {
 });
 
 describe("GET /api/host/ai-admin", () => {
-  it("returns null before the host ever asked", async () => {
-    signIn(mocks, { tables: { hosts: HOST, host_ai_settings: { data: null } } });
-    await expect(readJson(await get())).resolves.toEqual({ status: 200, body: { settings: null, pricePerReply: 0 } });
+  const WALLET = { data: { plan_type: "commission", wallet_balance: 500, phone: "0812345678" } };
+  const TODAY = { day: "2026-12-29", replies: 12, amount: "6.00", charged_amount: null, charged_at: null };
+  /** What the page reads, in the tables it reads it from; `over` replaces a table. */
+  const tables = (over: Record<string, unknown> = {}) => ({
+    hosts: [HOST, WALLET],
+    host_ai_settings: { data: SETTINGS },
+    platform_guest_ai_config: { data: { enabled: true, daily_cap: 1000, price_per_reply: "0.50" } },
+    ai_usage_daily: [{ data: [TODAY, { ...TODAY, day: "2026-12-28", replies: 7, amount: "3.50", charged_amount: 4, charged_at: "2026-12-28T17:01:00Z" }] }, { data: [{ replies: 12 }, { replies: 30 }] }],
+    homestays: { data: { slug: "pine-creek", is_active: true, faq: [{ question: "จอดรถได้ไหม", answer: "ได้" }], check_in_info: "<p>เลี้ยวซ้าย</p>" } },
+    ...over,
+  }) as Parameters<typeof signIn>[1] extends { tables?: infer T } ? T : never;
+  const read = async (over?: Record<string, unknown>) => {
+    const sc = signIn(mocks, { tables: tables(over) });
+    const { status, body } = await readJson(await get());
+    return { sc, status, body: body as Record<string, unknown> };
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-28T17:30:00Z")); // 00:30 on the 29th in Bangkok
+  });
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
-  it("returns the host's own row, scoped to its hosts row", async () => {
-    const sc = signIn(mocks, {
-      tables: { hosts: HOST, host_ai_settings: { data: SETTINGS }, platform_guest_ai_config: { data: { price_per_reply: "0.50" } } },
+  it("returns the host's own row, usage and page, scoped to its hosts row", async () => {
+    const { sc, status, body } = await read();
+    expect({ status, body }).toEqual({
+      status: 200,
+      body: {
+        settings: SETTINGS,
+        pricePerReply: 0.5,
+        usage: { today: 12, month: 19, monthCost: 10 },
+        stop: null,
+        walletAfter: 493,
+        walletFloor: 300,
+        missing: [],
+        slug: "pine-creek",
+        phone: "0812345678",
+      },
     });
-    await expect(readJson(await get())).resolves.toEqual({ status: 200, body: { settings: SETTINGS, pricePerReply: 0.5 } });
     expect(sc.builderFor("hosts").eq).toHaveBeenCalledWith("user_id", "user-1");
+    expect(sc.builderFor("hosts", 1).eq).toHaveBeenCalledWith("id", "host-1");
     expect(sc.builderFor("host_ai_settings").eq).toHaveBeenCalledWith("host_id", "host-1");
+    expect(sc.builderFor("homestays").eq).toHaveBeenCalledWith("host_id", "host-1");
+    // This month in Bangkok, and older days still to be charged; then every host's replies today.
+    expect(sc.builderFor("ai_usage_daily").eq).toHaveBeenCalledWith("host_id", "host-1");
+    expect(sc.builderFor("ai_usage_daily").or).toHaveBeenCalledWith("day.gte.2026-12-01,charged_at.is.null");
+    expect(sc.builderFor("ai_usage_daily", 1).select).toHaveBeenCalledWith("replies");
+    expect(sc.builderFor("ai_usage_daily", 1).eq).toHaveBeenCalledWith("day", "2026-12-29");
+  });
+
+  it("returns null settings and no stop before the host ever asked", async () => {
+    const { status, body } = await read({ host_ai_settings: { data: null }, ai_usage_daily: { data: [] }, platform_guest_ai_config: { data: null } });
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ settings: null, pricePerReply: 0, stop: null, usage: { today: 0, month: 0, monthCost: 0 } });
+  });
+
+  it.each([
+    ["the platform is off", { platform_guest_ai_config: { data: { enabled: false, daily_cap: 1000, price_per_reply: "0.50" } } }, "platform_off"],
+    ["every host together reached the platform's cap", { platform_guest_ai_config: { data: { enabled: true, daily_cap: 42, price_per_reply: "0.50" } } }, "platform_cap"],
+    ["the host's own cap is reached", { host_ai_settings: { data: { ...SETTINGS, daily_reply_cap: 12 } } }, "host_cap"],
+    ["a Commission wallet would drop under its floor", { hosts: [HOST, { data: { ...WALLET.data, wallet_balance: 306 } }] }, "wallet_low"],
+  ])("says why guests get no answer when %s", async (_, over, stop) => {
+    expect((await read(over)).body).toMatchObject({ stop });
+  });
+
+  it("lets a Fixed Rate wallet run down to zero", async () => {
+    const { body } = await read({ hosts: [HOST, { data: { ...WALLET.data, plan_type: "fixed_rate", wallet_balance: 7 } }] });
+    expect(body).toMatchObject({ stop: null, walletAfter: 0, walletFloor: 0 });
+  });
+
+  it("names the topics with nothing to answer from, and offers no link to a closed homestay", async () => {
+    const closed = { slug: "pine-creek", is_active: false, faq: [{ question: "จอดรถได้ไหม", answer: " " }], check_in_info: "<p> </p>" };
+    expect((await read({ homestays: { data: closed } })).body).toMatchObject({ missing: ["faq", "info"], slug: null });
+    expect((await read({ homestays: { data: null } })).body).toMatchObject({ missing: ["faq", "info"], slug: null });
   });
 
   it("answers 401 without a session and 404 for a login with no hosts row (staff)", async () => {
@@ -80,9 +144,16 @@ describe("GET /api/host/ai-admin", () => {
     expect((await get()).status).toBe(404);
   });
 
-  it("answers 500 when the read fails", async () => {
-    signIn(mocks, { tables: { hosts: HOST, host_ai_settings: { error: { message: "boom" } } } });
-    await expect(readJson(await get())).resolves.toEqual({ status: 500, body: { error: "Failed to load" } });
+  // Never a zero or "still answering" for a figure that could not be read.
+  it.each([
+    ["host_ai_settings", { error: { message: "boom" } }],
+    ["platform_guest_ai_config", { error: { message: "boom" } }],
+    ["ai_usage_daily", [{ error: { message: "boom" } }, { data: [] }]],
+    ["ai_usage_daily", [{ data: [] }, { error: { message: "boom" } }]],
+    ["hosts", [HOST, { error: { message: "boom" } }]],
+    ["homestays", { error: { message: "boom" } }],
+  ])("answers 500 when reading %s fails", async (table, reply) => {
+    await expect(read({ [table]: reply })).resolves.toMatchObject({ status: 500, body: { error: "Failed to load" } });
   });
 });
 
