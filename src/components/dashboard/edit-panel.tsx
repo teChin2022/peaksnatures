@@ -66,19 +66,21 @@ export const Nothing = ({ title, hint, alert, children }: { title: string; hint?
 );
 
 /** One choice out of a few, as pills. */
-export function PillChoice<T extends number | string>({ id, label, hint, options, value, name, onChange }: {
+export function PillChoice<T extends number | string>({ id, label, hint, error, options, value, name, onChange }: {
   id: string;
   label: string;
   hint?: string;
+  error?: string;
   options: readonly T[];
-  value: T;
+  /** "" when nothing is picked yet. */
+  value: T | "";
   name: (option: T) => string;
   onChange: (option: T) => void;
 }) {
   return (
     <div>
       <p id={id} className={LABEL}>{label}</p>
-      <div role="group" aria-labelledby={id} className="flex flex-wrap gap-2">
+      <div role="group" aria-labelledby={id} aria-describedby={error ? `${id}-note` : undefined} className="flex flex-wrap gap-2">
         {options.map((option) => (
           <button
             key={option}
@@ -89,12 +91,14 @@ export function PillChoice<T extends number | string>({ id, label, hint, options
               "min-h-10 cursor-pointer rounded-full border px-4 text-sm font-medium transition-colors",
               FOCUS,
               value === option ? "border-brand bg-brand-50 text-brand" : "border-earth-300 bg-white text-earth-800 hover:border-earth-500",
+              error && "border-destructive hover:border-destructive",
             )}
           >
             {name(option)}
           </button>
         ))}
       </div>
+      {error && <p id={`${id}-note`} className="mt-1.5 text-xs text-red-700">{error}</p>}
       {hint && <p className={HINT}>{hint}</p>}
     </div>
   );
@@ -134,7 +138,7 @@ export const ADD_TILE = cn(
 );
 
 /** Two equal buttons under one question. The first keeps things as they are, and has the focus. */
-export function AskDialog({ open, title, description, note, children, stay, go, tone, busy = false, onStay, onGo }: {
+export function AskDialog({ open, title, description, note, children, stay, go, tone, busy = false, onStay, onGo, onClosed }: {
   open: boolean;
   title: string;
   description: ReactNode;
@@ -150,6 +154,8 @@ export function AskDialog({ open, title, description, note, children, stay, go, 
   busy?: boolean;
   onStay: () => void;
   onGo?: () => void;
+  /** Off the screen: where the focus goes next is the caller's. */
+  onClosed?: () => void;
 }) {
   const stayRef = useRef<HTMLButtonElement>(null);
   return (
@@ -161,6 +167,7 @@ export function AskDialog({ open, title, description, note, children, stay, go, 
           e.preventDefault();
           stayRef.current?.focus();
         }}
+        onCloseAutoFocus={onClosed}
       >
         <DialogHeader className="text-left">
           <DialogTitle className="leading-[1.4]">{title}</DialogTitle>
