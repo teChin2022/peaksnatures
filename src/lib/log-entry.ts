@@ -32,12 +32,14 @@ const REASONS: Partial<Record<string, string>> = {
   amount_mismatch: "Amount does not match",
   already_paid: "Already paid",
   already_active: "Plan already active",
+  wallet_below_zero: "Wallet below zero",
+  unpaid_invoice: "Older invoice unpaid",
   db_error: "System error",
 };
 
 const reason = ({ event_type, data }: LogEntry) => {
   const typed = text(data?.reason);
-  const coded = event_type === EventType.FAILED_LOGIN || event_type === EventType.PLATFORM_PAYMENT_REJECTED;
+  const coded = event_type === EventType.FAILED_LOGIN || event_type === EventType.PLATFORM_PAYMENT_REJECTED || event_type === EventType.PLATFORM_PAYMENT_STOPPED;
   return coded ? (REASONS[typed] ?? typed) : typed;
 };
 
@@ -270,6 +272,8 @@ export function logSummary(entry: LogEntry): string {
       return d.reason === "amount_mismatch" && baht(d.slip_amount) && baht(d.expected_amount)
         ? `Sent ${baht(d.slip_amount)}, expected ${baht(d.expected_amount)}`
         : line(baht(d.slip_amount), reason(entry));
+    case EventType.PLATFORM_PAYMENT_STOPPED:
+      return reason(entry);
     case EventType.PLATFORM_PAYMENT_SETTLED:
       return text(d.note);
     case EventType.PLATFORM_PAYMENT_UNSETTLED:

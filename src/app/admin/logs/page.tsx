@@ -122,6 +122,9 @@ const NEXT_STEPS: Partial<Record<string, { say?: string; href?: string; link?: s
     href: "/admin/billing/rejected",
     link: "Settle in Rejected payments",
   },
+  [EventType.PLATFORM_PAYMENT_STOPPED]: {
+    say: "The host sent a slip for Fixed Rate, but it was not checked and nothing was recorded. Once the reason is cleared they can send the same slip again, within 1 hour of the transfer.",
+  },
   [EventType.BILLING_RETRY_EXHAUSTED]: { say: "The system has stopped trying. Check the wallet and adjust it by hand." },
   [EventType.BILLING_RUN_FAILED]: { say: "The run stopped before it finished, so some hosts may not have been billed." },
   [EventType.INVOICE_OVERDUE]: { href: "/admin/billing?status=overdue", link: "Open Billing" },

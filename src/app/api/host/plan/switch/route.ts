@@ -109,8 +109,9 @@ export async function POST(req: NextRequest) {
     // Commission, nor buy a fresh term past one — the old invoice would keep
     // blocking them either way. The debt has to be settled first. Checked
     // before the wallet gates below so the host is told to pay the invoice,
-    // not to top up.
-    if (typedHost.plan_type === "fixed_rate") {
+    // not to top up. A host on Commission or Free can owe one too, when an admin
+    // moved them off Fixed Rate: it starts blocking again the moment they are back.
+    if (typedHost.plan_type === "fixed_rate" || plan_type === "fixed_rate") {
       const { data: openInvoices } = await sc
         .from("invoices")
         .select("id, amount, due_date")

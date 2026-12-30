@@ -304,6 +304,39 @@ describe("BillingPage: changing to Fixed Rate", () => {
     expect(h.toast.success).toHaveBeenCalledWith("doneBill");
   });
 
+  // Moved off Fixed Rate by an admin while an invoice was open.
+  it("asks a Commission host for an old invoice before the plan", async () => {
+    await open(billing(), {
+      "/api/host/plan/switch": [{ status: 402, body: { error: "UNPAID_INVOICE", invoice_id: "old-9", amount: 750 } }],
+      "/api/host/invoices/old-9/pay": [{ body: { success: true } }],
+    });
+    await press(el("go-term"));
+    await press("goPay");
+    expect(h.toast.error).toHaveBeenCalledWith("payBillFirst");
+    expect(container.querySelector("[data-testid=qr]")?.textContent).toContain("0800000000 750");
+    await pickSlip();
+    await press("sendSlip");
+    expect(writes().at(-1)).toEqual(["/api/host/invoices/old-9/pay", {}]);
+  });
+
+  it.each([
+    [402, "Top up your wallet to at least ฿0 before switching to Fixed Rate.", "slip_wallet", false],
+    [402, "Pay your open invoice before buying a new term.", "slip_invoice", true],
+    [500, "Failed to activate plan", "slip_unsaved", true],
+    [409, "Already on Fixed Rate with an active term.", "slip_unsaved", true],
+  ])("says what to do with the money when the plan is refused (%#)", async (status, error, reason, needsAnother) => {
+    await open(billing(), {
+      "/api/host/plan/switch": [{ status: 402, body: QUOTE }],
+      "/api/host/plan/activate": [{ status, body: { error } }],
+    });
+    await press(el("go-term"));
+    await press("goPay");
+    await pickSlip();
+    await press("sendSlip");
+    expect(container.querySelector("[role=alert]")?.textContent).toContain(`${reason}${reason}_next`);
+    expect(button("sendSlip")?.disabled).toBe(needsAnother);
+  });
+
   it("says so when the price could not be asked for", async () => {
     await open(billing(), { "/api/host/plan/switch": [{ body: new Error("offline") }] });
     await press(el("go-term"));

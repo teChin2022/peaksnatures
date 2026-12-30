@@ -16,8 +16,24 @@ describe("slipErrorKey", () => {
     expect(slipErrorKey({ message: "Bangkok Bank slips need a few minutes. Please try again shortly." })).toBe("pending");
   });
 
+  // "Send it again" was wrong for these: EasySlip has seen the slip, so the resend is always a duplicate.
+  it.each([
+    "Failed to activate plan",
+    "Already on Fixed Rate with an active term.",
+    "Failed to update invoice",
+    "Failed to process top-up",
+  ])("tells a good slip we could not save from a bad one: %s", (error) => {
+    expect(slipErrorKey({ error })).toBe("unsaved");
+  });
+
+  // These read as "use a clearer picture", for a slip nobody had looked at.
+  it("says what stands in the way of a plan already paid for", () => {
+    expect(slipErrorKey({ error: "Top up your wallet to at least ฿0 before switching to Fixed Rate." })).toBe("wallet");
+    expect(slipErrorKey({ error: "Pay your open invoice before buying a new term." })).toBe("invoice");
+  });
+
   it("falls back to a general failure", () => {
-    expect(slipErrorKey({ error: "Failed to update invoice" })).toBe("failed");
+    expect(slipErrorKey({ error: "Something went wrong" })).toBe("failed");
     expect(slipErrorKey(null)).toBe("failed");
   });
 });

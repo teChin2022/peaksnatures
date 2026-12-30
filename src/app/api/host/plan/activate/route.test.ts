@@ -14,10 +14,12 @@ const h = vi.hoisted(() => ({
   logEvent: vi.fn(),
   afterCallbacks: [] as Array<() => unknown>,
   alertStrandedPayment: vi.fn(),
+  alertStoppedPayment: vi.fn(),
   notifyPlatformPayment: vi.fn(),
 }));
 vi.mock("@/lib/admin-alert", () => ({
   alertStrandedPayment: h.alertStrandedPayment,
+  alertStoppedPayment: h.alertStoppedPayment,
   notifyPlatformPayment: h.notifyPlatformPayment,
 }));
 
@@ -125,6 +127,7 @@ beforeEach(() => {
   vi.stubEnv("EASYSLIP_API_KEY", "easyslip-key");
   h.afterCallbacks.length = 0;
   h.alertStrandedPayment.mockClear();
+  h.alertStoppedPayment.mockClear();
   h.notifyPlatformPayment.mockClear();
   h.getBillingConfig.mockResolvedValue(CONFIG);
   h.callEasySlipV2.mockImplementation(async (...args: unknown[]) =>
@@ -219,6 +222,40 @@ describe("POST /api/host/plan/activate", () => {
       });
     });
 
+    // The other way round: the price was on screen at 23:55, the transfer went
+    // out at 00:03. Priced on the transfer's day alone, the shown amount was
+    // refused and the slip was spent.
+    it.each([
+      ["the 1-day stub on a month's last night", "2026-08-31T17:03:00Z", "1", 48, "2026-08-31", "2026-08-31"],
+      ["a prepaid term on a month's last night", "2026-08-31T17:03:00Z", "6", 48 + 8100, "2026-08-31", "2027-02-28"],
+      ["a stub in the middle of a month", "2026-08-20T17:03:00Z", "1", STUB, "2026-08-20", "2026-08-31"],
+    ])("accepts the price shown before midnight for a transfer just after it: %s", async (_, paidAt, months, amount, start, end) => {
+      vi.setSystemTime(new Date(Date.parse(paidAt) + 60_000));
+      h.callEasySlipV2.mockResolvedValue(easySlipSuccess(amount, paidAt));
+      const supabase = mockClient();
+      const { body } = await readJson(await post({ term_months: months }));
+
+      expect(body).toMatchObject({ success: true, amount });
+      expect(rpcArgs(supabase)).toMatchObject({ p_amount: amount, p_period_start: start, p_period_end: end });
+    });
+
+    it("still charges the new day's price when that is what was paid", async () => {
+      vi.setSystemTime(new Date("2026-08-31T17:04:00Z"));
+      h.callEasySlipV2.mockResolvedValue(easySlipSuccess(1500, "2026-08-31T17:03:00Z"));
+      const supabase = mockClient();
+      await post({ term_months: "1" });
+      expect(rpcArgs(supabase)).toMatchObject({ p_amount: 1500, p_period_start: "2026-09-01", p_period_end: "2026-09-30" });
+    });
+
+    it("refuses yesterday's price from 01:00 on", async () => {
+      vi.setSystemTime(new Date("2026-08-31T18:01:00Z"));
+      h.callEasySlipV2.mockResolvedValue(easySlipSuccess(48, "2026-08-31T18:00:00Z"));
+      const supabase = mockClient();
+      const { body } = await readJson(await post({ term_months: "1" }));
+      expect(body).toMatchObject({ verified: false, message: "Amount mismatch: expected ฿1500, got ฿48" });
+      expect(supabase.rpc).not.toHaveBeenCalled();
+    });
+
     // A lapsed Fixed Rate host re-enters monthly billing from the 1st — the same
     // whole month the daily cron would invoice them, never a cheaper stub.
     it("charges a lapsed Fixed Rate host the whole month from the 1st", async () => {
@@ -259,6 +296,41 @@ describe("POST /api/host/plan/activate", () => {
       const supabase = mockClient({ wallet_balance: -1 });
       const { status } = await readJson(await post());
       expect(status).toBe(402);
+      expect(h.callEasySlipV2).not.toHaveBeenCalled();
+      expect(supabase.rpc).not.toHaveBeenCalled();
+    });
+
+    // The host has already transferred by now. The refusal was silent: nobody
+    // was told, and the page blamed the picture.
+    it.each([
+      ["the wallet is below zero", { wallet_balance: -1 }, [], "wallet_below_zero"],
+      ["an invoice is unpaid", {}, [{ id: "inv-open" }], "unpaid_invoice"],
+    ])("logs it and tells an admin when %s", async (_, host, openInvoices, reason) => {
+      signIn(h, { tables: { hosts: { data: { ...HOST, ...host } }, ...noDuplicates(), invoices: { data: openInvoices } } });
+      await post({ term_months: "6" });
+      for (const cb of h.afterCallbacks) await cb();
+
+      expect(h.logEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          entityId: "host-1",
+          eventType: "PLATFORM_PAYMENT_STOPPED",
+          data: { reason, host_id: "host-1", term_months: 6 },
+        }),
+      );
+      expect(h.alertStoppedPayment).toHaveBeenCalledWith({ reason, hostName: "Peaks Homestay", hostId: "host-1" });
+      // The slip was not checked and still works: not one for an admin to settle by hand.
+      expect(h.alertStrandedPayment).not.toHaveBeenCalled();
+    });
+
+    // An admin can move a host who owes an invoice to Commission or Free. Paying
+    // for Fixed Rate then succeeded, and the old invoice closed their bookings at once.
+    it.each(["commission", "free"])("refuses a host on %s who still owes an old invoice", async (plan_type) => {
+      const supabase = signIn(h, {
+        tables: { hosts: { data: { ...HOST, plan_type } }, ...noDuplicates(), invoices: { data: [{ id: "inv-old" }] } },
+      });
+      const { status, body } = await readJson(await post());
+      expect(status).toBe(402);
+      expect(body).toEqual({ error: "Pay your open invoice before buying a new term." });
       expect(h.callEasySlipV2).not.toHaveBeenCalled();
       expect(supabase.rpc).not.toHaveBeenCalled();
     });
@@ -470,7 +542,8 @@ describe("POST /api/host/plan/activate", () => {
           tables: {
             hosts: { data: HOST },
             ...noDuplicates(),
-            [table]: { data: [{ id: "existing" }] },
+            // Invoices are read twice: open ones first, then the slip's hash.
+            [table]: table === "invoices" ? [{ data: [] }, { data: [{ id: "existing" }] }] : { data: [{ id: "existing" }] },
           },
         });
         const { status, body } = await readJson(await post());

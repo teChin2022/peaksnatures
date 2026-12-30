@@ -107,6 +107,34 @@ export function alertStrandedPayment(p: {
   );
 }
 
+const STOPPED_REASON = {
+  wallet_below_zero: "wallet ติดลบ ต้องเติมให้ไม่ติดลบก่อน",
+  unpaid_invoice: "มีใบแจ้งหนี้ค้างชำระ ต้องชำระก่อน",
+} as const;
+
+/**
+ * A host paid for Fixed Rate, but something came up after the price was shown
+ * and their slip was refused unchecked. Nothing to settle: the same slip still
+ * works. Once per host in 30 minutes, since they may press send again and again.
+ */
+export function alertStoppedPayment(p: {
+  reason: keyof typeof STOPPED_REASON;
+  hostName: string;
+  hostId: string;
+}): Promise<void> {
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "";
+  return alertAdmins(
+    [
+      "⏳ โฮสต์ส่งสลิปเปิดใช้แผน Fixed Rate แล้ว แต่ยังเปิดให้ไม่ได้",
+      `เหตุผล: ${STOPPED_REASON[p.reason]}`,
+      `โฮสต์: ${p.hostName} (${p.hostId})`,
+      "ยังไม่ได้ตรวจสลิป สลิปเดิมส่งซ้ำได้ภายใน 1 ชั่วโมงหลังโอน",
+      ...(appUrl ? [`🔗 ${appUrl}/admin/hosts/${p.hostId}`] : []),
+    ].join("\n"),
+    `plan-stopped:${p.hostId}`,
+  );
+}
+
 const PAYMENT_SMS_LABEL = {
   wallet_topup: "เติมwallet",
   invoice: "ใบแจ้งหนี้",
