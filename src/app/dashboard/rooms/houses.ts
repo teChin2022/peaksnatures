@@ -1,4 +1,5 @@
 import { fmtDateStr } from "@/lib/format-date";
+import { guestTypesOf, priceGuestCounts, type GuestCounts, type GuestTypes } from "@/lib/guest-pricing";
 import { formatSpecialPriceRule } from "@/lib/special-price-label";
 import type { Room, RoomGuestPricing, RoomOption, RoomSeasonalPrice, RoomSpecialPrice } from "@/types/database";
 
@@ -12,6 +13,9 @@ export const LISTS = {
 export type ListKind = keyof typeof LISTS;
 export const LIST_KINDS = Object.keys(LISTS) as ListKind[];
 
+/** The lists worth copying to other houses. Guest groups are hidden from guests while adults and children are counted apart. */
+export const copyKinds = (house: House) => LIST_KINDS.filter((kind) => house[LISTS[kind]].length > 0 && !(kind === "tier" && house.guest_types_enabled));
+
 export type House = Room & {
   room_seasonal_prices: RoomSeasonalPrice[];
   room_special_prices: RoomSpecialPrice[];
@@ -21,7 +25,7 @@ export type House = Room & {
 
 /** The one thing being edited. `id` is the list item's, null for a new one and for the house's own parts. */
 export interface Target {
-  kind: "photos" | "basic" | "base" | ListKind;
+  kind: "photos" | "basic" | "base" | "counters" | ListKind;
   id: string | null;
 }
 export const isList = (kind: string): kind is ListKind => kind in LISTS;
@@ -51,11 +55,24 @@ export interface Draft {
   /** This group pays the house's own price: stored as a surcharge of 0. */
   atBase: boolean;
   per: RoomOption["pricing_type"];
+  /** Guests pick adults and children apart, and the numbers of that form. The house's own maximum is `guests`. */
+  counted: boolean;
+  kids: "none" | "one" | "two";
+  included: string;
+  adultMax: string;
+  adultPrice: string;
+  childMax: string;
+  childPrice: string;
+  childAge: string;
+  infantMax: string;
+  infantPrice: string;
+  infantAge: string;
 }
 
 export const BLANK: Draft = {
   name: "", images: [], description: "", guests: "2", quantity: "1", price: "", surcharge: "", start: "", end: "",
   rule: "weekday", weekdays: [], dates: [], windowed: false, adults: "2", children: "0", detail: "", atBase: false, per: "per_night",
+  counted: false, kids: "one", included: "", adultMax: "", adultPrice: "", childMax: "", childPrice: "", childAge: "12", infantMax: "2", infantPrice: "", infantAge: "3",
 };
 
 /** Lists as the page shows them: seasons by date with the finished ones last, the rest in the host's order. */
@@ -82,6 +99,26 @@ export function draftOf(house: House, { kind, id }: Target): Draft {
       return { ...BLANK, name: house.name, description: house.description ?? "", guests: String(house.max_guests), quantity: String(house.quantity) };
     case "base":
       return { ...BLANK, price: String(house.price_per_night) };
+    case "counters": {
+      const { max_guests, adult_max, child_max, infant_max } = house;
+      const text = (value: number | null, start = "") => (value === null ? start : String(value));
+      return {
+        ...BLANK,
+        guests: String(max_guests),
+        counted: house.guest_types_enabled,
+        kids: adult_max === null ? "one" : child_max === null ? "none" : infant_max === null ? "one" : "two",
+        // A house with groups charges for more guests already, so its price is taken to cover two.
+        included: text(house.included_guests, String(house.room_guest_pricing.length > 0 ? Math.min(2, max_guests) : max_guests)),
+        adultMax: text(adult_max, String(max_guests)),
+        adultPrice: text(house.adult_extra_price),
+        childMax: text(child_max, String(Math.max(1, max_guests - 1))),
+        childPrice: text(house.child_extra_price),
+        childAge: text(house.child_max_age, BLANK.childAge),
+        infantMax: text(infant_max, BLANK.infantMax),
+        infantPrice: text(house.infant_extra_price),
+        infantAge: text(house.infant_max_age, BLANK.infantAge),
+      };
+    }
     case "season": {
       const row = house.room_seasonal_prices.find((s) => s.id === id);
       return row ? { ...BLANK, name: row.name, start: row.start_date, end: row.end_date, price: String(row.price_per_night) } : BLANK;
@@ -116,6 +153,11 @@ export function clashingSeason(house: House, draft: Pick<Draft, "start" | "end">
 const whole = (value: string) => parseInt(value, 10);
 const above0 = (value: string) => whole(value) > 0; // false for a blank box too: NaN > 0
 
+/** The guest types the counters form sets, in on-screen order. */
+export const typesIn = ({ kids }: Pick<Draft, "kids">) => (["adult", "child", "infant"] as const).slice(0, { none: 1, one: 2, two: 3 }[kids]);
+/** How many guests those types hold together. */
+export const typesHold = (draft: Draft) => typesIn(draft).reduce((sum, type) => sum + whole(draft[`${type}Max`]), 0);
+
 export type Problems = Partial<Record<keyof Draft, string>>;
 
 /** What stops a save: the message key for each field, in on-screen order. Empty when the draft may be saved. */
@@ -147,11 +189,63 @@ export function problems(draft: Draft, target: Target | null, house: House | nul
     need("children", !(whole(draft.children) < 0), "errorTierChildren");
     need("surcharge", draft.atBase || above0(draft.surcharge), "errorTierSurcharge");
   }
+  if (kind === "counters" && draft.counted) {
+    const total = whole(draft.guests);
+    const included = whole(draft.included);
+    need("guests", above0(draft.guests), "errorGuests");
+    if (total > typesHold(draft)) found.guests = "errorTypesHold";
+    need("included", above0(draft.included), "errorGuests");
+    if (included > total) found.included = "errorIncluded";
+    for (const type of typesIn(draft)) {
+      need(`${type}Max`, above0(draft[`${type}Max`]), "errorGuests");
+      if (whole(draft[`${type}Max`]) > total) found[`${type}Max`] = "errorTypeMax";
+      if (included < total) need(`${type}Price`, whole(draft[`${type}Price`]) >= 0, "errorExtraPrice");
+      if (type === "adult") continue;
+      need(`${type}Age`, above0(draft[`${type}Age`]), type === "child" ? "errorChildAge" : "errorInfantAge");
+      if (whole(draft[`${type}Age`]) > 17) found[`${type}Age`] = "errorAgeMax";
+      else if (type === "infant" && whole(draft.infantAge) >= whole(draft.childAge)) found.infantAge = "errorInfantOlder";
+    }
+  }
   if (kind === "option") {
     need("name", !!draft.name.trim(), "errorOptionName");
     need("price", whole(draft.price) >= 0, "errorOptionPrice"); // 0 is a free service
   }
   return found;
+}
+
+/** The counters' numbers. A price is not asked for when the house's own price covers everyone, so a blank one is 0. */
+function counterColumns(draft: Draft) {
+  const n = (value: string) => whole(value) || 0;
+  const [, child, infant] = typesIn(draft);
+  return {
+    max_guests: n(draft.guests),
+    included_guests: n(draft.included),
+    adult_max: n(draft.adultMax),
+    adult_extra_price: n(draft.adultPrice),
+    child_max: child ? n(draft.childMax) : null,
+    child_max_age: child ? n(draft.childAge) : null,
+    child_extra_price: child ? n(draft.childPrice) : null,
+    infant_max: infant ? n(draft.infantMax) : null,
+    infant_max_age: infant ? n(draft.infantAge) : null,
+    infant_extra_price: infant ? n(draft.infantPrice) : null,
+  };
+}
+
+/** The counters as the guest would get them from what is typed now. */
+export const typedCounters = (draft: Draft) => guestTypesOf({ guest_types_enabled: true, ...counterColumns(draft) })!;
+
+/** Parties worth checking before a save: everyone the price covers, one more of each type, and the fullest house. */
+export function exampleParties(house: GuestTypes, locale: string) {
+  const { total, included, types } = house;
+  const none: GuestCounts = { adults: 0, children: 0, infants: 0 };
+  const adults = Math.min(included, types[0].max);
+  let left = total;
+  const fullest = { ...none };
+  for (const { key, max } of types) left -= fullest[key] = Math.min(max, left);
+  const seen = new Set<string>();
+  return [{ ...none, adults }, ...types.map(({ key }) => ({ ...none, adults, [key]: key === "adults" ? adults + 1 : 1 })), fullest]
+    .map((counts) => priceGuestCounts(house, counts, locale))
+    .filter(({ fits, label }) => fits && !seen.has(label) && seen.add(label));
 }
 
 /** The columns a form writes, and no others. A new house (null) starts closed: the host opens it once it is ready. */
@@ -166,6 +260,9 @@ export function columnsOf(draft: Draft, kind: Target["kind"] | null) {
       return { name, description: draft.description.trim() || null, max_guests: whole(draft.guests), quantity: whole(draft.quantity) };
     case "base":
       return { price_per_night: whole(draft.price) };
+    case "counters":
+      // Switching off keeps the numbers for the next time.
+      return draft.counted ? { guest_types_enabled: true, ...counterColumns(draft) } : { guest_types_enabled: false };
     case "season":
       return { name, start_date: draft.start, end_date: draft.end, price_per_night: whole(draft.price) };
     case "special": {

@@ -76,6 +76,7 @@ describe("StaffActivity: what each entry says", () => {
     [did("BLOCKED_DATE_REMOVED", { room_id: null, dates: ["2026-12-24"] }), ["น้อย ปลดบล็อก", "ทุกหลัง · คืนวันที่ 24 ธ.ค."]],
     [did("ROOM_UPDATED", { section: "base", name: "เก่า", price_per_night: 2000, old_price_per_night: 1800 }, { house: "r2" }), ["น้อย แก้ราคา", "บ้านต้นสน · ราคาปกติ ฿1,800 → ฿2,000"]],
     [did("ROOM_UPDATED", { section: "photos", name: "บ้านต้นสน", price_per_night: 2000 }, { house: "r2" }), ["น้อย แก้ข้อมูลบ้านพัก", "บ้านต้นสน · รูปภาพ"]],
+    [did("ROOM_UPDATED", { section: "counters", name: "บ้านต้นสน", price_per_night: 2000 }, { house: "r2" }), ["น้อย แก้ข้อมูลบ้านพัก", "บ้านต้นสน · แยกผู้ใหญ่และเด็ก"]],
     // Logged before the part and the old price were kept.
     [did("ROOM_UPDATED", { name: "บ้านต้นสน", price_per_night: 2000 }, { house: "r2" }), ["น้อย แก้ข้อมูลบ้านพัก", "บ้านต้นสน · ราคาปกติ ฿2,000"]],
     [did("ROOM_UPDATED", { name: "บ้านต้นสน", is_active: false }, { house: "r2" }), ["น้อย ปิดรับจองบ้าน", "บ้านต้นสน"]],

@@ -6,7 +6,7 @@ import { BookingSection } from "@/components/booking/booking-section";
 import { BookingCartProvider, useBookingCart, type CartLine } from "@/components/booking/booking-cart-context";
 import { savedStayKey } from "@/lib/booking-session-store";
 import { toBookingHost } from "@/lib/public-host";
-import { makeHomestay, makeHost, makeRoom } from "../../../test/fixtures/db";
+import { GUEST_TYPES, makeHomestay, makeHost, makeRoom } from "../../../test/fixtures/db";
 import type { GuestBookingMode } from "@/types/database";
 
 // ── What this covers ────────────────────────────────────────────────────────
@@ -19,6 +19,7 @@ import type { GuestBookingMode } from "@/types/database";
 const h = vi.hoisted(() => ({
   mobile: true,
   toastError: vi.fn(),
+  toastWarning: vi.fn(),
   trackDemand: vi.fn(),
   refresh: vi.fn(),
 }));
@@ -32,7 +33,7 @@ vi.mock("next-intl", () => {
   );
   return { useTranslations: () => t, useLocale: () => "th" };
 });
-vi.mock("sonner", () => ({ toast: { error: h.toastError, success: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: h.toastError, success: vi.fn(), warning: h.toastWarning, info: vi.fn() } }));
 vi.mock("@/lib/demand-track", () => ({ trackDemand: h.trackDemand }));
 vi.mock("@/lib/use-is-mobile", () => ({ useIsMobile: () => h.mobile }));
 // The code a phone would read, as text.
@@ -138,6 +139,7 @@ beforeEach(() => {
   holdMs = 10 * 60_000;
   responses = {};
   h.toastError.mockClear();
+  h.toastWarning.mockClear();
   h.refresh.mockClear();
 
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -189,12 +191,12 @@ function Seed({ rooms }: { rooms: string[] }) {
   return null;
 }
 
-async function renderForm(mode: GuestBookingMode, rooms: string[] = [ROOM_A.id], over: { facebook_url?: string | null; phone?: string | null; noHouses?: boolean; bookingDisabled?: boolean; host?: Parameters<typeof makeHost>[0] } = {}) {
+async function renderForm(mode: GuestBookingMode, rooms: string[] = [ROOM_A.id], over: { facebook_url?: string | null; phone?: string | null; noHouses?: boolean; bookingDisabled?: boolean; host?: Parameters<typeof makeHost>[0]; house?: Parameters<typeof makeRoom>[0] } = {}) {
   const homestay = { ...HOMESTAY, facebook_url: over.facebook_url === undefined ? HOMESTAY.facebook_url : over.facebook_url };
   const host = toBookingHost(
     makeHost({ guest_booking_mode: mode, promptpay_id: "0812345678", phone: over.phone === undefined ? "0812345678" : over.phone, ...over.host }),
   );
-  const houses = over.noHouses ? [] : [ROOM_A, ROOM_B];
+  const houses = over.noHouses ? [] : [{ ...ROOM_A, ...over.house }, ROOM_B];
   const catalog = { rooms: houses, seasonalPrices: [], specialPrices: [], roomOptions: [], guestPricing: [], blockedDates: [], bookedRanges: [] };
   const { homestay: _h, ...forClient } = { ...homestay, host: null } as never as { homestay: never } & Record<string, unknown>;
   void _h;
@@ -646,6 +648,7 @@ describe("when the server turns a quick booking down", () => {
     ["too many waiting", 429, "TOO_MANY_PENDING", "errorQuickPendingLimit"],
     ["the host changed the mode", 403, "NORMAL_NOT_ENABLED", "errorBookingModeChanged"],
     ["the host closed quick booking", 403, "QUICK_NOT_ENABLED", "errorBookingModeChanged"],
+    ["the house now takes fewer guests", 400, "GUEST_LIMIT", "errorGuestLimit"],
     ["Turnstile rejected the token", 403, "TURNSTILE_FAILED", "errorVerification"],
     ["the rate limiter", 429, undefined, "errorTooManyRequests"],
   ])("explains %s, and keeps the guest on the payment step", async (_label, status, code, message) => {
@@ -676,6 +679,35 @@ describe("when the server turns a quick booking down", () => {
     await click(buttonByText("quickSubmit"));
 
     await vi.waitFor(() => expect(h.toastError).toHaveBeenCalledWith("errorGeneric"));
+  });
+});
+
+describe("picking up a saved booking in a house that counts adults and children apart", () => {
+  const resume = async (counts: object, house: object = {}) => {
+    await renderForm("normal", [], { house: { ...GUEST_TYPES, ...house } });
+    const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const detail = {
+      found: true, phone: "0898765432", check_in: key(day(40)), check_out: key(day(42)),
+      guest: { name: "Nok Suwan", email: "guest@example.com", province: "", note: "" },
+      lines: [{ room_id: ROOM_A.id, num_guests: 5, tier_ids: [], option_ids: [], ...counts }],
+      promo_code: null, payment_option: "full", subtotal_at_save: 0, saved_at: "",
+    };
+    await act(async () => void document.dispatchEvent(new CustomEvent("resume-draft", { detail })));
+  };
+  const counts = { adults: 2, children: 2, infants: 1 };
+
+  it("goes on to pay for the same party, at its price", async () => {
+    await resume({ counts });
+    await waitForText("amountToTransfer");
+    expect(text()).toContain("2,600"); // two nights of 1,000 and two older children at 150
+    expect(h.toastWarning).not.toHaveBeenCalled();
+  });
+
+  it("stops at the houses when the party no longer fits, and says which house to check", async () => {
+    await resume({ counts }, { max_guests: 4 });
+    await vi.waitFor(() => expect(h.toastWarning).toHaveBeenCalledWith("restoredGuestsChanged:Pine House"));
+    expect(checkoutState()).toBe("closed");
+    expect(calls.some((c) => c.url === "/api/bookings/hold")).toBe(false);
   });
 });
 

@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GUEST_TYPES } from "../../../../test/fixtures/db";
 import { createSupabaseMock, type QueryResponse } from "../../../../test/helpers/supabase";
 
 const h = vi.hoisted(() => ({
@@ -238,6 +239,66 @@ describe("RoomsPage: saving one row", () => {
     expect(h.logClientEvent.mock.calls.map(([e]) => [e.event_type, e.data])).toEqual([
       ["PRICE_UPDATED", { section: "season", action: "deleted", name: "High", start_date: "2026-12-01", end_date: "2026-12-31", price_per_night: 2500 }],
     ]);
+  });
+});
+
+describe("RoomsPage: adults and children apart", () => {
+  const group = { id: "g", room_id: "a", adults: 3, children: 0, detail: "bed", surcharge: 300, is_active: true, sort_order: 0 };
+  const off = { guest_types_enabled: false, included_guests: null, adult_max: null, adult_extra_price: null, child_max: null, child_max_age: null, child_extra_price: null, infant_max: null, infant_max_age: null, infant_extra_price: null };
+  const one = (more = {}) => ({ data: [house("a", { ...off, max_guests: 4, room_guest_pricing: [group], ...more })] });
+  const row = () => el("row-counters-new").textContent;
+
+  it("is off until the host turns it on, prices it and saves", async () => {
+    const client = await render({ rooms: [one(), {}, one(GUEST_TYPES)] });
+    await open("house-a");
+    expect(row()).toContain("countersOff");
+    expect(el("row-tier-g").textContent).toContain("bed");
+    await open("row-counters-new");
+    expect(document.body.textContent).toContain("seenAdd");
+    expect(el("house-guests")).toBeNull();
+
+    await open("house-counted");
+    expect(document.body.textContent).toContain("groupsKept");
+    await press("save");
+    expect(writes(client)).toEqual([]); // the extra prices are still missing
+    expect(document.activeElement?.id).toBe("house-adultPrice");
+    expect(el("house-adultPrice").getAttribute("aria-describedby")).toBe("house-adultPrice-note");
+    expect(el("house-adultPrice-note").textContent).toBe("errorExtraPrice");
+
+    await type("house-adultPrice", "300");
+    await type("house-childPrice", "0");
+    await press("save");
+    expect(writes(client)).toEqual([["update rooms", {
+      guest_types_enabled: true, max_guests: 4, included_guests: 2, adult_max: 4, adult_extra_price: 300,
+      child_max: 3, child_max_age: 12, child_extra_price: 0, infant_max: null, infant_max_age: null, infant_extra_price: null, updated_by: "Doi",
+    }]]);
+    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+    expect(h.logClientEvent).toHaveBeenCalledWith(expect.objectContaining({ event_type: "ROOM_UPDATED", data: { name: "Baan a", price_per_night: 1500, section: "counters" } }));
+    // The groups stay, marked as hidden, and no new one can be added.
+    expect(row()).toContain("countersOn");
+    expect(el("row-tier-g").textContent).toContain("groupKept");
+    expect(el("row-tier-new")).toBeNull();
+  });
+
+  it("switching off keeps the numbers and brings the groups back", async () => {
+    const client = await render({ rooms: [one(GUEST_TYPES), {}, one({ ...GUEST_TYPES, guest_types_enabled: false })] });
+    await open("house-a");
+    await open("row-counters-new");
+    await open("house-counted");
+    await press("save");
+    expect(writes(client)).toEqual([["update rooms", { guest_types_enabled: false, updated_by: "Doi" }]]);
+    expect(row()).toContain("countersOff");
+    expect(el("row-tier-new")).not.toBeNull();
+  });
+
+  it("asks for an extra price only when the house's price does not cover everyone", async () => {
+    await render({ rooms: one(GUEST_TYPES) });
+    await open("house-a");
+    await open("row-counters-new");
+    expect(el("house-infantPrice").value).toBe("0");
+    await type("house-included", "6");
+    expect(el("house-infantPrice")).toBeNull();
+    expect(document.body.textContent).toContain("allIncluded");
   });
 });
 

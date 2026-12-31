@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { createServiceRoleClient } from "@/lib/supabase/server";
+import { GUEST_TYPE_COLUMNS } from "@/lib/guest-pricing";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { billingTodayStr } from "@/lib/billing-dates";
@@ -133,7 +134,7 @@ export async function POST(req: NextRequest) {
       sc
         .from("rooms")
         .select(
-          "id, name, description, max_guests, quantity, price_per_night, room_seasonal_prices(name, start_date, end_date, price_per_night), room_special_prices(name, rule_type, weekdays, dates, start_date, end_date, surcharge, is_active), room_options(name, price, pricing_type, is_active), room_guest_pricing(adults, children, detail, surcharge, is_active)",
+          `id, name, description, quantity, price_per_night, ${GUEST_TYPE_COLUMNS}, room_seasonal_prices(name, start_date, end_date, price_per_night), room_special_prices(name, rule_type, weekdays, dates, start_date, end_date, surcharge, is_active), room_options(name, price, pricing_type, is_active), room_guest_pricing(adults, children, detail, surcharge, is_active)`,
         )
         .eq("homestay_id", homestay.id)
         .eq("is_active", true),

@@ -9,7 +9,7 @@ import type { StaffAction } from "./activity";
 
 /** Each list of a house, as its key in the dashboardRooms messages; copying stores them with an "s". */
 const COPIED = { seasons: "seasonalPricing", specials: "specialPricing", tiers: "guestPricing", options: "roomOptions" } as const;
-const PARTS = { photos: "photos", basic: "basic" } as const;
+const PARTS = { photos: "photos", basic: "basic", counters: "counters" } as const;
 
 const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const number = (v: unknown) => (typeof v === "number" || text(v) ? Number(v) : NaN);

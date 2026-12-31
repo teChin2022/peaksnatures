@@ -5,7 +5,7 @@ import type { DateRange } from "react-day-picker";
 import { format, subDays, eachDayOfInterval } from "date-fns";
 import type { Room, RoomSeasonalPrice, RoomSpecialPrice, RoomOption, RoomGuestPricing, BlockedDate } from "@/types/database";
 import { calculateTotalPrice } from "@/lib/calculate-price";
-import { computeCompositionSurcharge } from "@/lib/guest-pricing";
+import { computeCompositionSurcharge, guestTypesOf, priceGuestCounts, type GuestCounts } from "@/lib/guest-pricing";
 import { getFullyBookedForRoom, freeUnitsForStay } from "@/lib/booking-dates";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { parseSavedStay, savedStayKey, serializeStay } from "@/lib/booking-session-store";
@@ -22,6 +22,8 @@ export interface CartLine {
   /** Ticked guest-composition tiers. At most one in base-tier mode; may stack otherwise. */
   tierIds: string[];
   optionIds: string[];
+  /** Only in a house that counts adults and children apart; numGuests is then their sum. */
+  counts?: GuestCounts;
 }
 
 export interface BookedRange {
@@ -245,10 +247,11 @@ export function BookingCartProvider({
         if (!o) return s;
         return s + (o.pricing_type === "per_time" ? o.price : o.price * nights);
       }, 0);
-      const perNight = line.tierIds.reduce((s, id) => {
-        const g = catalog.guestPricing.find((t) => t.id === id);
-        return g ? s + g.surcharge : s;
-      }, 0);
+      const types = guestTypesOf(room);
+      const perNight =
+        types && line.counts
+          ? priceGuestCounts(types, line.counts).surchargePerNight
+          : line.tierIds.reduce((s, id) => s + (catalog.guestPricing.find((t) => t.id === id)?.surcharge ?? 0), 0);
       const comp = computeCompositionSurcharge(perNight, nights);
       return base + opts + comp;
     },

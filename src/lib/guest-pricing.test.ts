@@ -4,9 +4,19 @@ import {
   composeTierLabel,
   computeCompositionSurcharge,
   hasDefaultPriceTier,
+  fitGuestCounts,
+  GUEST_TYPE_COLUMNS,
+  guestAges,
+  guestTypeName,
+  guestTypesOf,
+  priceGuestCounts,
   resolveGuestPricing,
+  stepperGuests,
+  type GuestCounts,
+  type GuestTypeColumns,
   type TierPricingInput,
 } from "@/lib/guest-pricing";
+import { GUEST_TYPES } from "../../test/fixtures/db";
 
 const tier = (over: Partial<TierPricingInput> = {}): TierPricingInput => ({
   id: "tier-1",
@@ -161,6 +171,25 @@ describe("resolveGuestPricing", () => {
   });
 });
 
+describe("stepperGuests", () => {
+  const add = [tier({ id: "three", adults: 3, surcharge: 300 }), tier({ id: "kid", adults: 0, children: 1, surcharge: 100, sort_order: 1 })];
+
+  it.each([
+    [["three"], 2],
+    [["three", "kid"], 1],
+    [[], 4],
+  ])("gives back the +/- number whatever is ticked (%j on top of %i), so the server resolves what the guest saw", (ids, stepper) => {
+    const { numGuests } = resolveGuestPricing(add, ids, stepper);
+    expect(stepperGuests(add, ids, numGuests)).toBe(stepper);
+    expect(resolveGuestPricing(add, ids, stepperGuests(add, ids, numGuests)).numGuests).toBe(numGuests);
+  });
+
+  it("is never below 1: a picked normal-price group is the whole party", () => {
+    const pick = [tier({ id: "base", adults: 2, surcharge: 0 })];
+    expect(stepperGuests(pick, ["base"], 2)).toBe(1);
+  });
+});
+
 describe("composeLineGuestLabel", () => {
   it("lets the tier label stand alone in base-tier mode", () => {
     const tiers = [
@@ -191,4 +220,108 @@ describe("composeLineGuestLabel", () => {
     const tiers = [tier({ id: "base", adults: 2, surcharge: 0 })];
     expect(composeLineGuestLabel(tiers, [], 2, "guests", "en")).toBe("2 guests");
   });
+});
+
+const counted = (over: Partial<GuestTypeColumns> = {}): GuestTypeColumns => ({ ...GUEST_TYPES, ...over });
+const party = (adults: number, children = 0, infants = 0): GuestCounts => ({ adults, children, infants });
+const price = (counts: GuestCounts, over: Partial<GuestTypeColumns> = {}, locale = "th") => priceGuestCounts(guestTypesOf(counted(over))!, counts, locale);
+
+describe("guestTypesOf", () => {
+  it("is null while the switch is off, whatever numbers are kept, and on a row read before migration 090", () => {
+    expect(guestTypesOf(counted({ guest_types_enabled: false }))).toBeNull();
+    expect(guestTypesOf({ max_guests: 4 } as GuestTypeColumns)).toBeNull();
+  });
+
+  it("lists the types a house takes, each with its limit, price and ages", () => {
+    expect(guestTypesOf(counted())).toEqual({
+      total: 6,
+      included: 2,
+      types: [
+        { key: "adults", max: 4, price: 300, from: 13, to: null },
+        { key: "children", max: 3, price: 150, from: 4, to: 12 },
+        { key: "infants", max: 2, price: 0, from: null, to: 3 },
+      ],
+    });
+    expect(guestTypesOf(counted({ infant_max: null }))!.types.map((t) => [t.key, t.from, t.to])).toEqual([["adults", 13, null], ["children", null, 12]]);
+    expect(guestTypesOf(counted({ child_max: null, infant_max: null }))!.types).toEqual([{ key: "adults", max: 4, price: 300, from: null, to: null }]);
+  });
+
+  it("cuts limits and included places to a house limit lowered later", () => {
+    const small = guestTypesOf(counted({ max_guests: 1 }))!;
+    expect(small).toMatchObject({ total: 1, included: 1 });
+    expect(small.types.map((t) => t.max)).toEqual([1, 1, 1]);
+  });
+
+  it("reads exactly the columns the booking routes select", () => {
+    expect(GUEST_TYPE_COLUMNS.split(", ").sort()).toEqual(Object.keys(counted()).sort());
+  });
+});
+
+describe("priceGuestCounts", () => {
+  // The four rows of docs/guest-types-plan.md, section 2.
+  it.each([
+    [party(1, 0, 1), 0, ""],
+    [party(1, 1, 1), 0, ""],
+    [party(2, 2, 1), 300, "เด็กโต 2"],
+    [party(3, 2, 1), 600, "ผู้ใหญ่ 1 เด็กโต 2"],
+  ])("%o adds %i a night: included places fill adults first, then older children, then young", (counts, extra, charged) => {
+    expect(price(counts)).toMatchObject({ surchargePerNight: extra, charged, fits: true });
+  });
+
+  it("charges a young child too once the host gives it a price", () => {
+    expect(price(party(2, 0, 1), { infant_extra_price: 50 })).toMatchObject({ surchargePerNight: 50, charged: "เด็กเล็ก 1" });
+  });
+
+  it("charges nobody when the price includes everyone", () => {
+    expect(price(party(3, 2, 1), { included_guests: 6 })).toMatchObject({ surchargePerNight: 0, charged: "" });
+  });
+
+  it("counts every guest and names only the types that come", () => {
+    expect(price(party(2, 2, 1))).toMatchObject({ numGuests: 5, label: "ผู้ใหญ่ 2 เด็กโต 2 เด็กเล็ก 1" });
+    expect(price(party(2, 0, 1)).label).toBe("ผู้ใหญ่ 2 เด็กเล็ก 1");
+    expect(price(party(2, 1), { infant_max: null }).label).toBe("ผู้ใหญ่ 2 เด็ก 1");
+    expect(price(party(2, 2, 1), {}, "en").label).toBe("Adults 2, Older children 2, Young children 1");
+  });
+
+  it.each([
+    ["a full house", party(3, 2, 1), {}, true],
+    ["one more than the house takes", party(3, 2, 2), {}, false],
+    ["too many adults", party(5), {}, false],
+    ["too many older children", party(1, 4), {}, false],
+    ["no adult", party(0, 2), {}, false],
+    ["children where none are taken", party(2, 1), { child_max: null, infant_max: null }, false],
+    ["a young child where there is one child type", party(2, 1, 1), { infant_max: null }, false],
+  ] as [string, GuestCounts, Partial<GuestTypeColumns>, boolean][])("knows whether the party fits: %s", (_, counts, over, fits) => {
+    expect(price(counts, over).fits).toBe(fits);
+  });
+
+  it("still names and counts a type the house does not take, at no price, for the host to see", () => {
+    expect(price(party(2, 1), { child_max: null, infant_max: null })).toMatchObject({ numGuests: 3, label: "ผู้ใหญ่ 2 เด็ก 1", surchargePerNight: 0 });
+  });
+});
+
+describe("fitGuestCounts", () => {
+  it.each([
+    ["leaves a party that fits alone", party(2, 2, 1), {}, party(2, 2, 1)],
+    ["keeps at least one adult", party(0, 1), {}, party(1, 1)],
+    ["stops each type at its limit", party(9, 9, 9), {}, party(4, 2, 0)],
+    ["drops types the house does not take", party(2, 1, 1), { child_max: null, infant_max: null }, party(2)],
+    ["fits a house of one", party(2, 1), { max_guests: 1 }, party(1)],
+  ] as [string, GuestCounts, Partial<GuestTypeColumns>, GuestCounts][])("%s", (_, counts, over, expected) => {
+    const types = guestTypesOf(counted(over))!;
+    expect(fitGuestCounts(types, counts)).toEqual(expected);
+    expect(priceGuestCounts(types, expected).fits).toBe(true);
+  });
+});
+
+it("guestTypeName: children are older children only beside young ones", () => {
+  expect(guestTypeName(guestTypesOf(counted())!, "children")).toBe("เด็กโต");
+  expect(guestTypeName(guestTypesOf(counted({ infant_max: null }))!, "children")).toBe("เด็ก");
+});
+
+it("guestAges: words for every kind of age range", () => {
+  const t = (key: string, values: Record<string, number>) => `${key} ${Object.values(values).join("-")}`;
+  expect(guestTypesOf(counted())!.types.map((type) => guestAges(type, t))).toEqual(["ageFrom 13", "ageRange 4-12", "ageTo 3"]);
+  expect(guestAges({ from: 12, to: 12 }, t)).toBe("ageOne 12");
+  expect(guestAges({ from: null, to: null }, t)).toBe("");
 });

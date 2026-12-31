@@ -1,6 +1,8 @@
+import type { GuestCounts } from "@/lib/guest-pricing";
+
 /**
  * The request the booking form sends to create a booking: one house goes to
- * /api/bookings, several to /api/bookings/group. Pure and import-free, so the
+ * /api/bookings, several to /api/bookings/group. Pure, importing only types, so the
  * form, the route tests and a payload contract test share one definition — the
  * routes' schemas live in the routes, and this is the only place that has to
  * agree with them.
@@ -26,6 +28,8 @@ export interface BookingRequestLine {
   numGuests: number;
   tierIds: string[];
   optionIds: string[];
+  /** Adults and children on their own, in a house with that switched on. */
+  counts?: GuestCounts;
 }
 
 export interface BookingRequestInput<L extends BookingRequestLine = BookingRequestLine> {
@@ -36,6 +40,8 @@ export interface BookingRequestInput<L extends BookingRequestLine = BookingReque
   lines: L[];
   /** A house's price before any cart-level discount: the cart route re-verifies it. */
   lineGross: (line: L) => number;
+  /** The guests picked with +/-, without the ticked groups: the server adds those itself. */
+  stepperGuests: (line: L) => number;
   optionsForLine: (optionIds: string[]) => { id: string; name: string; price: number }[];
   totalPrice: number;
   paymentType: "full" | "deposit";
@@ -69,8 +75,9 @@ export function buildBookingRequest<L extends BookingRequestLine>(i: BookingRequ
         ...guest,
         check_in: i.checkIn,
         check_out: i.checkOut,
-        num_guests: line.numGuests,
+        num_guests: i.stepperGuests(line),
         guest_pricing_ids: line.tierIds.length > 0 ? line.tierIds : undefined,
+        guest_counts: line.counts,
         total_price: i.totalPrice,
         payment_type: i.paymentType,
         amount_paid: i.paymentAmount,
@@ -97,8 +104,9 @@ export function buildBookingRequest<L extends BookingRequestLine>(i: BookingRequ
         room_id: line.roomId,
         check_in: i.checkIn,
         check_out: i.checkOut,
-        num_guests: line.numGuests,
+        num_guests: i.stepperGuests(line),
         guest_pricing_ids: line.tierIds.length > 0 ? line.tierIds : undefined,
+        guest_counts: line.counts,
         selected_options: i.optionsForLine(line.optionIds),
         total_price: i.lineGross(line),
       })),

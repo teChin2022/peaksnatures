@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { computeRoomRateTotal, verifyRoomLineItem, type LineItemInput } from "@/lib/booking-pricing";
+import { GUEST_TYPES } from "../../test/fixtures/db";
 import { createSupabaseMock, type SupabaseMockOptions } from "../../test/helpers/supabase";
 
 type ServiceClient = Parameters<typeof verifyRoomLineItem>[0];
@@ -47,6 +48,7 @@ describe("verifyRoomLineItem", () => {
         selected_options: [],
         guest_pricing_label: null,
         guest_pricing_surcharge: 0,
+        over_limit: false,
       },
     });
   });
@@ -218,6 +220,43 @@ describe("verifyRoomLineItem", () => {
       const supabase = createSupabaseMock({ tables: roomTables() });
       await verifyRoomLineItem(supabase as unknown as ServiceClient, "homestay-1", line());
       expect(supabase.calls.map((c) => c.table)).not.toContain("room_options");
+    });
+  });
+
+  // docs/guest-types-plan.md, section 5. The one-house route runs the same function; its own tests are in its route.test.
+  describe("separate counters per guest type", () => {
+    const on = { price_per_night: 1800, homestay_id: "homestay-1", ...GUEST_TYPES, };
+    const old = { data: [{ id: "three", adults: 3, children: 0, detail: null, surcharge: 500, sort_order: 0 }] };
+    const at = (room: object, over: Partial<LineItemInput>, tiers: { data: object[] } = old) =>
+      verify(roomTables({ rooms: { data: room }, room_guest_pricing: tiers }), line(over));
+    const counts = (adults: number, children = 0, infants = 0) => ({ guest_counts: { adults, children, infants } });
+
+    it("works out the total, the extra price and the words from the counts, whatever total was sent", async () => {
+      expect(await at(on, { num_guests: 1, ...counts(3, 2, 1) })).toMatchObject({
+        ok: true,
+        data: { num_guests: 6, guest_pricing_surcharge: 600, composition_surcharge: 1200, gross: 4800, guest_pricing_label: "ผู้ใหญ่ 3 เด็กโต 2 เด็กเล็ก 1", over_limit: false },
+      });
+    });
+
+    it("flags a party over a limit, so the route can refuse it or leave it to the host", async () => {
+      expect(await at(on, counts(5))).toMatchObject({ ok: true, data: { num_guests: 5, over_limit: true } });
+      expect(await at(on, counts(3, 2, 2))).toMatchObject({ ok: true, data: { num_guests: 7, over_limit: true } });
+    });
+
+    it("without counts (a page opened before the switch) counts everyone as an adult, ticked groups included, at the new prices", async () => {
+      expect(await at(on, { num_guests: 1, guest_pricing_ids: ["three"] })).toMatchObject({
+        ok: true,
+        data: { num_guests: 4, guest_pricing_label: "ผู้ใหญ่ 4", guest_pricing_surcharge: 600, over_limit: false },
+      });
+      // A group the host has deleted since is not a reason to refuse here.
+      expect(await at(on, { num_guests: 2, guest_pricing_ids: ["gone"] })).toMatchObject({ ok: true, data: { num_guests: 2 } });
+    });
+
+    it("ignores counts once the switch is off again: the total and the house's groups, as before", async () => {
+      expect(await at({ ...on, guest_types_enabled: false }, { num_guests: 5, ...counts(2, 2, 1) })).toMatchObject({
+        ok: true,
+        data: { num_guests: 5, guest_pricing_label: null, guest_pricing_surcharge: 0, over_limit: false },
+      });
     });
   });
 

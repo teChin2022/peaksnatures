@@ -89,7 +89,7 @@ export function RoomsSection({ rooms, seasonalPrices = EMPTY_SEASONAL_PRICES, sp
   // With the check-in alone, its own night: the houses then say who is free that night (owner, 2026-12-24).
   const nightKeys = useMemo(() => (from ? getStayNightKeys(from, to ?? addDays(from, 1)) : []), [from, to]);
 
-  /** Chooses one more unit of a house, with its options open when it is priced by guest group. */
+  /** Chooses one more unit of a house, with its options open when its price depends on who comes. */
   const choose = (room: Room) => {
     if (!cart || !datesChosen || bookingLocked) return;
     if (!cart.isRoomAvailableForRange(room) || cart.remainingForRoom(room) <= 0) {
@@ -98,7 +98,8 @@ export function RoomsSection({ rooms, seasonalPrices = EMPTY_SEASONAL_PRICES, sp
     }
     const line = newLine(cart.catalog, room);
     cart.addLine(line);
-    setOpenLine(houseChoices(cart.catalog, room).tiers.length > 0 ? line.lineId : null);
+    const { tiers, types } = houseChoices(cart.catalog, room);
+    setOpenLine(types || tiers.length > 0 ? line.lineId : null);
     return line.lineId;
   };
 

@@ -7,11 +7,14 @@ import { Loader2, Upload, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { fmtTHB } from "@/lib/format-currency";
 import { fmtDateStr, fmtRange } from "@/lib/format-date";
+import { guestAges, guestTypeName, hasDefaultPriceTier } from "@/lib/guest-pricing";
 import { seasonOn } from "@/lib/room-rates";
-import { ADD_TILE, EDITOR, FOCUS, HINT, LABEL, NUMBER, PillChoice, RemovePhoto, TextField } from "@/components/dashboard/edit-panel";
+import { ADD_TILE, EDITOR, FOCUS, HINT, LABEL, NUMBER, PillChoice, RemovePhoto, SWITCH, TextField } from "@/components/dashboard/edit-panel";
 import { DateButton, MonthCalendar } from "@/components/dashboard/month-calendar";
+import { Input } from "@/components/ui/input";
 import { RichTextEditor } from "@/components/ui/rich-text-editor";
-import { clashingSeason, pickDay, type Draft, type House, type Problems, type Target } from "./houses";
+import { Switch } from "@/components/ui/switch";
+import { clashingSeason, exampleParties, pickDay, typedCounters, typesHold, typesIn, type Draft, type House, type Problems, type Target } from "./houses";
 
 export const MAX_PHOTOS = 15;
 /** Monday first; the numbers are JS Date.getDay(). */
@@ -281,6 +284,122 @@ function SpecialForm({ house, target, today, ...props }: FormProps & { house: Ho
   );
 }
 
+/** Lets guests pick adults and children apart, instead of the house's groups: limits, extra prices and ages (docs/guest-types-plan.md). */
+function CountersForm({ house, draft, set, error }: FormProps & { house: House }) {
+  const t = useTranslations("dashboardRooms");
+  const ta = useTranslations("guestTypes");
+  const locale = useLocale();
+  const groups = house.room_guest_pricing;
+  const typed = typedCounters(draft);
+  const types = typesIn(draft);
+  const included = parseInt(draft.included);
+  const total = parseInt(draft.guests);
+  const charges = included < total;
+  const childAge = parseInt(draft.childAge);
+  const infantAge = parseInt(draft.infantAge);
+  const agesReady = draft.kids === "one" ? childAge > 0 : infantAge > 0 && childAge > infantAge;
+  const examples = included > 0 && total > 0 ? exampleParties(typed, locale) : [];
+
+  type Field = "guests" | "included" | `${(typeof types)[number]}${"Max" | "Price" | "Age"}` & keyof Draft;
+  const cell = (field: Field, label: string, prefix?: string, suffix?: string) => (
+    <div>
+      <label htmlFor={`house-${field}`} className="mb-1 block text-xs text-earth-700">{label}</label>
+      <div className={cn("flex items-center rounded-lg border border-input bg-white transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50", error(field) && "border-destructive")}>
+        {prefix && <span className="pl-2.5 text-sm whitespace-nowrap text-earth-600" aria-hidden>{prefix}</span>}
+        <Input
+          id={`house-${field}`}
+          type="number"
+          inputMode="numeric"
+          min={0}
+          value={draft[field]}
+          onChange={(e) => set({ [field]: e.target.value })}
+          aria-invalid={error(field) ? true : undefined}
+          aria-describedby={error(field) ? `house-${field}-note` : undefined}
+          className={cn(NUMBER, "h-[42px] min-w-0 rounded-lg border-0 bg-white pr-1 pl-2.5 shadow-none focus-visible:ring-0 lg:h-[38px]", prefix && "pl-1")}
+        />
+        {suffix && <span className="pr-2.5 text-sm text-earth-600" aria-hidden>{suffix}</span>}
+      </div>
+    </div>
+  );
+  /** Under the whole row: a message does not fit under one narrow box. */
+  const notes = (fields: Field[]) =>
+    fields.map((field) => error(field) && <p key={field} id={`house-${field}-note`} className="mt-1.5 text-xs text-red-700">{error(field)}</p>);
+
+  const today = groups.length === 0 ? "seenOne" : hasDefaultPriceTier(groups) ? "seenPick" : "seenAdd";
+  return (
+    <>
+      <div className="max-w-[440px]">
+        <label className="flex min-h-[52px] cursor-pointer items-center justify-between gap-4 rounded-[14px] border border-earth-200 bg-white px-3.5 py-1 text-sm font-semibold text-earth-900">
+          {t("countersSwitch")}
+          <Switch id="house-counted" checked={draft.counted} onCheckedChange={(counted) => set({ counted })} className={SWITCH} />
+        </label>
+        {!draft.counted && <p className={HINT}>{t(today, { count: groups.length })}</p>}
+      </div>
+      {draft.counted && (
+        <>
+          {groups.length > 0 && !house.guest_types_enabled && (
+            <p className="max-w-[440px] rounded-xl bg-amber-50 px-3.5 py-3 text-xs leading-[1.6] text-amber-800">{t("groupsKept", { count: groups.length })}</p>
+          )}
+          <fieldset className="max-w-[440px]">
+            <legend className={LABEL}>{t("wholeHouse")}</legend>
+            <div className="grid grid-cols-2 gap-2.5">
+              {cell("guests", t("holdsUpTo"), undefined, t("people"))}
+              {cell("included", t("priceIncludes"), undefined, t("people"))}
+            </div>
+            {notes(["guests", "included"])}
+            {included > 0 && <p className={HINT}>{charges ? t("extraFrom", { from: included + 1, types: types.length }) : t("allIncluded")}</p>}
+          </fieldset>
+          <PillChoice
+            id="house-kids"
+            label={t("takesChildren")}
+            options={["none", "one", "two"] as const}
+            value={draft.kids}
+            name={(kids) => t({ none: "kidsNone", one: "kidsOne", two: "kidsTwo" }[kids])}
+            onChange={(kids) => set({ kids })}
+          />
+          <fieldset className="max-w-[440px]">
+            <legend className={LABEL}>{t("eachType")}</legend>
+            <div className="divide-y divide-earth-200 rounded-[14px] border border-earth-200 bg-white">
+              {types.map((type, i) => {
+                const name = guestTypeName(typed, typed.types[i].key, locale);
+                const fields: Field[] = [`${type}Max`, `${type}Price`, ...(type === "adult" ? [] : [`${type}Age` as const])];
+                return (
+                  <div key={type} role="group" aria-label={name} className="px-3.5 pt-3 pb-3.5">
+                    <h3 className="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold text-earth-900">
+                      {name}
+                      {agesReady && <span className="text-xs font-normal text-earth-600 tabular-nums">{guestAges(typed.types[i], ta)}</span>}
+                    </h3>
+                    <div className="mt-2 grid grid-cols-3 gap-2.5">
+                      {cell(`${type}Max`, t("typeMax"), undefined, t("people"))}
+                      {charges && cell(`${type}Price`, t("typePrice"), "+฿")}
+                      {type !== "adult" && cell(`${type}Age`, t("typeAge"), undefined, t("years"))}
+                    </div>
+                    {notes(fields)}
+                  </div>
+                );
+              })}
+            </div>
+            {charges && <p className={HINT}>{t("typePriceHint")}</p>}
+          </fieldset>
+          {examples.length > 0 && (
+            <div className="max-w-[440px] rounded-xl bg-brand-50 px-3.5 py-3 tabular-nums">
+              <p className="text-xs font-semibold text-brand-700">{t("guestsPayExtra")}</p>
+              <dl className="text-sm text-earth-800">
+                {examples.map(({ label, surchargePerNight }) => (
+                  <div key={label} className="flex justify-between gap-3 pt-1.5">
+                    <dt>{label}</dt>
+                    <dd className="font-semibold whitespace-nowrap text-earth-900">{surchargePerNight > 0 ? `+${fmtTHB(surchargePerNight)}` : t("nothingExtra")}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
 /** The form of one row. Every one edits `draft`; the page saves it. */
 export function HouseForm({ house, target, today, errors, photos, draft, set }: {
   house: House;
@@ -295,7 +414,9 @@ export function HouseForm({ house, target, today, errors, photos, draft, set }: 
     const key = errors[field];
     if (!key) return undefined;
     const clash = key === "errorOverlap" && clashingSeason(house, draft, target.id);
-    return clash ? t(key, { name: clash.name, dates: fmtRange(clash.start_date, clash.end_date, locale) }) : t(key);
+    return clash
+      ? t(key, { name: clash.name, dates: fmtRange(clash.start_date, clash.end_date, locale) })
+      : t(key, { total: draft.guests, hold: typesHold(draft), age: draft.childAge }); // what the counters' messages say
   };
   const props = { draft, set, error };
 
@@ -315,6 +436,8 @@ export function HouseForm({ house, target, today, errors, photos, draft, set }: 
       );
     case "base":
       return <MoneyField {...props} field="price" label={t("nightlyPrice")} hint={t("basePriceHint")} />;
+    case "counters":
+      return <CountersForm {...props} house={house} />;
     case "season":
       return (
         <>

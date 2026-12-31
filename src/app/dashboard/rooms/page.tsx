@@ -11,7 +11,7 @@ import { billingTodayStr } from "@/lib/billing-dates";
 import { compressImage, PHOTO_OPTIONS } from "@/lib/compress-image";
 import { fmtTHB } from "@/lib/format-currency";
 import { fmtDateStr, fmtRange } from "@/lib/format-date";
-import { composeTierLabel, hasDefaultPriceTier } from "@/lib/guest-pricing";
+import { composeTierLabel, guestTypeName, guestTypesOf, hasDefaultPriceTier } from "@/lib/guest-pricing";
 import { logClientEvent } from "@/lib/history-log-client";
 import { refreshGuestPages } from "@/lib/refresh-guest-pages";
 import { isLinkedRowError, roomDeleteVerdict } from "@/lib/room-delete";
@@ -27,12 +27,12 @@ import { Switch } from "@/components/ui/switch";
 import { CopyDialog } from "./copy-dialog";
 import { HouseForm, MAX_PHOTOS, NewHouseFields } from "./house-forms";
 import {
-  BLANK, LISTS, LIST_KINDS, arranged, columnsOf, copiesFor, draftOf, isList, nextOrder, oldPrice, problems, whenText,
+  BLANK, LISTS, arranged, columnsOf, copiesFor, copyKinds, draftOf, isList, nextOrder, oldPrice, problems, whenText,
   type Draft, type House, type ListKind, type Problems, type Target,
 } from "./houses";
 
 const PHOTOS: Target = { kind: "photos", id: null };
-const TITLES = { photos: "photos", basic: "basic", base: "normalPrice" } as const;
+const TITLES = { photos: "photos", basic: "basic", base: "normalPrice", counters: "counters" } as const;
 const ADD = { season: "addSeason", special: "addSpecial", tier: "addTier", option: "addOption" } as const;
 const ADD_HINT = { season: "addSeasonHint", special: "addSpecialHint", tier: "addTierHint", option: "addOptionHint" } as const;
 const EDIT = { season: "editSeason", special: "editSpecial", tier: "editTier", option: "editOption" } as const;
@@ -777,7 +777,8 @@ export default function RoomsPage() {
 
   const season = seasonOn(house.room_seasonal_prices, today);
   const others = houses.filter((h) => h.id !== house.id);
-  const canCopy = others.length > 0 && LIST_KINDS.some((kind) => house[LISTS[kind]].length > 0);
+  const canCopy = others.length > 0 && copyKinds(house).length > 0;
+  const counters = guestTypesOf(house);
   const row = (to: Target) => ({
     target: to,
     current: to.kind === target.kind && to.id === target.id,
@@ -873,18 +874,25 @@ export default function RoomsPage() {
           </Group>
           <Group
             title={t(GROUP.tier)}
-            note={house.room_guest_pricing.length === 0 ? undefined : t(hasDefaultPriceTier(house.room_guest_pricing) ? "tiersPickOne" : "tiersAddOn")}
+            note={counters || house.room_guest_pricing.length === 0 ? undefined : t(hasDefaultPriceTier(house.room_guest_pricing) ? "tiersPickOne" : "tiersAddOn")}
           >
+            <Row
+              {...row({ kind: "counters", id: null })}
+              title={t("counters")}
+              note={counters ? t("countersOn", { types: counters.types.map(({ key }) => guestTypeName(counters, key, locale)).join(locale === "en" ? ", " : " "), count: counters.total }) : t("countersOff")}
+              tone={counters ? "now" : undefined}
+            />
             {house.room_guest_pricing.map((tier) => (
               <Row
                 key={tier.id}
                 {...row({ kind: "tier", id: tier.id })}
                 title={itemName(house, "tier", tier.id)}
-                note={tier.detail ?? undefined}
+                note={counters ? t("groupKept") : (tier.detail ?? undefined)}
+                tone={counters ? "past" : undefined}
                 amount={tier.surcharge === 0 ? t("normalPrice") : `+${fmtTHB(tier.surcharge)}`}
               />
             ))}
-            {addRow("tier")}
+            {!counters && addRow("tier")}
           </Group>
           <Group title={t(GROUP.option)}>
             {house.room_options.map((option) => (

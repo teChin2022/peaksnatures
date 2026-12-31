@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { HOST_STATE, T, clickNav, openDashboard, requireHost, startHostSession, type HostSession } from "./host-support";
+import { COUNTERS } from "./support";
 
 /**
  * Host dashboard flows from the 2026-11-17 critique: saving the homestay page,
@@ -292,6 +293,45 @@ test("houses: a season is refused until it has its days, and leaving it unsaved 
   await expect(page.getByRole("dialog", { name: R.leaveTitle })).toBeVisible();
   await page.getByRole("button", { name: R.leaveConfirm }).click();
   await expect(page.locator("#house-price")).toHaveCount(0);
+  expect(session!.blockedWrites).toEqual([]);
+});
+
+test("houses: counting adults and children apart asks for the extra prices, then saves them all at once", async ({ page }) => {
+  const R = T.dashboardRooms;
+  // Every house as one that sleeps six and never had the counters, whether or not the database has migration 090.
+  await page.route(/\/rest\/v1\/rooms\?/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const rows = (await response.json()) as object[];
+    const never = Object.fromEntries(Object.keys(COUNTERS).map((column) => [column, null]));
+    return route.fulfill({ response, json: rows.map((row) => ({ ...row, ...never, max_guests: 6, guest_types_enabled: false })) });
+  });
+  await session!.stubWrite("PATCH", /\/rest\/v1\/rooms\?/, () => ({ status: 204 }));
+  await session!.stubWrite("POST", /\/api\/history-log$/, () => ({ body: { ok: true } }));
+  await session!.stubWrite("POST", /\/api\/host\/refresh-guest-pages$/, () => ({ body: { success: true } }));
+  await openFirstHouse(page);
+  await page.locator("#row-counters-new").click();
+  await page.locator("#house-counted").click();
+  await page.locator("#house-included").fill("2");
+  await page.getByRole("button", { name: R.kidsTwo }).click();
+  const save = page.getByRole("button", { name: T.common.save, exact: true });
+  await save.click();
+  await expect(page.locator("#house-adultPrice")).toBeFocused();
+  await expect(page.getByText(R.errorExtraPrice)).toHaveCount(3);
+
+  await page.locator("#house-adultPrice").fill("300");
+  await page.locator("#house-childPrice").fill("150");
+  await page.locator("#house-infantPrice").fill("0");
+  // The table the host checks before saving: one more adult, one more older child.
+  const extra = (party: string) => page.locator("dl > div").filter({ has: page.getByText(party, { exact: true }) }).locator("dd");
+  await expect(extra("ผู้ใหญ่ 3")).toHaveText("+฿300");
+  await expect(extra("ผู้ใหญ่ 2 เด็กโต 1")).toHaveText("+฿150");
+  await save.click();
+  await expect(page.getByText(R.saved)).toBeVisible();
+  expect(session!.writes.find((w) => w.key.endsWith("/rooms"))?.body).toMatchObject({
+    guest_types_enabled: true, max_guests: 6, included_guests: 2, adult_max: 6, adult_extra_price: 300,
+    child_max: 5, child_max_age: 12, child_extra_price: 150, infant_max: 2, infant_max_age: 3, infant_extra_price: 0,
+  });
   expect(session!.blockedWrites).toEqual([]);
 });
 

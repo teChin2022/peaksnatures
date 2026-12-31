@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { createRateLimiter } from "@/lib/rate-limit";
+import { guestCountsSchema } from "@/lib/booking-pricing";
 import {
   draftExpiresAt,
   isStorableDraftPhone,
@@ -26,6 +27,7 @@ const lineSchema = z.object({
   num_guests: z.number().int().min(1).max(50),
   tier_ids: z.array(z.string().uuid()).max(20),
   option_ids: z.array(z.string().uuid()).max(20),
+  counts: guestCountsSchema.optional(),
 });
 
 // Caps throughout: a draft is a convenience, not a place to accept arbitrary

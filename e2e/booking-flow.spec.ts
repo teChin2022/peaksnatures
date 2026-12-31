@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import en from "../messages/en.json";
 import {
+  COUNTERS,
   CREATED_ID,
   T,
   addHouses,
@@ -43,7 +44,7 @@ async function open(
   page: Page,
   context: Parameters<typeof startSession>[1],
   mode: HostMode,
-  options: { holdMs?: number; turnstile?: "pass" | "blocked"; cancellationDays?: number } = {},
+  options: { holdMs?: number; turnstile?: "pass" | "blocked"; cancellationDays?: number; guestTypes?: typeof COUNTERS } = {},
 ) {
   session = await startSession(page, context, { mode, ...options });
   return session;
@@ -1327,6 +1328,74 @@ test.describe("a chosen house's guests and add-ons", () => {
     if ((await groups.count()) > 0) await expect(row.locator('input[type="radio"]:checked')).toHaveCount(1);
     await edit.click();
     await expect(edit).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+test.describe("a house that counts adults and children apart", () => {
+  const more = (page: Page, name: string) => page.locator("#rooms-section").getByRole("button", { name: T.bookPage.moreOf.replace("{name}", name) });
+
+  /** Chooses the first free house with a place for a child beside the two adults. */
+  async function chooseRoomyHouse(page: Page) {
+    const free = page.locator('[data-room-main][aria-checked="false"]:not([disabled])');
+    for (let i = 0; i < (await free.count()); i += 1) {
+      const house = free.nth(i);
+      const id = await house.locator("xpath=ancestor::*[@data-room-id][1]").getAttribute("data-room-id");
+      await tapHouse(house);
+      await expect(chosenHouses(page)).toHaveCount(1);
+      const child = more(page, "เด็กโต");
+      await expect(child).toBeVisible();
+      if ((await child.getAttribute("aria-disabled")) !== "true") return page.locator(`[data-room-id="${id}"]`);
+      await tapHouse(chosenHouses(page));
+      await expect(chosenHouses(page)).toHaveCount(0);
+    }
+    return test.skip(true, "no free house has a place for a child") as never;
+  }
+
+  test("each type has its own counter, extra guests change the price, and the booking carries the counts", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "quick", { guestTypes: COUNTERS });
+    let party = {};
+    await reachPayment(page, slug, {
+      houses: 0,
+      onHouses: async () => {
+        const row = await chooseRoomyHouse(page);
+        const type = (name: string) => row.getByRole("group", { name, exact: true });
+        // Choosing the house opens its counters; its old groups and its single counter are gone.
+        await expect(type("ผู้ใหญ่")).toBeVisible();
+        await expect(row.getByRole("radio")).toHaveCount(0);
+        await expect(row.getByRole("button", { name: T.common.increase, exact: true })).toHaveCount(0);
+
+        const extra = row.getByText(/^\+฿/).first();
+        await expect(extra).toHaveText(/^\+฿300\//);
+        const child = more(page, "เด็กโต");
+        await child.focus();
+        await page.keyboard.press("Enter");
+        await expect(type("เด็กโต").getByRole("status")).toHaveText("1");
+        await expect(extra).toHaveText(/^\+฿450\//);
+        await expect(child).toBeFocused();
+        await expect(row.locator("[data-edit-line]")).toContainText("ผู้ใหญ่ 2 เด็กโต 1");
+        expect((await child.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        party = { adults: 2, children: 1, infants: 0 };
+      },
+    });
+    await page.getByRole("button", { name: T.booking.quickSubmit }).click();
+    await expect(page.getByRole("dialog").getByText(T.booking.quickPlacedTitle)).toBeVisible();
+
+    const [post, ...rest] = bookingPosts(session);
+    expect(rest).toEqual([]);
+    expect(post.body).toMatchObject({ num_guests: 3, guest_counts: party });
+  });
+
+  test("a reload keeps who is coming", async ({ page, context }) => {
+    const slug = requireSlug();
+    await open(page, context, "normal", { guestTypes: COUNTERS });
+    await page.goto(`/${slug}/book`);
+    await chooseDates(page);
+    const line = (await chooseRoomyHouse(page)).locator("[data-edit-line]");
+    await more(page, "เด็กเล็ก").click();
+    await expect(line).toContainText("ผู้ใหญ่ 2 เด็กเล็ก 1");
+    await page.reload();
+    await expect(line).toContainText("ผู้ใหญ่ 2 เด็กเล็ก 1");
   });
 });
 

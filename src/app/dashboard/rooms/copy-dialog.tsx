@@ -6,7 +6,7 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LABEL, PILL_BUTTON, PRIMARY } from "@/components/dashboard/edit-panel";
-import { LISTS, LIST_KINDS, type House, type ListKind } from "./houses";
+import { LISTS, copyKinds, type House, type ListKind } from "./houses";
 
 export const LIST_NAMES = { season: "seasonalPricing", special: "specialPricing", tier: "guestPricing", option: "roomOptions" } as const satisfies Record<ListKind, string>;
 
@@ -51,7 +51,7 @@ function CopyForm({ house, others, busy, onCopy, onClose }: CopyProps) {
         <p id="copy-what" className={LABEL}>{t("copyWhat")}</p>
         <div role="group" aria-labelledby="copy-what" className="divide-y divide-earth-100">
           {/* An empty list is not offered: copying it would only wipe the others. */}
-          {LIST_KINDS.filter((kind) => house[LISTS[kind]].length > 0).map((kind) => (
+          {copyKinds(house).map((kind) => (
             <Tick key={kind} checked={kinds.includes(kind)} onChange={() => setKinds(flip(kinds, kind))} label={t(LIST_NAMES[kind])} note={t("itemCount", { count: house[LISTS[kind]].length })} />
           ))}
         </div>

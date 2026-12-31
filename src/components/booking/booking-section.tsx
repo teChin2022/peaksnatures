@@ -29,7 +29,7 @@ import { useTranslations, useLocale } from "next-intl";
 import type { Homestay, Room, BlockedDate, RoomSeasonalPrice, RoomSpecialPrice, RoomOption, RoomGuestPricing } from "@/types/database";
 import type { BookingHost } from "@/lib/public-host";
 import { getPriceRange } from "@/lib/calculate-price";
-import { composeLineGuestLabel } from "@/lib/guest-pricing";
+import { lineGuestLabel, stepperGuests } from "@/lib/guest-pricing";
 import { isValidEmail, isValidPhone, sanitizePhoneInput } from "@/lib/utils";
 import { getFullyBookedForRoom } from "@/lib/booking-dates";
 import { getDepositForMonth } from "@/lib/get-deposit";
@@ -857,6 +857,7 @@ export function BookingSection({
             num_guests: l.numGuests,
             tier_ids: l.tierIds,
             option_ids: l.optionIds,
+            counts: l.counts,
           })),
           promo_code: appliedPromo?.code ?? (promoInput.trim() || null),
           payment_option: paymentOption,
@@ -911,6 +912,7 @@ export function BookingSection({
         numGuests: l.num_guests,
         tierIds: l.tier_ids,
         optionIds: l.option_ids,
+        counts: l.counts,
       });
     }
 
@@ -926,6 +928,12 @@ export function BookingSection({
           ? tr("restoredPartial", { names: result.droppedRoomNames.join(", ") })
           : tr("restoredPartialGeneric"),
       );
+      return;
+    }
+
+    // The host changed who the house takes: they check the numbers before paying.
+    if (result.recountRoomNames.length > 0) {
+      toast.warning(tr("restoredGuestsChanged", { names: result.recountRoomNames.join(", ") }));
       return;
     }
 
@@ -1004,6 +1012,7 @@ export function BookingSection({
     const { code } = (await res.json().catch(() => ({}))) as { code?: string };
     if (code === "TOO_MANY_PENDING") toast.error(t("errorQuickPendingLimit"));
     else if (code === "QUICK_NOT_ENABLED" || code === "NORMAL_NOT_ENABLED") toast.error(t("errorBookingModeChanged"));
+    else if (code === "GUEST_LIMIT") toast.error(t("errorGuestLimit"));
     else if (code === "TURNSTILE_FAILED") toast.error(t("errorVerification"));
     else if (res.status === 429) toast.error(t("errorTooManyRequests"));
     else return false;
@@ -1043,6 +1052,7 @@ export function BookingSection({
       checkOut,
       lines: cartLines,
       lineGross: computeLineGross,
+      stepperGuests: (l) => stepperGuests(guestPricing.filter((g) => g.room_id === l.roomId), l.tierIds, l.numGuests),
       optionsForLine,
       totalPrice,
       paymentType: paymentOption,
@@ -1406,7 +1416,7 @@ export function BookingSection({
       <ul className="divide-y divide-line">
         {cartLines.map((line) => {
           const room = rooms.find((r) => r.id === line.roomId);
-          const guestLabel = composeLineGuestLabel(guestPricing.filter((g) => g.room_id === line.roomId), line.tierIds, line.numGuests, tc("guests"), locale);
+          const guestLabel = room && lineGuestLabel(room, guestPricing.filter((g) => g.room_id === line.roomId), line, tc("guests"), locale);
           return (
             <li key={line.lineId} className="flex items-start gap-3 py-3">
               <div className="relative h-14 w-[72px] shrink-0 overflow-hidden rounded-lg bg-mist-2">
