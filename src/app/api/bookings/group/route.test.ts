@@ -188,6 +188,7 @@ beforeEach(() => {
       selected_options: [],
       guest_pricing_label: null,
       guest_pricing_surcharge: 0,
+      over_limit: false,
     },
   }));
   mockClient("normal");
@@ -417,6 +418,39 @@ describe("POST /api/bookings/group", () => {
     });
   });
 
+  describe("a party over a house's limit", () => {
+    beforeEach(() => {
+      const plain = h.verifyRoomLineItem.getMockImplementation()!;
+      h.verifyRoomLineItem.mockImplementation(async (s: unknown, home: string, it: { room_id: string }) => {
+        const line = await plain(s, home, it);
+        return { ...line, data: { ...line.data, over_limit: it.room_id === ROOM_B } };
+      });
+    });
+
+    it("is refused when nothing was paid", async () => {
+      const supabase = mockClient("quick", { data: [] });
+      await expect(readJson(await post(quickBody()))).resolves.toEqual({
+        status: 400,
+        body: { error: "More guests than this house takes", code: "GUEST_LIMIT" },
+      });
+      expect(supabase.rpc).not.toHaveBeenCalled();
+    });
+
+    it("is kept for the host to check when a slip came with it, and the slip is marked used", async () => {
+      const supabase = mockClient("normal");
+      expect((await post(body())).status).toBe(201);
+      expect(supabase.rpc).toHaveBeenCalledWith("create_booking_group_atomic", expect.objectContaining({ p_status: "pending", p_easyslip_verified: false }));
+      expect(h.claimVerifiedSlip).toHaveBeenCalledTimes(1);
+      expect(h.deductCommission).not.toHaveBeenCalled();
+    });
+  });
+
+  it("passes each house's counts to the price check", async () => {
+    const guest_counts = { adults: 2, children: 1, infants: 0 };
+    await post(body({ items: [{ ...item(ROOM_A), guest_counts }, item(ROOM_B)] }));
+    expect(h.verifyRoomLineItem.mock.calls.map(([, , it]) => it.guest_counts)).toEqual([guest_counts, undefined]);
+  });
+
   describe("the request the booking form builds", () => {
     /** The form's own payload builder, through JSON like the real fetch. */
     const fromForm = (slip: BookingSlipFields) => {
@@ -430,6 +464,7 @@ describe("POST /api/bookings/group", () => {
           { roomId: ROOM_B, numGuests: 2, tierIds: [], optionIds: [] },
         ],
         lineGross: () => 2000,
+        stepperGuests: (l) => l.numGuests,
         optionsForLine: () => [],
         totalPrice: 4000,
         paymentType: "full",

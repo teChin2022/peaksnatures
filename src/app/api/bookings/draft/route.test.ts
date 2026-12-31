@@ -110,6 +110,14 @@ describe("POST /api/bookings/draft", () => {
     expect(draftCalls(supabase)).toHaveLength(0);
   });
 
+  it("keeps how many adults and children were picked", async () => {
+    const supabase = mockClient(24);
+    const counts = { adults: 2, children: 1, infants: 0 };
+    await save(body({ lines: [{ room_id: ROOM_ID, num_guests: 3, tier_ids: [], option_ids: [], counts }] }));
+    const upsert = supabase.builderFor("booking_drafts").upsert as ReturnType<typeof vi.fn>;
+    expect(upsert.mock.calls[0][0]).toMatchObject({ payload: { lines: [{ num_guests: 3, counts }] } });
+  });
+
   it("rejects a cart larger than the cap, without writing", async () => {
     const supabase = mockClient(24);
     const lines = Array.from({ length: 13 }, () => ({

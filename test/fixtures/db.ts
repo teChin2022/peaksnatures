@@ -146,6 +146,21 @@ export function makeHomestay(over: Partial<Homestay> = {}): Homestay {
   };
 }
 
+/** The example house of docs/guest-types-plan.md: up to 6, 2 in the price, adult 300, older child 150, young child free. */
+export const GUEST_TYPES = {
+  max_guests: 6,
+  guest_types_enabled: true,
+  included_guests: 2,
+  adult_max: 4,
+  adult_extra_price: 300,
+  child_max: 3,
+  child_max_age: 12,
+  child_extra_price: 150,
+  infant_max: 2,
+  infant_max_age: 3,
+  infant_extra_price: 0,
+};
+
 export function makeRoom(over: Partial<Room> = {}): Room {
   return {
     id: "room-1",
@@ -157,6 +172,16 @@ export function makeRoom(over: Partial<Room> = {}): Room {
     quantity: 1,
     images: [],
     is_active: true,
+    guest_types_enabled: false,
+    included_guests: null,
+    adult_max: null,
+    adult_extra_price: null,
+    child_max: null,
+    child_max_age: null,
+    child_extra_price: null,
+    infant_max: null,
+    infant_max_age: null,
+    infant_extra_price: null,
     created_at: "2026-01-01T00:00:00Z",
     created_by: "user-1",
     updated_at: "2026-01-01T00:00:00Z",

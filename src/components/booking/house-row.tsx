@@ -5,7 +5,7 @@ import { Check, ChevronDown, House, Images, Plus, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useBookingCart, type CartLine } from "@/components/booking/booking-cart-context";
 import { HouseOptions, houseChoices } from "@/components/booking/house-options";
-import { composeLineGuestLabel } from "@/lib/guest-pricing";
+import { lineGuestLabel } from "@/lib/guest-pricing";
 import { cn } from "@/lib/utils";
 import type { Room } from "@/types/database";
 
@@ -159,7 +159,7 @@ export function HouseRow({
       {lines.map((line, i) => {
         const open = openLine === line.lineId;
         const words = [
-          composeLineGuestLabel(tiers, line.tierIds, line.numGuests, tc("guests"), locale),
+          lineGuestLabel(room, tiers, line, tc("guests"), locale),
           line.optionIds.length > 0 && t("addOnCount", { count: line.optionIds.length }),
         ].filter(Boolean);
         return (

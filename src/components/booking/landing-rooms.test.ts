@@ -149,7 +149,9 @@ describe("LandingRooms", () => {
     ]);
     const openers = [...container.querySelectorAll("li button")];
     expect(openers).toHaveLength(1);
-    expect(openers[0].textContent).toBe("บ้านริมธาร: showAllCount(3)");
+    expect(openers[0].querySelector(".sr-only")!.textContent).toBe("บ้านริมธาร: showAllCount(3)");
+    // /book's count chip, on the photo: screen readers already hear the count in the label.
+    expect(openers[0].querySelector('span[aria-hidden="true"]')?.textContent).toBe("3");
 
     act(() => (openers[0] as HTMLButtonElement).click());
 

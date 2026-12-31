@@ -3,9 +3,10 @@ import { NextResponse } from "next/server";
 import { POST } from "./route";
 import { EventType } from "@/lib/history-log";
 import { buildBookingRequest, type BookingSlipFields } from "@/lib/booking-request";
+import { stepperGuests } from "@/lib/guest-pricing";
 import { createSupabaseMock, type QueryResponse, type SupabaseMockOptions } from "../../../../test/helpers/supabase";
 import { makeRequest, readJson } from "../../../../test/helpers/request";
-import { makePromoCode } from "../../../../test/fixtures/db";
+import { GUEST_TYPES, makePromoCode } from "../../../../test/fixtures/db";
 
 const h = vi.hoisted(() => ({
   createServiceRoleClient: vi.fn(),
@@ -485,6 +486,84 @@ describe("POST /api/bookings", () => {
       expect(supabase.builderFor("bookings", 0).update).toHaveBeenCalledWith({
         guest_pricing_label: "ผู้ใหญ่ 4 เด็ก 2",
         guest_pricing_surcharge: 800,
+      });
+    });
+
+    describe("separate counters per guest type", () => {
+      const counted = (over: object = {}) =>
+        mockClient({ tables: tables({ rooms: { data: { price_per_night: 1800, homestay_id: HOMESTAY_ID, ...GUEST_TYPES, ...over } } }) });
+      const party = (adults: number, children = 0, infants = 0) => ({ guest_counts: { adults, children, infants } });
+      const saved = (supabase: ReturnType<typeof mockClient>) => supabase.rpc.mock.calls.find(([name]) => name === "create_booking_atomic")?.[1];
+
+      it("charges and saves the party from the house's own numbers, not the ones sent", async () => {
+        const supabase = counted();
+        const res = await post(body({ num_guests: 1, total_price: 1, ...party(2, 2, 1) }));
+
+        expect(res.status).toBe(201);
+        expect(saved(supabase)).toMatchObject({ p_num_guests: 5, p_total_price: 4200, p_status: "confirmed" });
+        expect(h.claimVerifiedSlip).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ amount: 4200 }));
+        expect(supabase.builderFor("bookings", 0).update).toHaveBeenCalledWith({
+          guest_pricing_label: "ผู้ใหญ่ 2 เด็กโต 2 เด็กเล็ก 1",
+          guest_pricing_surcharge: 300,
+        });
+      });
+
+      it("refuses a party over the limit when nothing was paid", async () => {
+        const supabase = createSupabaseMock({
+          tables: tables({
+            homestays: { data: homestayRow({ hosts: { guest_booking_mode: "quick" } }) },
+            rooms: { data: { price_per_night: 1800, homestay_id: HOMESTAY_ID, ...GUEST_TYPES, } },
+            bookings: { data: [] },
+          }),
+        });
+        h.createServiceRoleClient.mockReturnValue(supabase);
+
+        await expect(readJson(await post(body({ quick: true, slip_hash: undefined, ...party(5) })))).resolves.toEqual({
+          status: 400,
+          body: { error: "More guests than this house takes", code: "GUEST_LIMIT" },
+        });
+        expect(supabase.rpc).not.toHaveBeenCalled();
+      });
+
+      it("keeps a paid booking over the limit for the host to check, and marks its slip used", async () => {
+        const supabase = counted();
+        const res = await post(body(party(5)));
+
+        expect(res.status).toBe(201);
+        expect(saved(supabase)).toMatchObject({ p_num_guests: 5, p_status: "pending", p_easyslip_verified: false });
+        expect(h.claimVerifiedSlip).toHaveBeenCalledTimes(1);
+        expect(h.deductCommission).not.toHaveBeenCalled();
+      });
+
+      it("frees that slip again when the booking could not be saved", async () => {
+        const supabase = createSupabaseMock({
+          tables: tables({ rooms: { data: { price_per_night: 1800, homestay_id: HOMESTAY_ID, ...GUEST_TYPES, } } }),
+          rpc: { create_booking_atomic: { error: { message: "DATES_UNAVAILABLE" } } },
+        });
+        h.createServiceRoleClient.mockReturnValue(supabase);
+
+        expect((await post(body(party(5)))).status).toBe(409);
+        expect(h.releaseVerifiedSlip).toHaveBeenCalledTimes(1);
+      });
+
+      it("books a page opened before the switch: everyone an adult, never refused", async () => {
+        const supabase = counted();
+        expect((await post(body({ num_guests: 3, guest_pricing_ids: [TIER_ID] }))).status).toBe(201);
+        expect(saved(supabase)).toMatchObject({ p_num_guests: 3, p_total_price: 4200 });
+      });
+
+      it("ignores counts once the switch is off again", async () => {
+        const supabase = counted({ guest_types_enabled: false });
+        expect((await post(body({ num_guests: 5, ...party(2, 2, 1) }))).status).toBe(201);
+        expect(saved(supabase)).toMatchObject({ p_num_guests: 5, p_total_price: 3600 });
+      });
+
+      it.each([
+        ["a missing type", { adults: 2 }],
+        ["a negative count", { adults: 2, children: -1, infants: 0 }],
+        ["a fraction", { adults: 1.5, children: 0, infants: 0 }],
+      ])("rejects %s", async (_, guest_counts) => {
+        expect((await post(body({ guest_counts }))).status).toBe(400);
       });
     });
 
@@ -1022,6 +1101,7 @@ describe("POST /api/bookings", () => {
           checkOut: "2026-01-14",
           lines: [{ roomId: ROOM_ID, numGuests: 2, tierIds: [], optionIds: [] }],
           lineGross: () => 2000,
+          stepperGuests: (l) => l.numGuests,
           optionsForLine: () => [],
           totalPrice: 2000,
           paymentType: "full",
@@ -1034,6 +1114,25 @@ describe("POST /api/bookings", () => {
         expect(request.url).toBe("/api/bookings");
         return JSON.parse(JSON.stringify(request.body));
       };
+
+      it("saves the number of guests the guest saw: 2 with +/- and a ticked group of 3 is 5, not 8", async () => {
+        const tiers = [{ id: TIER_ID, adults: 3, children: 0, detail: null, surcharge: 300, sort_order: 0 }];
+        const supabase = mockClient({ tables: tables({ room_guest_pricing: { data: tiers } }) });
+        const res = await post(
+          fromForm(
+            { slip_hash: "a".repeat(64), easyslip_verified: true },
+            {
+              lines: [{ roomId: ROOM_ID, numGuests: 5, tierIds: [TIER_ID], optionIds: [] }],
+              stepperGuests: (l) => stepperGuests(tiers, l.tierIds, l.numGuests),
+              totalPrice: 2600,
+              paymentAmount: 2600,
+            },
+          ),
+        );
+
+        expect(res.status).toBe(201);
+        expect(supabase.rpc).toHaveBeenCalledWith("create_booking_atomic", expect.objectContaining({ p_num_guests: 5, p_total_price: 2600 }));
+      });
 
       it("is accepted as a quick booking: pending, no slip, no commission", async () => {
         const supabase = quickClient("quick");

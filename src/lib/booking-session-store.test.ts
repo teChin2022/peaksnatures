@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { parseSavedStay, serializeStay, type SavedLine } from "@/lib/booking-session-store";
+import { GUEST_TYPES, makeRoom } from "../../test/fixtures/db";
 
 const catalog = {
-  rooms: [{ id: "a", is_active: true }, { id: "b", is_active: true }, { id: "closed", is_active: false }],
+  rooms: [makeRoom({ id: "a" }), makeRoom({ id: "b" }), makeRoom({ id: "closed", is_active: false })],
   guestPricing: [{ id: "t-a", room_id: "a" }],
   roomOptions: [{ id: "o-a", room_id: "a" }],
 };
@@ -43,6 +44,27 @@ describe("serializeStay / parseSavedStay", () => {
       line({ lineId: "ok-b", roomId: "b", tierIds: [], optionIds: [] }),
     ]);
     expect(parseSavedStay(raw, catalog, today)!.lines.map((l) => l.lineId)).toEqual(["ok-b"]);
+  });
+
+  describe("a house that counts adults and children apart", () => {
+    const counts = { adults: 2, children: 1, infants: 0 };
+    const back = (over: Partial<SavedLine>, room = {}) =>
+      parseSavedStay(serializeStay(stay, [line({ numGuests: 3, tierIds: [], optionIds: [], ...over })]), { ...catalog, rooms: [makeRoom({ id: "a", ...GUEST_TYPES, ...room })] }, today)!.lines;
+
+    it("keeps the counts", () => {
+      expect(back({ counts })).toEqual([line({ numGuests: 3, tierIds: [], optionIds: [], counts })]);
+    });
+
+    it("drops the house when it now takes fewer, or the host moved the switch either way: its price may differ", () => {
+      expect(back({ counts }, { child_max: null, infant_max: null })).toEqual([]);
+      expect(back({})).toEqual([]);
+      expect(back({ counts }, { guest_types_enabled: false })).toEqual([]);
+    });
+
+    it("drops counts that are not whole numbers", () => {
+      expect(back({ counts: { adults: 1.5, children: 0, infants: 0 } })).toEqual([]);
+      expect(back({ counts: { adults: 2 } as never })).toEqual([]);
+    });
   });
 
   it("ignores anything malformed instead of throwing", () => {

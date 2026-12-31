@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GUEST_TYPES } from "../../../../test/fixtures/db";
 import { createSupabaseMock, type QueryResponse } from "../../../../test/helpers/supabase";
 
 const h = vi.hoisted(() => ({
@@ -241,6 +242,193 @@ describe("RoomsPage: saving one row", () => {
   });
 });
 
+describe("RoomsPage: adults and children apart", () => {
+  const group = { id: "g", room_id: "a", adults: 3, children: 0, detail: "bed", surcharge: 300, is_active: true, sort_order: 0 };
+  const off = { guest_types_enabled: false, included_guests: null, adult_max: null, adult_extra_price: null, child_max: null, child_max_age: null, child_extra_price: null, infant_max: null, infant_max_age: null, infant_extra_price: null };
+  const one = (more = {}) => ({ data: [house("a", { ...off, max_guests: 4, room_guest_pricing: [group], ...more })] });
+  const row = () => el("row-counters-new").textContent;
+
+  it("is off until the host turns it on, prices it and saves", async () => {
+    const client = await render({ rooms: [one(), {}, one(GUEST_TYPES)] });
+    await open("house-a");
+    expect(row()).toContain("countersOff");
+    expect(el("row-tier-g").textContent).toContain("bed");
+    await open("row-counters-new");
+    expect(document.body.textContent).toContain("seenAdd");
+    expect(el("house-guests")).toBeNull();
+
+    await open("house-counted");
+    expect(document.body.textContent).toContain("groupsKept");
+    await press("save");
+    expect(writes(client)).toEqual([]); // the extra prices are still missing
+    expect(document.activeElement?.id).toBe("house-adultPrice");
+    expect(el("house-adultPrice").getAttribute("aria-describedby")).toBe("house-adultPrice-note");
+    expect(el("house-adultPrice-note").textContent).toBe("errorExtraPrice");
+
+    await type("house-adultPrice", "300");
+    await type("house-childPrice", "0");
+    await press("save");
+    expect(writes(client)).toEqual([["update rooms", {
+      guest_types_enabled: true, max_guests: 4, included_guests: 2, adult_max: 4, adult_extra_price: 300,
+      child_max: 3, child_max_age: 12, child_extra_price: 0, infant_max: null, infant_max_age: null, infant_extra_price: null, updated_by: "Doi",
+    }]]);
+    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+    expect(h.logClientEvent).toHaveBeenCalledWith(expect.objectContaining({ event_type: "ROOM_UPDATED", data: { name: "Baan a", price_per_night: 1500, section: "counters" } }));
+    // The groups stay, marked as hidden, and no new one can be added.
+    expect(row()).toContain("countersOn");
+    expect(el("row-tier-g").textContent).toContain("groupKept");
+    expect(el("row-tier-new")).toBeNull();
+  });
+
+  it("switching off keeps the numbers and brings the groups back", async () => {
+    const client = await render({ rooms: [one(GUEST_TYPES), {}, one({ ...GUEST_TYPES, guest_types_enabled: false })] });
+    await open("house-a");
+    await open("row-counters-new");
+    await open("house-counted");
+    await press("save");
+    expect(writes(client)).toEqual([["update rooms", { guest_types_enabled: false, updated_by: "Doi" }]]);
+    expect(row()).toContain("countersOff");
+    expect(el("row-tier-new")).not.toBeNull();
+  });
+
+  it("asks for an extra price only when the house's price does not cover everyone", async () => {
+    await render({ rooms: one(GUEST_TYPES) });
+    await open("house-a");
+    await open("row-counters-new");
+    expect(el("house-infantPrice").value).toBe("0");
+    await type("house-included", "6");
+    expect(el("house-infantPrice")).toBeNull();
+    expect(document.body.textContent).toContain("allIncluded");
+  });
+});
+
+describe("RoomsPage: the order of a list", () => {
+  const group = (id: string, adults: number, surcharge: number, sort_order: number) => ({ id, room_id: "a", adults, children: 0, detail: null, surcharge, is_active: true, sort_order });
+  const GROUPS = [group("two", 2, 0, 0), group("three", 3, 300, 1), group("four", 4, 600, 2)];
+  const rooms = (more: object = {}, groups = GROUPS) => ({ data: [house("a", { max_guests: 4, guest_types_enabled: false, room_guest_pricing: groups, ...more })] });
+  const shown = () => [...document.querySelectorAll("[id^=row-tier-]:not(#row-tier-new)")].map((row) => row.id.replace("row-tier-", ""));
+  const arrow = (name: string) => [...document.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === name)!;
+  /** Which group was given which place, in the order it was written. */
+  const places = (client: Awaited<ReturnType<typeof render>>) =>
+    client.calls.filter(({ table }) => table === "room_guest_pricing").map(({ builder }) => [
+      (builder.eq as ReturnType<typeof vi.fn>).mock.calls[0][1], (builder.update as ReturnType<typeof vi.fn>).mock.calls[0][0],
+    ]);
+
+  it("moves a group up at once, writes only the two that changed place, and guests see it at once", async () => {
+    const client = await render({ rooms: rooms() });
+    await open("house-a");
+    arrow("moveUp: ผู้ใหญ่ 4").focus();
+    await press("moveUp: ผู้ใหญ่ 4");
+    expect(shown()).toEqual(["two", "four", "three"]);
+    expect(document.activeElement).toBe(arrow("moveUp: ผู้ใหญ่ 4")); // ready to move it again
+    expect(document.querySelector("[role=status]")?.textContent).toBe("movedTo");
+    expect(places(client)).toEqual([["four", { sort_order: 1, updated_by: "Doi" }], ["three", { sort_order: 2, updated_by: "Doi" }]]);
+    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+    expect(h.logClientEvent).toHaveBeenCalledWith({ homestay_id: "hs-1", entity_type: "room", entity_id: "a", event_type: "ROOM_UPDATED", data: { name: "Baan a", section: "tiers" } });
+  });
+
+  it.each([
+    ["special", "room_special_prices", "specials"],
+    ["option", "room_options", "options"],
+  ])("moves a %s the same way, in its own table", async (kind, table, section) => {
+    const item = (id: string, sort_order: number) => ({ ...option(id, "a", id), rule_type: "weekday", weekdays: [6], dates: [], start_date: null, end_date: null, surcharge: 100, sort_order });
+    const client = await render({ rooms: { data: [house("a", { room_guest_pricing: GROUPS, [table]: [item("first", 0), item("second", 1)] })] } });
+    await open("house-a");
+    await press("moveDown: first");
+    expect([...document.querySelectorAll(`[id^=row-${kind}-]`)].map((row) => row.id)).toEqual([`row-${kind}-second`, `row-${kind}-first`, `row-${kind}-new`]);
+    expect(writes(client)).toEqual([[`update ${table}`, { sort_order: 0, updated_by: "Doi" }], [`update ${table}`, { sort_order: 1, updated_by: "Doi" }]]);
+    expect(h.logClientEvent).toHaveBeenCalledWith(expect.objectContaining({ event_type: "ROOM_UPDATED", data: { name: "Baan a", section } }));
+    expect(shown()).toEqual(["two", "three", "four"]); // the other lists stay as they were
+  });
+
+  it("offers no arrows for seasons: they go by their dates", async () => {
+    await render({ rooms: { data: [house("a", { room_seasonal_prices: [season, { ...season, id: "next", name: "Next", start_date: "2027-01-01", end_date: "2027-01-31" }] })] } });
+    await open("house-a");
+    expect(document.querySelectorAll("[id^=row-season-]")).toHaveLength(3);
+    expect(document.querySelector("[aria-label^=moveUp]")).toBeNull();
+  });
+
+  it("stops at both ends", async () => {
+    const client = await render({ rooms: rooms() });
+    await open("house-a");
+    expect(arrow("moveUp: ผู้ใหญ่ 2").getAttribute("aria-disabled")).toBe("true");
+    await press("moveUp: ผู้ใหญ่ 2");
+    await press("moveDown: ผู้ใหญ่ 4");
+    expect(shown()).toEqual(["two", "three", "four"]);
+    expect(writes(client)).toEqual([]);
+  });
+
+  it("keeps a second tap made while the first is still saving, and writes it after", async () => {
+    const client = await render({ rooms: rooms() });
+    await open("house-a");
+    let finish = () => {};
+    const slow = new Promise<void>((done) => { finish = done; });
+    const from = client.from.getMockImplementation() as (table: string) => Record<"then", unknown>;
+    client.from.mockImplementation((table: string) => {
+      const builder = from(table);
+      builder.then = (done: (v: unknown) => unknown) => slow.then(() => done({ data: null, error: null }));
+      return builder;
+    });
+    await press("moveUp: ผู้ใหญ่ 4");
+    await press("moveUp: ผู้ใหญ่ 4");
+    expect(shown()).toEqual(["four", "two", "three"]);
+    expect(places(client).map(([id]) => id)).toEqual(["four", "three"]); // the second tap waits
+    await act(async () => finish());
+    expect(places(client).slice(2).map(([id, row]) => [id, (row as { sort_order: number }).sort_order])).toEqual([["four", 0], ["two", 1]]);
+    expect(h.logClientEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so when it was not saved, and shows the order that is stored", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await render({ rooms: rooms(), room_guest_pricing: { error: { message: "boom" } } });
+    await open("house-a");
+    await press("moveUp: ผู้ใหญ่ 4");
+    expect(h.toast.error).toHaveBeenCalledWith("errorSave");
+    expect(shown()).toEqual(["two", "three", "four"]);
+    expect(h.logClientEvent).not.toHaveBeenCalled();
+  });
+
+  it("keeps what is being typed in the form beside it", async () => {
+    await render({ rooms: rooms() });
+    await open("house-a");
+    await open("row-base-new");
+    await type("house-price", "1600");
+    await press("moveUp: ผู้ใหญ่ 4");
+    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(el("house-price").value).toBe("1600");
+  });
+
+  it("offers no arrows for a single group, or while guests do not see the groups", async () => {
+    await render({ rooms: rooms({}, [GROUPS[0]]) });
+    await open("house-a");
+    expect(document.querySelector("[aria-label^=moveUp]")).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await render({ rooms: rooms({ ...GUEST_TYPES }) });
+    await open("house-a");
+    expect(shown()).toHaveLength(3);
+    expect(document.querySelector("[aria-label^=moveUp]")).toBeNull();
+  });
+
+  it("writes moves in two lists made close together to their own tables, and logs both", async () => {
+    const client = await render({ rooms: rooms({ room_options: [option("tea", "a", "Tea"), { ...option("bbq", "a", "BBQ"), sort_order: 1 }] }) });
+    await open("house-a");
+    let finish = () => {};
+    const slow = new Promise<void>((done) => { finish = done; });
+    const from = client.from.getMockImplementation() as (table: string) => Record<"then", unknown>;
+    client.from.mockImplementation((table: string) => {
+      const builder = from(table);
+      builder.then = (done: (v: unknown) => unknown) => slow.then(() => done({ data: null, error: null }));
+      return builder;
+    });
+    await press("moveUp: ผู้ใหญ่ 4");
+    await press("moveUp: BBQ");
+    await act(async () => finish());
+    expect(writes(client).map(([what]) => what)).toEqual(["update room_guest_pricing", "update room_guest_pricing", "update room_options", "update room_options"]);
+    expect(h.logClientEvent.mock.calls.map(([event]) => event.data.section)).toEqual(["tiers", "options"]);
+  });
+});
+
 describe("RoomsPage: unsaved edits", () => {
   it("asks before another row drops them, and staying keeps them", async () => {
     await render({ rooms: HOUSES });
@@ -355,5 +543,42 @@ describe("RoomsPage: copying to other houses", () => {
     await press("copyAction");
     expect(writes(client).map(([what]) => what)).toEqual(["insert room_options"]);
     expect(h.toast.error).toHaveBeenCalledWith("copyError");
+  });
+
+  const group = { id: "g", room_id: "b", adults: 3, children: 0, detail: null, surcharge: 300, is_active: true, sort_order: 0 };
+  const { max_guests, ...counted } = GUEST_TYPES;
+  const COUNTED = { data: [house("a", { max_guests, ...counted }), house("b", { max_guests: 3, room_guest_pricing: [group] }), house("c", { max_guests: 8 })] };
+
+  it("turns the counters on in the other houses, each with its own maximum, and leaves their groups alone", async () => {
+    const client = await render({ rooms: COUNTED });
+    await open("house-a");
+    await press("copyToOthers");
+    expect(document.querySelector("[role=dialog]")?.textContent).not.toContain("copyCounters");
+    await tick("counters");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("copyCounters");
+    await press("copyAction");
+    expect(writes(client)).toEqual([
+      ["update rooms", { ...counted, adult_max: 3, updated_by: "Doi" }],
+      ["update rooms", { ...counted, updated_by: "Doi" }],
+    ]);
+    expect(client.calls.filter(({ table }) => table === "rooms").flatMap(({ builder }) => (builder.eq as ReturnType<typeof vi.fn>).mock.calls.filter(([column]) => column === "id"))).toEqual([["id", "b"], ["id", "c"]]);
+    expect(h.toast.success).toHaveBeenCalledWith("copySuccess");
+    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+    expect(h.logClientEvent).toHaveBeenCalledWith(expect.objectContaining({ event_type: "ROOM_UPDATED", data: { copied_section: "counters", target_room_ids: ["b", "c"] } }));
+  });
+
+  // One house may be stored and the next refused: the page and the guests must show what is there.
+  it("says so when a house did not take the counters, and reads the houses again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const client = await render({ rooms: [COUNTED, {}, { error: { message: "boom" } }, COUNTED] });
+    await open("house-a");
+    await press("copyToOthers");
+    await tick("counters");
+    await press("copyAction");
+    expect(h.toast.error).toHaveBeenCalledWith("copyError");
+    expect(h.toast.success).not.toHaveBeenCalled();
+    expect(h.logClientEvent).not.toHaveBeenCalled();
+    expect(client.calls.filter(({ table }) => table === "rooms")).toHaveLength(4);
+    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
   });
 });

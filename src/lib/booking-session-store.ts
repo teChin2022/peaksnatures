@@ -1,4 +1,5 @@
 import type { DateRange } from "react-day-picker";
+import { guestTypesOf, isGuestCounts, priceGuestCounts, type GuestCounts, type GuestTypeColumns } from "@/lib/guest-pricing";
 
 /**
  * The guest's stay and chosen houses, kept in sessionStorage so a refresh does
@@ -13,6 +14,7 @@ export interface SavedLine {
   numGuests: number;
   tierIds: string[];
   optionIds: string[];
+  counts?: GuestCounts;
 }
 
 export interface SavedStay {
@@ -21,7 +23,7 @@ export interface SavedStay {
 }
 
 interface CatalogRefs {
-  rooms: { id: string; is_active: boolean }[];
+  rooms: ({ id: string; is_active: boolean } & GuestTypeColumns)[];
   guestPricing: { id: string; room_id: string }[];
   roomOptions: { id: string; room_id: string }[];
 }
@@ -56,7 +58,8 @@ export function serializeStay(dateRange: DateRange | undefined, lines: SavedLine
 /**
  * Reads a saved stay back. Null when it is missing, malformed, or starts before
  * `todayStr` (Bangkok's YYYY-MM-DD). A line is dropped when its house is gone
- * or closed, or one of its guest groups or add-ons no longer exists.
+ * or closed, one of its guest groups or add-ons no longer exists, or the house
+ * now counts its guests another way or takes fewer.
  */
 export function parseSavedStay(raw: string | null, catalog: CatalogRefs, todayStr: string): SavedStay | null {
   if (!raw) return null;
@@ -71,19 +74,27 @@ export function parseSavedStay(raw: string | null, catalog: CatalogRefs, todaySt
   if (typeof from !== "string" || typeof to !== "string" || !DAY.test(from) || !DAY.test(to)) return null;
   if (from < todayStr || to <= from) return null;
 
-  const active = new Set(catalog.rooms.filter((r) => r.is_active).map((r) => r.id));
+  const active = new Map(catalog.rooms.filter((r) => r.is_active).map((r) => [r.id, r]));
   const kept: SavedLine[] = [];
   for (const l of Array.isArray(lines) ? lines : []) {
     if (!l || typeof l !== "object") continue;
-    const { lineId, roomId, numGuests, tierIds, optionIds } = l as Record<string, unknown>;
-    if (typeof lineId !== "string" || typeof roomId !== "string" || !active.has(roomId)) continue;
+    const { lineId, roomId, numGuests, tierIds, optionIds, counts } = l as Record<string, unknown>;
+    const room = typeof roomId === "string" ? active.get(roomId) : undefined;
+    if (typeof lineId !== "string" || typeof roomId !== "string" || !room) continue;
     if (typeof numGuests !== "number" || !Number.isInteger(numGuests) || numGuests < 1) continue;
     if (!strings(tierIds) || !strings(optionIds)) continue;
     const tiers = new Set(catalog.guestPricing.filter((g) => g.room_id === roomId).map((g) => g.id));
     const options = new Set(catalog.roomOptions.filter((o) => o.room_id === roomId).map((o) => o.id));
     // A group or add-on the host has since removed would change the price: drop the whole line.
     if (!tierIds.every((id) => tiers.has(id)) || !optionIds.every((id) => options.has(id))) continue;
-    kept.push({ lineId, roomId, numGuests, tierIds, optionIds });
+    const types = guestTypesOf(room);
+    if (!types) {
+      if (counts === undefined) kept.push({ lineId, roomId, numGuests, tierIds, optionIds });
+      continue;
+    }
+    if (!isGuestCounts(counts)) continue;
+    const party = priceGuestCounts(types, counts);
+    if (party.fits) kept.push({ lineId, roomId, numGuests: party.numGuests, tierIds: [], optionIds, counts });
   }
   return { dateRange: { from: fromYmd(from), to: fromYmd(to) }, lines: kept };
 }

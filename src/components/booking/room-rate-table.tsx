@@ -32,6 +32,9 @@ export function RoomRateTable({
   // The season the house card prices tonight by (cardPrice's rule), so the card's price is findable here.
   const nowId = seasons.find((s) => s.start_date <= today && today <= s.end_date)?.id;
 
+  // The host's order, for reading only: calculateTotalPrice ranks overlapping rules itself.
+  const specials = [...specialPrices].sort((a, b) => a.sort_order - b.sort_order);
+
   /** One rate: its name with what it applies to, and the price a night. */
   const row = (key: string, name: string, note: string | null, price: string, now = false) => (
     <li key={key} className="flex items-baseline justify-between gap-4 border-b border-line py-2.5">
@@ -66,7 +69,7 @@ export function RoomRateTable({
       {specialPrices.length > 0 && (
         <>
           <p className={group}>{t("specialRates")}</p>
-          <ul>{specialPrices.map((s) => row(s.id, s.name, formatSpecialPriceRule(s, locale), `+฿${s.surcharge.toLocaleString()}`))}</ul>
+          <ul>{specials.map((s) => row(s.id, s.name, formatSpecialPriceRule(s, locale), `+฿${s.surcharge.toLocaleString()}`))}</ul>
         </>
       )}
     </section>

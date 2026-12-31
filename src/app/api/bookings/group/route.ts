@@ -16,7 +16,7 @@ import {
 } from "@/lib/notifications";
 import { loadGroupBookingDetails } from "@/lib/booking-group-details";
 import type { Booking, PromoCode } from "@/types/database";
-import { verifyRoomLineItem, splitProportional, type LineItemInput } from "@/lib/booking-pricing";
+import { guestCountsSchema, verifyRoomLineItem, splitProportional, type LineItemInput } from "@/lib/booking-pricing";
 import { getDepositForMonth } from "@/lib/get-deposit";
 import { logEvent, EventType } from "@/lib/history-log";
 import { deductCommission } from "@/lib/billing";
@@ -54,6 +54,7 @@ const groupSchema = z.object({
         check_out: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format"),
         num_guests: z.number().int().min(1),
         guest_pricing_ids: z.array(z.string().uuid()).max(20).optional(),
+        guest_counts: guestCountsSchema.optional(),
         selected_options: z
           .array(
             z.object({
@@ -207,6 +208,12 @@ export async function POST(req: NextRequest) {
       verified.push(result.data);
     }
 
+    // With a slip the guest may have paid already: keep the booking, for the host to check.
+    const overLimit = verified.some((v) => v.over_limit);
+    if (overLimit && !data.slip_hash) {
+      return NextResponse.json({ error: "More guests than this house takes", code: "GUEST_LIMIT" }, { status: 400 });
+    }
+
     const combinedSubtotal = verified.reduce((sum, v) => sum + v.gross, 0);
     const weights = verified.map((v) => v.gross);
 
@@ -287,9 +294,10 @@ export async function POST(req: NextRequest) {
 
     // Confirmed only when /api/verify-slip's record shows exactly the amount
     // charged above, paid to this host, and unused. Anything else is created
-    // pending for the host to check, as a failed verification always was.
+    // pending for the host to check, as a failed verification always was. So is
+    // a party over a house's limit; its slip is still marked used.
     const slipHash = data.slip_hash;
-    const slipVerified =
+    const paid =
       !!slipHash &&
       (await claimVerifiedSlip(supabase, {
         slipHash,
@@ -297,6 +305,7 @@ export async function POST(req: NextRequest) {
         promptpayId: homestayRow.hosts?.promptpay_id ?? null,
         bankAccountNumber: homestayRow.hosts?.bank_account_number ?? null,
       }));
+    const slipVerified = paid && !overLimit;
     const status = slipVerified ? "confirmed" : "pending";
 
     const { data: groupId, error: rpcError } = await supabase.rpc("create_booking_group_atomic" as never, {
@@ -325,7 +334,7 @@ export async function POST(req: NextRequest) {
     if (rpcError) {
       console.error("Atomic group booking error:", rpcError);
       // No booking took the slip: free it for the guest's next try.
-      if (slipVerified && slipHash) await releaseVerifiedSlip(supabase, slipHash);
+      if (paid && slipHash) await releaseVerifiedSlip(supabase, slipHash);
       const msg = rpcError.message || "";
       if (msg.includes("DATES_UNAVAILABLE")) {
         return NextResponse.json(

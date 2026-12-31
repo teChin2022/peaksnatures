@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { HTMLContent } from "@/components/ui/html-content";
 import { useBookingCart } from "@/components/booking/booking-cart-context";
 import { openDates } from "@/components/booking/date-card";
+import { optionsOf } from "@/components/booking/house-options";
 import { PhotoViewer } from "@/components/booking/gallery-section";
 import { PILL_PRIMARY, SHEET_DIALOG } from "@/components/booking/pill-classes";
 import { RoomRateTable } from "@/components/booking/room-rate-table";
@@ -47,7 +48,7 @@ export function HouseDetailsDialog({
   const [photo, setPhoto] = useState(0);
   // The photo open full screen, if any.
   const [zoom, setZoom] = useState<number | null>(null);
-  const options = catalog.roomOptions.filter((o) => o.room_id === room.id);
+  const options = optionsOf(catalog, room.id);
   const heading = "text-[15px] font-bold text-ink";
   const alt = (i: number) => tg("photoAlt", { name: room.name, number: i + 1 });
 

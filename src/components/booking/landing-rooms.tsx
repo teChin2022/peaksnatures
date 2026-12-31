@@ -3,7 +3,7 @@
 import { Fragment, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, BedDouble, CalendarClock, CircleCheck, House, LogIn, LogOut, Users } from "lucide-react";
+import { ArrowRight, BedDouble, CalendarClock, CircleCheck, House, Images, LogIn, LogOut, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { PhotoViewer } from "@/components/booking/gallery-section";
 import { useBackToClose } from "@/hooks/use-back-to-close";
@@ -108,6 +108,11 @@ export function LandingRooms({ rooms, bookHref, bookingDisabled = false, several
                     className="absolute inset-0 outline-none focus-visible:shadow-[inset_0_0_0_3px_var(--color-pine),inset_0_0_0_6px_white]"
                   >
                     <span className="sr-only">{`${room.name}: ${tg("showAllCount", { count: room.images.length })}`}</span>
+                    {/* The same chip as on /book's house rows (house-row.tsx). */}
+                    <span aria-hidden className="absolute bottom-[5px] left-[5px] inline-flex items-center gap-[3px] rounded-full bg-black/65 px-1.5 py-px text-xs text-white">
+                      <Images className="size-3.5" />
+                      {room.images.length}
+                    </span>
                   </button>
                 )}
               </div>

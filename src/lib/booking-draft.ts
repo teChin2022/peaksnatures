@@ -8,10 +8,11 @@
  * Everything here is pure and side-effect free so it can be unit tested without
  * mocking Supabase, and so a `"use client"` component and an API route can both
  * import it. Keep it that way: the only imports allowed are **types**, which
- * erase at compile time. Anything reaching `next/headers` or `ioredis` here
+ * erase at compile time, and modules as pure as this one. Anything reaching `next/headers` or `ioredis` here
  * would break the client build, and `tsc --noEmit` will not tell you.
  */
 
+import { fitGuestCounts, guestTypesOf, isGuestCounts, priceGuestCounts, resolveGuestPricing, stepperGuests, type GuestCounts } from "@/lib/guest-pricing";
 import type { Room, RoomOption, RoomGuestPricing } from "@/types/database";
 
 /**
@@ -25,6 +26,8 @@ export interface DraftLine {
   num_guests: number;
   tier_ids: string[];
   option_ids: string[];
+  /** Only from a house that counts adults and children apart. */
+  counts?: GuestCounts;
 }
 
 /**
@@ -134,6 +137,8 @@ export interface ReconcileResult {
   lines: DraftLine[];
   /** Names of houses we dropped and could still identify. */
   droppedRoomNames: string[];
+  /** Houses kept, but which now count guests another way or take fewer: the guest must look at the numbers again. */
+  recountRoomNames: string[];
   /** Total dropped, including houses no longer in the catalog at all. */
   droppedCount: number;
   reason: null | "past_dates" | "no_rooms";
@@ -156,7 +161,7 @@ export function reconcileDraftWithCatalog(
   // calendar does — so a stale draft would otherwise book a night that has
   // already gone.
   if (draft.check_in < ctx.todayStr) {
-    return { lines: [], droppedRoomNames: [], droppedCount: draft.lines.length, reason: "past_dates" };
+    return { lines: [], droppedRoomNames: [], recountRoomNames: [], droppedCount: draft.lines.length, reason: "past_dates" };
   }
 
   const roomsById = new Map(ctx.rooms.map((r) => [r.id, r]));
@@ -167,6 +172,7 @@ export function reconcileDraftWithCatalog(
 
   const kept: DraftLine[] = [];
   const droppedRoomNames: string[] = [];
+  const recountRoomNames: string[] = [];
   const usedPerRoom = new Map<string, number>();
   let droppedCount = 0;
 
@@ -192,23 +198,43 @@ export function reconcileDraftWithCatalog(
     }
     usedPerRoom.set(room.id, used + 1);
 
+    const option_ids = line.option_ids.filter((id) => optionRooms.get(id) === line.room_id);
+    const types = guestTypesOf(room);
+    if (types) {
+      // The nearest party the house takes, everyone an adult when it was saved before the host moved the switch.
+      const saved = isGuestCounts(line.counts) ? line.counts : null;
+      const counts = fitGuestCounts(types, saved ?? { adults: line.num_guests || 1, children: 0, infants: 0 });
+      if (!saved || !priceGuestCounts(types, saved).fits) recountRoomNames.push(room.name);
+      kept.push({ room_id: line.room_id, num_guests: priceGuestCounts(types, counts).numGuests, tier_ids: [], option_ids, counts });
+      continue;
+    }
+    if (line.counts) recountRoomNames.push(room.name);
+
+    // An add-on or tier must still exist AND still belong to this house.
+    // Strip the stale id, keep the line: losing a breakfast add-on is not a
+    // reason to make someone re-pick their house.
+    const tierIds = line.tier_ids.filter((id) => tierRooms.get(id) === line.room_id);
+    const roomTiers = ctx.guestPricing.filter((g) => g.room_id === line.room_id);
     kept.push({
       room_id: line.room_id,
       // Clamped rather than dropped: friendlier, and pricing is re-derived
       // anyway. This is the only guard — /api/bookings validates num_guests as
-      // z.number().int().min(1) with no upper bound.
-      num_guests: Math.min(Math.max(1, line.num_guests || 1), Math.max(1, room.max_guests || 1)),
-      // An add-on or tier must still exist AND still belong to this house.
-      // Strip the stale id, keep the line: losing a breakfast add-on is not a
-      // reason to make someone re-pick their house.
-      tier_ids: line.tier_ids.filter((id) => tierRooms.get(id) === line.room_id),
-      option_ids: line.option_ids.filter((id) => optionRooms.get(id) === line.room_id),
+      // z.number().int().min(1) with no upper bound. The house's max is on the
+      // +/- guests; ticked groups come on top, as on the page.
+      num_guests: resolveGuestPricing(
+        roomTiers,
+        tierIds,
+        Math.min(stepperGuests(roomTiers, tierIds, line.num_guests || 1), Math.max(1, room.max_guests || 1)),
+      ).numGuests,
+      tier_ids: tierIds,
+      option_ids,
     });
   }
 
   return {
     lines: kept,
     droppedRoomNames,
+    recountRoomNames,
     droppedCount,
     reason: kept.length === 0 ? "no_rooms" : null,
   };

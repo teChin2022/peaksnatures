@@ -60,6 +60,20 @@ export interface Session {
 
 export const CREATED_ID = "3f2a9c1e-0000-4000-8000-123456789abc";
 
+/** One guest in the price; the house's own maximum cuts the limits. */
+export const COUNTERS = {
+  guest_types_enabled: true,
+  included_guests: 1,
+  adult_max: 20,
+  adult_extra_price: 300,
+  child_max: 3,
+  child_max_age: 12,
+  child_extra_price: 150,
+  infant_max: 2,
+  infant_max_age: 3,
+  infant_extra_price: 0,
+};
+
 export function requireSlug() {
   test.skip(!SLUG, "Set E2E_SLUG to the slug of a homestay that has an available house.");
   return SLUG as string;
@@ -82,14 +96,15 @@ const bodyOf = (request: Request): Record<string, unknown> | null => {
  * database is not touched and the host does not have to be set up. `holdMs` is
  * how long the stubbed room hold lasts. `cancellationDays` replaces the host's
  * cancellation_days in the same payload. `guestAi` shows the guest AI assistant
- * the same way; its answers come from the "POST /api/guest-ai" stub.
+ * the same way; its answers come from the "POST /api/guest-ai" stub. `guestTypes` makes every
+ * house count adults and children apart (migration 090), whether or not the database has the columns.
  */
 export async function startSession(
   page: Page,
   context: BrowserContext,
-  options: { mode?: HostMode; holdMs?: number; turnstile?: TurnstileBehaviour; cancellationDays?: number; guestAi?: boolean } = {},
+  options: { mode?: HostMode; holdMs?: number; turnstile?: TurnstileBehaviour; cancellationDays?: number; guestAi?: boolean; guestTypes?: typeof COUNTERS } = {},
 ): Promise<Session> {
-  const { mode, holdMs = 10 * 60_000, turnstile = "pass", cancellationDays, guestAi } = options;
+  const { mode, holdMs = 10 * 60_000, turnstile = "pass", cancellationDays, guestAi, guestTypes } = options;
   const origin = new URL(page.context().browser() ? (process.env.E2E_BASE_URL ?? "http://localhost:3000") : "http://localhost:3000").origin;
 
   await context.addCookies([
@@ -171,7 +186,7 @@ export async function startSession(
     stub(route, () => ({ body: { reply: "e2e reply", answered: true, intent: null, action: null } })),
   );
 
-  if (mode || cancellationDays !== undefined || guestAi) {
+  if (mode || cancellationDays !== undefined || guestAi || guestTypes) {
     // The booking page is server-rendered; its client props travel in the HTML
     // as escaped JSON. Only the document is rewritten.
     await page.route(/\/book(\?.*)?$/, async (route) => {
@@ -201,6 +216,16 @@ export async function startSession(
         html = html.replaceAll('data-guest-ai="off"', 'data-guest-ai="on"');
         expect(links, "the guest AI link was not found in the page HTML").toBeGreaterThan(0);
       }
+      if (guestTypes) {
+        // The house's own columns go first, if it has them: the last of two equal keys would win.
+        html = html.replace(new RegExp(`,\\\\*"(?:${Object.keys(guestTypes).join("|")})\\\\*"\\s*:\\s*(?:true|false|null|\\d+)`, "g"), "");
+        let replaced = 0;
+        html = html.replace(/(\\*)"max_guests\\*"\s*:\s*\d+/g, (found, slashes: string) => {
+          replaced += 1;
+          return found + Object.entries(guestTypes).map(([key, value]) => `,${slashes}"${key}${slashes}":${value}`).join("");
+        });
+        expect(replaced, "max_guests was not found in the page payload; has the Next.js payload format changed?").toBeGreaterThan(0);
+      }
       if (cancellationDays !== undefined) {
         let replaced = 0;
         html = html.replace(/(cancellation_days\\*"\s*:\s*)(\d+)/g, (_m, a: string) => {
@@ -220,7 +245,7 @@ export async function startSession(
  * Opens /{slug}/book and works through the dates, the houses and the guest details to the payment step.
  * A slip (EasySlip) host's guest first gets the Bangkok Bank warning over step 3; this taps รับทราบ unless `keepBblDialog`.
  */
-export async function reachPayment(page: Page, slug: string, options: { houses?: number; province?: boolean; keepBblDialog?: boolean } = {}) {
+export async function reachPayment(page: Page, slug: string, options: { houses?: number; province?: boolean; onHouses?: () => Promise<void>; keepBblDialog?: boolean } = {}) {
   await reachReview(page, slug, options);
   await page.getByRole("button", { name: T.booking.confirmProceed }).click();
   // The payment page's heading is for screen readers; the amount to transfer is its headline.
@@ -238,11 +263,13 @@ export async function reachPayment(page: Page, slug: string, options: { houses?:
 }
 
 /** The same path, stopping on the review step (before anything is held). */
-export async function reachReview(page: Page, slug: string, options: { houses?: number; province?: boolean } = {}) {
-  const { houses = 1, province = true } = options;
+export async function reachReview(page: Page, slug: string, options: { houses?: number; province?: boolean; onHouses?: () => Promise<void> } = {}) {
+  const { houses = 1, province = true, onHouses } = options;
   await page.goto(`/${slug}/book`);
   await chooseDates(page);
-  await addHouses(page, houses, { book: true });
+  await addHouses(page, houses);
+  await onHouses?.();
+  await addHouses(page, 0, { book: true });
 
   // Consent sits on the details page, before "review booking" (Mist Ridge prototype).
   await page.locator('[data-checkout="open"]').getByRole("checkbox").check();

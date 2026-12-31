@@ -7,12 +7,8 @@ import { deleteBookingDraft } from "@/lib/booking-draft-server";
 import { sendBookingConfirmationEmail, sendQuickBookingEmail, sendHostLineNotification, sendHostSmsNotification, dispatchHostNotification, buildNewBookingMessage, sendRecommenderPromoUsedNotification, type HostNotificationType } from "@/lib/notifications";
 import type { Booking, Homestay, Host, PromoCode, Room, RoomSeasonalPrice, RoomSpecialPrice } from "@/types/database";
 import { calculateTotalPrice } from "@/lib/calculate-price";
-import {
-  computeCompositionSurcharge,
-  hasDefaultPriceTier,
-  resolveGuestPricing,
-  type TierPricingInput,
-} from "@/lib/guest-pricing";
+import { computeCompositionSurcharge, type TierPricingInput } from "@/lib/guest-pricing";
+import { guestCountsSchema, resolveBookingGuests, ROOM_PRICE_COLUMNS, type RoomPriceRow } from "@/lib/booking-pricing";
 import { getDepositForMonth } from "@/lib/get-deposit";
 import { logEvent, EventType } from "@/lib/history-log";
 import { deductCommission, hostBlockStateFrom, HOST_BLOCK_COLUMNS, type HostBlockRow } from "@/lib/billing";
@@ -38,6 +34,7 @@ const bookingSchema = z.object({
   num_guests: z.number().int().min(1),
   total_price: z.number().int().min(0),
   guest_pricing_ids: z.array(z.string().uuid()).max(20).optional(),
+  guest_counts: guestCountsSchema.optional(),
   // Slip verification data. Required unless this is a guest quick booking
   // (`quick`), where the host checks payment by hand and no slip is sent.
   slip_hash: z.string().min(1, "Slip hash is required").optional(),
@@ -222,9 +219,8 @@ export async function POST(req: NextRequest) {
     // ones) so the server, not the client, decides whether the tier replaces the
     // headcount or adds to the stepper.
     const optionIds = data.selected_options.map((o) => o.id);
-    const tierIds = data.guest_pricing_ids ?? [];
     const [{ data: roomRow, error: roomError }, { data: seasonRows }, { data: specialRows }, { data: dbOptions }, { data: tierRows }] = await Promise.all([
-      supabase.from("rooms").select("price_per_night, homestay_id").eq("id", data.room_id).single(),
+      supabase.from("rooms").select(ROOM_PRICE_COLUMNS).eq("id", data.room_id).single(),
       supabase.from("room_seasonal_prices").select("*").eq("room_id", data.room_id),
       supabase.from("room_special_prices").select("*").eq("room_id", data.room_id).eq("is_active", true),
       optionIds.length > 0
@@ -233,7 +229,7 @@ export async function POST(req: NextRequest) {
       supabase.from("room_guest_pricing").select("id, adults, children, detail, surcharge, sort_order").eq("room_id", data.room_id).eq("is_active", true),
     ]);
 
-    const room = roomRow as unknown as { price_per_night: number; homestay_id: string } | null;
+    const room = roomRow as unknown as RoomPriceRow | null;
     // create_booking_atomic looks the house up by id alone and house ids are
     // public, so tie the house to this homestay here.
     if (roomError || !room || room.homestay_id !== data.homestay_id) {
@@ -288,17 +284,13 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Guest-composition surcharge (per night), validated against the room's DB tiers.
-    const roomTiers = (tierRows as unknown as TierPricingInput[]) || [];
-    if (tierIds.some((id) => !roomTiers.some((t) => t.id === id))) {
-      return NextResponse.json({ error: "Invalid guest pricing selection" }, { status: 400 });
+    // Guest-composition surcharge (per night), decided by the house's own settings in the DB.
+    const guests = resolveBookingGuests(room, (tierRows as unknown as TierPricingInput[]) || [], data, data.locale ?? "th");
+    if (!guests) return NextResponse.json({ error: "Invalid guest pricing selection" }, { status: 400 });
+    // With a slip the guest may have paid already: keep the booking, for the host to check.
+    if (guests.overLimit && !data.slip_hash) {
+      return NextResponse.json({ error: "More guests than this house takes", code: "GUEST_LIMIT" }, { status: 400 });
     }
-    // A base-tier list is a set of alternatives, so stacking two of them is incoherent.
-    if (tierIds.length > 1 && hasDefaultPriceTier(roomTiers)) {
-      return NextResponse.json({ error: "Invalid guest pricing selection" }, { status: 400 });
-    }
-
-    const guests = resolveGuestPricing(roomTiers, tierIds, data.num_guests, data.locale ?? "th");
     const serverCompositionSurcharge = computeCompositionSurcharge(guests.surchargePerNight, nights);
     guestPricingSurcharge = guests.surchargePerNight;
     guestPricingLabel = guests.label;
@@ -382,9 +374,10 @@ export async function POST(req: NextRequest) {
     // Confirmed only when /api/verify-slip's record shows exactly the amount
     // charged above, paid to this host, and the slip is not used yet. Anything
     // else (a made-up hash, a wrong amount, another account) is created
-    // pending for the host to check, as a failed verification always was.
+    // pending for the host to check, as a failed verification always was. So is
+    // a party over the house's limit; its slip is still marked used.
     const slipHash = data.slip_hash;
-    const verified =
+    const paid =
       !!slipHash &&
       (await claimVerifiedSlip(supabase, {
         slipHash,
@@ -392,6 +385,7 @@ export async function POST(req: NextRequest) {
         promptpayId: homestayCtx?.hosts?.promptpay_id ?? null,
         bankAccountNumber: homestayCtx?.hosts?.bank_account_number ?? null,
       }));
+    const verified = paid && !guests.overLimit;
 
     // Atomic booking creation: checks overlap + blocked dates + inserts in one transaction
     const promoState = (data as typeof data & { _promo?: { promo: PromoCode; discount: number; subtotal: number } })._promo;
@@ -427,7 +421,7 @@ export async function POST(req: NextRequest) {
     if (rpcError) {
       console.error("Atomic booking error:", rpcError);
       // No booking took the slip: free it for the guest's next try.
-      if (verified && slipHash) await releaseVerifiedSlip(supabase, slipHash);
+      if (paid && slipHash) await releaseVerifiedSlip(supabase, slipHash);
 
       if (rpcError.message?.includes("DATES_UNAVAILABLE")) {
         return NextResponse.json(

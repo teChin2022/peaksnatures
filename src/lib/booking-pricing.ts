@@ -1,9 +1,16 @@
+import { z } from "zod";
 import type { createServiceRoleClient } from "@/lib/supabase/server";
 import { calculateTotalPrice } from "@/lib/calculate-price";
 import {
   computeCompositionSurcharge,
+  GUEST_TYPE_COLUMNS,
+  guestTypesOf,
   hasDefaultPriceTier,
+  priceGuestCounts,
   resolveGuestPricing,
+  type GuestCounts,
+  type GuestPricingResolution,
+  type GuestTypeColumns,
   type TierPricingInput,
 } from "@/lib/guest-pricing";
 import type { RoomSeasonalPrice, RoomSpecialPrice } from "@/types/database";
@@ -18,6 +25,48 @@ export type SelectedOptionInput = {
   pricing_type?: "per_night" | "per_time";
 };
 
+/** Adults and children picked on their own, in a house with that switched on. */
+export const guestCountsSchema = z.object({
+  adults: z.number().int().min(0).max(99),
+  children: z.number().int().min(0).max(99),
+  infants: z.number().int().min(0).max(99),
+});
+
+/** The house columns both booking routes price a stay from. */
+export const ROOM_PRICE_COLUMNS = `price_per_night, homestay_id, ${GUEST_TYPE_COLUMNS}`;
+export type RoomPriceRow = GuestTypeColumns & { price_per_night: number; homestay_id: string };
+
+export interface BookingGuests extends GuestPricingResolution {
+  /** More guests than the house takes: refuse, unless the guest has paid already. */
+  overLimit: boolean;
+}
+
+/**
+ * Headcount, extra price per night and label of one line, for both booking routes. The house in the database decides
+ * how its guests are counted, never the request. Null: the chosen guest groups are not ones this house offers.
+ *
+ * A page opened before the host moved the switch sends the other shape. It is still priced, never refused for that:
+ * the guest may have paid. Without counts everyone is an adult; with the switch off again the counts are ignored.
+ */
+export function resolveBookingGuests(
+  room: GuestTypeColumns,
+  roomTiers: TierPricingInput[],
+  sent: { num_guests: number; guest_pricing_ids?: string[]; guest_counts?: GuestCounts },
+  locale: string,
+): BookingGuests | null {
+  const tierIds = sent.guest_pricing_ids ?? [];
+  const types = guestTypesOf(room);
+  if (types) {
+    const everyone = () => resolveGuestPricing(roomTiers, tierIds, sent.num_guests).numGuests;
+    const { numGuests, surchargePerNight, label, fits } = priceGuestCounts(types, sent.guest_counts ?? { adults: everyone(), children: 0, infants: 0 }, locale);
+    return { numGuests, surchargePerNight, label, overLimit: !fits };
+  }
+  if (tierIds.some((id) => !roomTiers.some((t) => t.id === id))) return null;
+  // A base-tier list is a set of alternatives, so stacking two of them is incoherent.
+  if (tierIds.length > 1 && hasDefaultPriceTier(roomTiers)) return null;
+  return { ...resolveGuestPricing(roomTiers, tierIds, sent.num_guests, locale), overLimit: false };
+}
+
 /** One room line in a multi-room cart, as sent by the client. */
 export interface LineItemInput {
   room_id: string;
@@ -25,6 +74,7 @@ export interface LineItemInput {
   check_out: string; // YYYY-MM-DD
   num_guests: number;
   guest_pricing_ids?: string[];
+  guest_counts?: GuestCounts;
   selected_options?: SelectedOptionInput[];
 }
 
@@ -43,6 +93,7 @@ export interface VerifiedLineItem {
   selected_options: SelectedOptionInput[];
   guest_pricing_label: string | null;
   guest_pricing_surcharge: number;
+  over_limit: boolean;
 }
 
 export type LineItemResult =
@@ -69,8 +120,6 @@ export async function verifyRoomLineItem(
   const selectedOptions = item.selected_options ?? [];
   const optionIds = selectedOptions.map((o) => o.id);
 
-  const tierIds = item.guest_pricing_ids ?? [];
-
   const [
     { data: roomRow, error: roomError },
     { data: seasonRows },
@@ -78,7 +127,7 @@ export async function verifyRoomLineItem(
     { data: dbOptions },
     { data: tierRows },
   ] = await Promise.all([
-    supabase.from("rooms").select("price_per_night, homestay_id").eq("id", item.room_id).single(),
+    supabase.from("rooms").select(ROOM_PRICE_COLUMNS).eq("id", item.room_id).single(),
     supabase.from("room_seasonal_prices").select("*").eq("room_id", item.room_id),
     supabase.from("room_special_prices").select("*").eq("room_id", item.room_id).eq("is_active", true),
     optionIds.length > 0
@@ -94,7 +143,7 @@ export async function verifyRoomLineItem(
   if (roomError || !roomRow) {
     return { ok: false, error: "Room not found", status: 404 };
   }
-  const room = roomRow as unknown as { price_per_night: number; homestay_id: string };
+  const room = roomRow as unknown as RoomPriceRow;
   if (room.homestay_id !== homestayId) {
     return { ok: false, error: "Room does not belong to this homestay", status: 400 };
   }
@@ -143,18 +192,9 @@ export async function verifyRoomLineItem(
     }
   }
 
-  // Guest-composition surcharge, charged per night. The room's own tiers decide whether
-  // the chosen tier replaces the headcount or merely adds extra guests to the stepper.
-  const roomTiers = (tierRows as unknown as TierPricingInput[]) || [];
-  if (tierIds.some((id) => !roomTiers.some((t) => t.id === id))) {
-    return { ok: false, error: "Invalid guest pricing selection", status: 400 };
-  }
-  // A base-tier list is a set of alternatives, so stacking two of them is incoherent.
-  if (tierIds.length > 1 && hasDefaultPriceTier(roomTiers)) {
-    return { ok: false, error: "Invalid guest pricing selection", status: 400 };
-  }
-
-  const guests = resolveGuestPricing(roomTiers, tierIds, item.num_guests, locale);
+  // Guest-composition surcharge, charged per night.
+  const guests = resolveBookingGuests(room, (tierRows as unknown as TierPricingInput[]) || [], item, locale);
+  if (!guests) return { ok: false, error: "Invalid guest pricing selection", status: 400 };
   const compositionSurcharge = computeCompositionSurcharge(guests.surchargePerNight, nights);
   const guestPricingSurcharge = guests.surchargePerNight;
   const guestPricingLabel = guests.label;
@@ -177,6 +217,7 @@ export async function verifyRoomLineItem(
       selected_options: normalizedOptions,
       guest_pricing_label: guestPricingLabel,
       guest_pricing_surcharge: guestPricingSurcharge,
+      over_limit: guests.overLimit,
     },
   };
 }

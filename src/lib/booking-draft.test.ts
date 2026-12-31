@@ -10,6 +10,7 @@ import {
   type ReconcileContext,
 } from "@/lib/booking-draft";
 import type { Room, RoomOption, RoomGuestPricing } from "@/types/database";
+import { GUEST_TYPES } from "../../test/fixtures/db";
 
 function room(over: Partial<Room> & { id: string; name: string }): Room {
   return {
@@ -105,13 +106,13 @@ describe("draftExpiresAt", () => {
 describe("reconcileDraftWithCatalog", () => {
   it("keeps a clean draft untouched", () => {
     const r = reconcileDraftWithCatalog(
-      { check_in: "2026-09-10", lines: [line({ room_id: "r1", option_ids: ["o1"], tier_ids: ["t1"] })] },
+      { check_in: "2026-09-10", lines: [line({ room_id: "r1", num_guests: 4, option_ids: ["o1"], tier_ids: ["t1"] })] },
       ctx(),
     );
     expect(r.reason).toBeNull();
     expect(r.droppedRoomNames).toEqual([]);
     expect(r.droppedCount).toBe(0);
-    expect(r.lines).toEqual([{ room_id: "r1", num_guests: 2, tier_ids: ["t1"], option_ids: ["o1"] }]);
+    expect(r.lines).toEqual([{ room_id: "r1", num_guests: 4, tier_ids: ["t1"], option_ids: ["o1"] }]);
   });
 
   // The check the hold RPC and create_booking_atomic do NOT do.
@@ -199,12 +200,60 @@ describe("reconcileDraftWithCatalog", () => {
     expect(r.lines[0].num_guests).toBe(4);
   });
 
+  // A saved line holds the whole party: 3 picked with +/- and a group of 2 on top. The house's limit is on the 3.
+  it("keeps the guests of a ticked group on top of the house's max", () => {
+    const at = (num_guests: number) =>
+      reconcileDraftWithCatalog(
+        { check_in: "2026-09-10", lines: [line({ room_id: "r1", num_guests, tier_ids: ["t1"] })] },
+        ctx({ rooms: [room({ id: "r1", name: "Baan Suan", max_guests: 4 })] }),
+      ).lines[0].num_guests;
+    expect(at(5)).toBe(5);
+    expect(at(9)).toBe(6);
+  });
+
   it("floors num_guests at 1", () => {
     const r = reconcileDraftWithCatalog(
       { check_in: "2026-09-10", lines: [line({ room_id: "r1", num_guests: 0 })] },
       ctx(),
     );
     expect(r.lines[0].num_guests).toBe(1);
+  });
+
+  describe("a house that counts adults and children apart", () => {
+    const counts = { adults: 2, children: 2, infants: 1 };
+    const back = (over: Partial<DraftLine>, on: Partial<Room> = {}) =>
+      reconcileDraftWithCatalog(
+        { check_in: "2026-09-10", lines: [line({ room_id: "r1", num_guests: 5, option_ids: ["o1"], ...over })] },
+        ctx({ rooms: [room({ id: "r1", name: "Baan Suan", ...GUEST_TYPES, ...on })] }),
+      );
+
+    it("brings the counts back as they were", () => {
+      expect(back({ counts })).toMatchObject({
+        lines: [{ room_id: "r1", num_guests: 5, tier_ids: [], option_ids: ["o1"], counts }],
+        recountRoomNames: [],
+        droppedCount: 0,
+      });
+    });
+
+    it("fits a party the house no longer takes, and names the house so the guest checks it before paying", () => {
+      expect(back({ counts }, { max_guests: 4 })).toMatchObject({
+        lines: [{ num_guests: 4, counts: { adults: 2, children: 2, infants: 0 } }],
+        recountRoomNames: ["Baan Suan"],
+      });
+    });
+
+    it("asks again when the draft is from before the switch: everyone an adult, old groups gone", () => {
+      expect(back({ num_guests: 3, tier_ids: ["t1"] })).toMatchObject({
+        lines: [{ num_guests: 3, tier_ids: [], counts: { adults: 3, children: 0, infants: 0 } }],
+        recountRoomNames: ["Baan Suan"],
+      });
+    });
+
+    it("asks again when the switch is off now, and keeps the total within the house", () => {
+      const r = back({ counts }, { guest_types_enabled: false, max_guests: 4 });
+      expect(r).toMatchObject({ lines: [{ num_guests: 4 }], recountRoomNames: ["Baan Suan"] });
+      expect(r.lines[0]).not.toHaveProperty("counts");
+    });
   });
 
   it("reports no_rooms when every line is dropped", () => {

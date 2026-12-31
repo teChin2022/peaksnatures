@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { HOST_STATE, T, clickNav, openDashboard, requireHost, startHostSession, type HostSession } from "./host-support";
+import { COUNTERS } from "./support";
 
 /**
  * Host dashboard flows from the 2026-11-17 critique: saving the homestay page,
@@ -292,6 +293,119 @@ test("houses: a season is refused until it has its days, and leaving it unsaved 
   await expect(page.getByRole("dialog", { name: R.leaveTitle })).toBeVisible();
   await page.getByRole("button", { name: R.leaveConfirm }).click();
   await expect(page.locator("#house-price")).toHaveCount(0);
+  expect(session!.blockedWrites).toEqual([]);
+});
+
+test("houses: counting adults and children apart asks for the extra prices, then saves them all at once", async ({ page }) => {
+  const R = T.dashboardRooms;
+  // Every house as one that sleeps six and never had the counters, whether or not the database has migration 090.
+  await page.route(/\/rest\/v1\/rooms\?/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const rows = (await response.json()) as object[];
+    const never = Object.fromEntries(Object.keys(COUNTERS).map((column) => [column, null]));
+    return route.fulfill({ response, json: rows.map((row) => ({ ...row, ...never, max_guests: 6, guest_types_enabled: false })) });
+  });
+  await session!.stubWrite("PATCH", /\/rest\/v1\/rooms\?/, () => ({ status: 204 }));
+  await session!.stubWrite("POST", /\/api\/history-log$/, () => ({ body: { ok: true } }));
+  await session!.stubWrite("POST", /\/api\/host\/refresh-guest-pages$/, () => ({ body: { success: true } }));
+  await openFirstHouse(page);
+  await page.locator("#row-counters-new").click();
+  await page.locator("#house-counted").click();
+  await page.locator("#house-included").fill("2");
+  await page.getByRole("button", { name: R.kidsTwo }).click();
+  const save = page.getByRole("button", { name: T.common.save, exact: true });
+  await save.click();
+  await expect(page.locator("#house-adultPrice")).toBeFocused();
+  await expect(page.getByText(R.errorExtraPrice)).toHaveCount(3);
+
+  await page.locator("#house-adultPrice").fill("300");
+  await page.locator("#house-childPrice").fill("150");
+  await page.locator("#house-infantPrice").fill("0");
+  // The table the host checks before saving: one more adult, one more older child.
+  const extra = (party: string) => page.locator("dl > div").filter({ has: page.getByText(party, { exact: true }) }).locator("dd");
+  await expect(extra("ผู้ใหญ่ 3")).toHaveText("+฿300");
+  await expect(extra("ผู้ใหญ่ 2 เด็กโต 1")).toHaveText("+฿150");
+  await save.click();
+  await expect(page.getByText(R.saved)).toBeVisible();
+  expect(session!.writes.find((w) => w.key.endsWith("/rooms"))?.body).toMatchObject({
+    guest_types_enabled: true, max_guests: 6, included_guests: 2, adult_max: 6, adult_extra_price: 300,
+    child_max: 5, child_max_age: 12, child_extra_price: 150, infant_max: 2, infant_max_age: 3, infant_extra_price: 0,
+  });
+  expect(session!.blockedWrites).toEqual([]);
+});
+
+test("houses: the adult and child counters copy to another house, which keeps its own maximum", async ({ page }) => {
+  const R = T.dashboardRooms;
+  // The first house counts apart and sleeps six; a second one, in the browser only, sleeps four and has two groups.
+  await page.route(/\/rest\/v1\/rooms\?/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const [first] = (await response.json()) as object[];
+    const groups = [2, 3].map((adults, sort_order) => ({ id: `e2e-${adults}`, adults, children: 0, detail: null, surcharge: 300 * sort_order, is_active: true, sort_order }));
+    const lists = { room_seasonal_prices: [], room_special_prices: [], room_options: [] };
+    const off = Object.fromEntries(Object.keys(COUNTERS).map((column) => [column, null]));
+    return route.fulfill({
+      response,
+      json: first ? [
+        { ...first, ...COUNTERS, ...lists, room_guest_pricing: [], max_guests: 6, adult_max: 6, guest_types_enabled: true },
+        { ...first, ...off, ...lists, id: "e2e-small", name: "e2e small", room_guest_pricing: groups, max_guests: 4, guest_types_enabled: false },
+      ] : [],
+    });
+  });
+  await session!.stubWrite("PATCH", /\/rest\/v1\/rooms\?/, () => ({ status: 204 }));
+  await session!.stubWrite("POST", /\/api\/history-log$/, () => ({ body: { ok: true } }));
+  await session!.stubWrite("POST", /\/api\/host\/refresh-guest-pages$/, () => ({ body: { success: true } }));
+  await openFirstHouse(page);
+  await page.getByRole("button", { name: R.copyToOthers }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("checkbox", { name: R.counters }).check();
+  await expect(dialog.getByText("รายการราคาเดิม 2 รายการจะเก็บไว้")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("copy-counters.png") });
+  // The page then reads what is stored: wait for it, or it is cut off when the test ends.
+  const reread = page.waitForResponse((r) => r.request().method() === "GET" && /\/rest\/v1\/rooms\?/.test(r.url()));
+  await dialog.getByRole("button", { name: R.copyAction, exact: true }).click();
+  await expect(page.getByText(R.copySuccess.replace("{count}", "1"))).toBeVisible();
+  await reread;
+  const written = session!.writes.filter((w) => w.key.endsWith("/rooms")).map((w) => w.body);
+  expect(written).toHaveLength(1);
+  expect(written[0]).toMatchObject({ guest_types_enabled: true, adult_max: 4 });
+  expect(written[0]).not.toHaveProperty("max_guests");
+  expect(session!.blockedWrites).toEqual([]);
+});
+
+test("houses: a guest group and a service move with their arrows, and the new order is saved at once", async ({ page }) => {
+  const R = T.dashboardRooms;
+  const group = (id: string, adults: number, surcharge: number, sort_order: number) => ({ id, adults, children: 0, detail: null, surcharge, is_active: true, sort_order });
+  await page.route(/\/rest\/v1\/rooms\?/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const rows = (await response.json()) as object[];
+    const groups = [group("e2e-two", 2, 0, 0), group("e2e-three", 3, 300, 1), group("e2e-four", 4, 600, 2)];
+    const services = ["Tea", "BBQ"].map((name, sort_order) => ({ id: `e2e-${name}`, name, price: 100, pricing_type: "per_night", is_active: true, sort_order }));
+    return route.fulfill({ response, json: rows.map((row) => ({ ...row, guest_types_enabled: false, room_guest_pricing: groups, room_options: services })) });
+  });
+  await session!.stubWrite("PATCH", /\/rest\/v1\/room_(guest_pricing|options)\?/, () => ({ status: 204 }));
+  await session!.stubWrite("POST", /\/api\/history-log$/, () => ({ body: { ok: true } }));
+  await session!.stubWrite("POST", /\/api\/host\/refresh-guest-pages$/, () => ({ body: { success: true } }));
+  await openFirstHouse(page);
+  const order = () => page.locator("[id^=row-tier-e2e]").evaluateAll((rows) => rows.map((row) => row.id.replace("row-tier-e2e-", "")));
+  expect(await order()).toEqual(["two", "three", "four"]);
+
+  const up = page.getByRole("button", { name: `${R.moveUp}: ผู้ใหญ่ 4`, exact: true });
+  await up.click();
+  expect(await order()).toEqual(["two", "four", "three"]);
+  // The arrow travels with its group and keeps the focus, so the keyboard can go on.
+  await expect(up).toBeFocused();
+  await page.keyboard.press("Enter");
+  expect(await order()).toEqual(["four", "two", "three"]);
+  await expect(up).toBeFocused();
+  await expect(up).toHaveAttribute("aria-disabled", "true");
+  await expect.poll(() => session!.writes.filter((w) => w.key.endsWith("/room_guest_pricing")).map((w) => (w.body as { sort_order: number }).sort_order)).toEqual([1, 2, 0, 1]);
+
+  await page.getByRole("button", { name: `${R.moveDown}: Tea`, exact: true }).click();
+  await expect(page.locator("[id^=row-option-e2e]").first()).toHaveAttribute("id", "row-option-e2e-BBQ");
+  await expect.poll(() => session!.writes.filter((w) => w.key.endsWith("/room_options")).length).toBe(2);
   expect(session!.blockedWrites).toEqual([]);
 });
 

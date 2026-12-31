@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { BLANK, arranged, clashingSeason, columnsOf, copiesFor, draftOf, nextOrder, pickDay, problems, whenText, type Draft, type House } from "./houses";
+import { guestTypesOf } from "@/lib/guest-pricing";
+import { GUEST_TYPES } from "../../../../test/fixtures/db";
+import { BLANK, arranged, clashingSeason, columnsOf, copiesFor, copyKinds, countersFor, draftOf, exampleParties, moved, nextOrder, pickDay, problems, whenText, type Draft, type House } from "./houses";
 
 const audit = { created_at: "2026-01-01T00:00:00Z", created_by: "x", updated_at: "2026-01-01T00:00:00Z", updated_by: "x" };
 const row = { ...audit, room_id: "r1" };
 const season = (id: string, start_date: string, end_date: string) => ({ ...row, id, name: id, start_date, end_date, price_per_night: 1800 });
 const HOUSE: House = {
   ...audit, id: "r1", homestay_id: "hs", name: "Baan", description: null, price_per_night: 1500, max_guests: 4, quantity: 1, images: ["a.jpg"], is_active: true,
+  guest_types_enabled: false, included_guests: null, adult_max: null, adult_extra_price: null, child_max: null, child_max_age: null, child_extra_price: null,
+  infant_max: null, infant_max_age: null, infant_extra_price: null,
   room_seasonal_prices: [season("high", "2026-11-01", "2027-02-28")],
   room_special_prices: [
     { ...row, id: "we", name: "Weekend", rule_type: "weekday", weekdays: [5, 6], dates: [], start_date: "2026-12-01", end_date: null, surcharge: 300, is_active: true, sort_order: 4 },
@@ -106,11 +110,113 @@ describe("columnsOf", () => {
   });
 });
 
+describe("adults and children apart", () => {
+  const counters = { kind: "counters", id: null } as const;
+  const HOLDS = { ...HOUSE, ...GUEST_TYPES };
+  const typed = (patch: Partial<Draft> = {}, house: House = HOLDS): Draft => ({ ...draftOf(house, counters), counted: true, ...patch });
+
+  it("starts from the house: its price covers two when it has groups, everyone when it has none", () => {
+    expect(draftOf(HOUSE, counters)).toMatchObject({
+      counted: false, kids: "one", guests: "4", included: "2", adultMax: "4", adultPrice: "", childMax: "3", childPrice: "", childAge: "12", infantMax: "2", infantAge: "3",
+    });
+    expect(draftOf({ ...HOUSE, room_guest_pricing: [] }, counters)).toMatchObject({ included: "4" });
+    expect(draftOf({ ...HOUSE, max_guests: 1 }, counters)).toMatchObject({ included: "1", adultMax: "1", childMax: "1" });
+  });
+
+  it("asks a house with groups for its extra prices before the first save; 0 will do", () => {
+    expect(problems(typed({}, HOUSE), counters, HOUSE)).toEqual({ adultPrice: "errorExtraPrice", childPrice: "errorExtraPrice" });
+    expect(problems(typed({ adultPrice: "0", childPrice: "0" }, HOUSE), counters, HOUSE)).toEqual({});
+    // Nobody pays extra when the price covers everyone, so nothing is asked and nothing is charged.
+    const all = typed({ included: "4" }, HOUSE);
+    expect(problems(all, counters, HOUSE)).toEqual({});
+    expect(columnsOf(all, "counters")).toMatchObject({ included_guests: 4, adult_extra_price: 0, child_extra_price: 0 });
+  });
+
+  it("opens and saves a house's own numbers unchanged", () => {
+    expect(problems(typed(), counters, HOLDS)).toEqual({});
+    expect(columnsOf(typed(), "counters")).toEqual(GUEST_TYPES);
+  });
+
+  it("drops the types the host does not take", () => {
+    expect(columnsOf(typed({ kids: "one" }), "counters")).toMatchObject({ child_max: 3, infant_max: null, infant_max_age: null, infant_extra_price: null });
+    expect(columnsOf(typed({ kids: "none", adultMax: "6" }), "counters")).toMatchObject({ child_max: null, child_max_age: null, child_extra_price: null, infant_max: null });
+    expect(draftOf({ ...HOLDS, child_max: null, infant_max: null }, counters).kids).toBe("none");
+  });
+
+  it("switched off, writes the switch only, whatever else was typed", () => {
+    const off = typed({ counted: false, guests: "", adultPrice: "" });
+    expect(problems(off, counters, HOLDS)).toEqual({});
+    expect(columnsOf(off, "counters")).toEqual({ guest_types_enabled: false });
+  });
+
+  it.each<[string, Partial<Draft>, object]>([
+    ["a house limit the types cannot reach", { guests: "12" }, { guests: "errorTypesHold" }],
+    ["a type over the house's limit", { guests: "3", adultMax: "4" }, { adultMax: "errorTypeMax" }],
+    ["a price covering more than the house holds", { included: "7" }, { included: "errorIncluded" }],
+    ["empty numbers", { guests: "", included: "0", adultMax: "" }, { guests: "errorGuests", included: "errorGuests", adultMax: "errorGuests" }],
+    ["a negative price", { adultPrice: "-1" }, { adultPrice: "errorExtraPrice" }],
+    ["young children as old as the older ones", { infantAge: "12" }, { infantAge: "errorInfantOlder" }],
+    ["no ages", { childAge: "", infantAge: "" }, { childAge: "errorChildAge", infantAge: "errorInfantAge" }],
+    ["an age the database refuses", { childAge: "18" }, { childAge: "errorAgeMax" }],
+  ])("refuses %s", (_, patch, found) => {
+    expect(problems(typed(patch), counters, HOLDS)).toEqual(found);
+  });
+
+  it("ignores a type that is not on screen", () => {
+    expect(problems(typed({ kids: "one", infantMax: "", infantAge: "99" }), counters, HOLDS)).toEqual({});
+  });
+
+  it("shows the parties worth checking, each once", () => {
+    const shown = (over = {}) => exampleParties(guestTypesOf({ ...GUEST_TYPES, ...over })!, "th").map((p) => [p.label, p.surchargePerNight]);
+    expect(shown()).toEqual([
+      ["ผู้ใหญ่ 2", 0], ["ผู้ใหญ่ 3", 300], ["ผู้ใหญ่ 2 เด็กโต 1", 150], ["ผู้ใหญ่ 2 เด็กเล็ก 1", 0], ["ผู้ใหญ่ 4 เด็กโต 2", 900],
+    ]);
+    expect(shown({ max_guests: 2, child_max: null, infant_max: null })).toEqual([["ผู้ใหญ่ 2", 0]]);
+  });
+
+  it("offers the counters for copying in place of the hidden groups", () => {
+    expect(copyKinds(HOUSE)).toEqual(["season", "special", "tier", "option"]);
+    expect(copyKinds(HOLDS)).toEqual(["season", "special", "counters", "option"]);
+    expect(copyKinds({ ...HOLDS, room_guest_pricing: [] })).toContain("counters");
+  });
+
+  it("copies the counters without the house's own maximum", () => {
+    const { max_guests, ...counted } = GUEST_TYPES;
+    expect(countersFor(HOLDS, { max_guests })).toEqual(counted);
+    // A smaller house cuts the limits to fit; its price still covers two.
+    expect(countersFor(HOLDS, { max_guests: 3 })).toEqual({ ...counted, adult_max: 3, child_max: 3, infant_max: 2 });
+    expect(countersFor(HOLDS, { max_guests: 1 })).toMatchObject({ included_guests: 1, adult_max: 1, child_max: 1, infant_max: 1 });
+    // A bigger one keeps a type's own limit, but a limit as high as the whole house stays as high as the whole house.
+    expect(countersFor(HOLDS, { max_guests: 10 })).toEqual(counted);
+    expect(countersFor({ ...HOLDS, included_guests: 6, adult_max: 6 }, { max_guests: 10 })).toMatchObject({ included_guests: 10, adult_max: 10, child_max: 3 });
+  });
+
+  it("copies the types the host does not take as not taken", () => {
+    expect(countersFor({ ...HOLDS, infant_max: null, infant_max_age: null, infant_extra_price: null }, { max_guests: 4 })).toMatchObject({ child_max: 3, infant_max: null, infant_max_age: null });
+  });
+});
+
 describe("nextOrder", () => {
   it("goes after the last item even when an earlier one was deleted", () => {
     expect(nextOrder(HOUSE, "special")).toEqual({ sort_order: 5 });
     expect(nextOrder({ ...HOUSE, room_options: [] }, "option")).toEqual({ sort_order: 0 });
     expect(nextOrder(HOUSE, "season")).toEqual({});
+  });
+});
+
+describe("moved", () => {
+  const group = (id: string, sort_order: number) => ({ ...HOUSE.room_guest_pricing[0], id, sort_order });
+  const places = (rows: { id: string; sort_order: number }[]) => rows.map((r) => [r.id, r.sort_order]);
+
+  it("moves one group a place up or down", () => {
+    const groups = [group("two", 0), group("three", 1), group("four", 2)];
+    expect(places(moved(groups, "four", -1))).toEqual([["two", 0], ["four", 1], ["three", 2]]);
+    expect(places(moved(groups, "two", 1))).toEqual([["three", 0], ["two", 1], ["four", 2]]);
+    expect(places(groups)).toEqual([["two", 0], ["three", 1], ["four", 2]]);
+  });
+
+  it("gives every group its own number, also when older ones share one", () => {
+    expect(places(moved([group("two", 0), group("three", 0), group("four", 7)], "three", -1))).toEqual([["three", 0], ["two", 1], ["four", 2]]);
   });
 });
 

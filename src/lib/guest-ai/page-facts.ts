@@ -1,5 +1,6 @@
 import { calculateTotalPrice, type SeasonEntry, type SpecialPriceEntry } from "@/lib/calculate-price";
 import { freeUnitsForStay } from "@/lib/booking-dates";
+import { guestTypesOf, type GuestTypeColumns, type GuestTypes } from "@/lib/guest-pricing";
 
 /**
  * What the booking page shows a guest, summed up for the assistant (owner, 2026-11-19: everything
@@ -105,17 +106,21 @@ export function priceCalendarFacts(
 
 /**
  * A house's active add-ons and guest-count surcharges as short lines (charged per night, as
- * booking-pricing charges them). A group size that costs nothing extra is left out.
+ * booking-pricing charges them). A group size that costs nothing extra is left out. A house that
+ * counts adults and children apart gives its limits and extra prices instead: guests cannot pick its groups.
  */
-export function extrasFacts(room: {
-  room_options?: { name: string; price: number; pricing_type: "per_night" | "per_time"; is_active: boolean }[] | null;
-  room_guest_pricing?: { adults: number; children: number; detail: string | null; surcharge: number; is_active: boolean }[] | null;
-}): { add_ons: string[]; guest_surcharges: string[] } {
+export function extrasFacts(
+  room: {
+    room_options?: { name: string; price: number; pricing_type: "per_night" | "per_time"; is_active: boolean }[] | null;
+    room_guest_pricing?: { adults: number; children: number; detail: string | null; surcharge: number; is_active: boolean }[] | null;
+  } & (GuestTypeColumns | { guest_types_enabled?: undefined }),
+): { add_ons: string[]; guest_surcharges: string[] } {
+  const counters = room.guest_types_enabled ? guestTypesOf(room) : null;
   return {
     add_ons: (room.room_options ?? [])
       .filter((o) => o.is_active)
       .map((o) => `${o.name}: ${o.price} baht ${o.pricing_type === "per_time" ? "once per stay" : "per night"}`),
-    guest_surcharges: (room.room_guest_pricing ?? [])
+    guest_surcharges: counters ? counterFacts(counters) : (room.room_guest_pricing ?? [])
       .filter((g) => g.is_active && g.surcharge > 0)
       .sort((a, b) => a.adults + a.children - (b.adults + b.children))
       .map(
@@ -123,6 +128,20 @@ export function extrasFacts(room: {
           `${g.adults} adults${g.children ? ` + ${g.children} children` : ""}${g.detail ? ` ${g.detail}` : ""}: +${g.surcharge} baht per night`,
       ),
   };
+}
+
+function counterFacts({ total, included, types }: GuestTypes): string[] {
+  const names = { adults: "adults", children: types.length === 3 ? "older children" : "children", infants: "young children" };
+  const ages = ({ from, to }: GuestTypes["types"][number]) =>
+    to === null ? (from === null ? "" : ` (age ${from} and over)`) : from === null ? ` (up to age ${to})` : ` (age ${from}-${to})`;
+  return [
+    `the house price covers ${included} guests${included < total && types.length > 1 ? ", adults counted first" : ""}`,
+    ...types.map(
+      (type) =>
+        `${names[type.key]}${ages(type)}: ${included < total ? (type.price > 0 ? `+${type.price} baht per night for each one beyond that, ` : "no extra charge, ") : ""}${type.max} at most`,
+    ),
+    ...(types.length === 1 ? ["children are not accepted"] : []),
+  ];
 }
 
 /**

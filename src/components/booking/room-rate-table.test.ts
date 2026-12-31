@@ -37,6 +37,14 @@ describe("RoomRateTable", () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  it("lists special days in the host's order, without touching the list prices are worked out from", () => {
+    const special = (id: string, sort_order: number) => ({ id, name: id, surcharge: 100, sort_order }) as RoomSpecialPrice;
+    const specialPrices = [special("songkran", 1), special("weekend", 0)];
+    act(() => root.render(createElement(RoomRateTable, { room, seasonalPrices: [], specialPrices })));
+    expect(container.textContent!.indexOf("weekend")).toBeLessThan(container.textContent!.indexOf("songkran"));
+    expect(specialPrices.map((s) => s.id)).toEqual(["songkran", "weekend"]);
+  });
+
   it("leaves out a season that has already ended, and keeps one ending today", () => {
     act(() =>
       root.render(

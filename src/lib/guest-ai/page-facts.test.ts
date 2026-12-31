@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { availabilityFacts, bookingTermsFacts, extrasFacts, priceCalendarFacts, reviewFacts, shareExtras } from "./page-facts";
+import { GUEST_TYPES } from "../../../test/fixtures/db";
 
 const TODAY = "2026-11-19"; // a Thursday
 
@@ -87,6 +88,22 @@ describe("extrasFacts", () => {
       // The free group size is left out.
       guest_surcharges: ["2 adults + 1 children (เด็กอายุเกิน 12 ปี): +100 baht per night", "3 adults: +200 baht per night"],
     });
+  });
+
+  it("quotes the counters, not the hidden groups, when a house counts adults and children apart", () => {
+    const facts = (over = {}) =>
+      extrasFacts({ ...GUEST_TYPES, ...over, room_guest_pricing: [{ adults: 3, children: 0, detail: null, surcharge: 999, is_active: true }] }).guest_surcharges;
+    expect(facts()).toEqual([
+      "the house price covers 2 guests, adults counted first",
+      "adults (age 13 and over): +300 baht per night for each one beyond that, 4 at most",
+      "older children (age 4-12): +150 baht per night for each one beyond that, 3 at most",
+      "young children (up to age 3): no extra charge, 2 at most",
+    ]);
+    expect(facts({ included_guests: 6, child_max: null, infant_max: null })).toEqual([
+      "the house price covers 6 guests", "adults: 4 at most", "children are not accepted",
+    ]);
+    // Switched off again, the groups are back.
+    expect(facts({ guest_types_enabled: false })).toEqual(["3 adults: +999 baht per night"]);
   });
 
   it("copes with a house that has none", () => {

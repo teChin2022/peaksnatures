@@ -24,6 +24,7 @@ const input = (over: Partial<BookingRequestInput> = {}): BookingRequestInput => 
   checkOut: "2026-01-14",
   lines: [line("room-a")],
   lineGross: () => 2000,
+  stepperGuests: (l) => l.numGuests,
   optionsForLine: (ids) => ids.map((id) => ({ id, name: `Option ${id}`, price: 100 })),
   totalPrice: 2000,
   paymentType: "full",
@@ -149,6 +150,23 @@ describe("buildBookingRequest", () => {
       const body = wire(buildBookingRequest(input({ slip: quick, paymentType: "deposit", paymentAmount: 500 })));
       expect(body).toMatchObject({ payment_type: "deposit", amount_paid: 500 });
     });
+  });
+
+  // Until 2026-12-31 the total went out and the server added the ticked groups to it again: 2 + ผู้ใหญ่ 3 was saved as 8.
+  it("sends the guests picked with +/-, without the ticked groups the server adds itself", () => {
+    const party = line("room-a", { numGuests: 5, tierIds: ["t1"] });
+    const stepperGuests = () => 2;
+    expect(wire(buildBookingRequest(input({ lines: [party], stepperGuests })))).toMatchObject({ num_guests: 2, guest_pricing_ids: ["t1"] });
+    expect(wire(buildBookingRequest(input({ lines: [party, party], stepperGuests }))).items).toMatchObject([{ num_guests: 2 }, { num_guests: 2 }]);
+  });
+
+  it("sends the counts of a house that counts adults and children apart, and none for the others", () => {
+    const counts = { adults: 2, children: 1, infants: 1 };
+    const party = { ...line("room-a", { numGuests: 4 }), counts };
+    expect(wire(buildBookingRequest(input({ lines: [party] })))).toMatchObject({ num_guests: 4, guest_counts: counts });
+    const { items } = wire(buildBookingRequest(input({ lines: [party, line("room-b")] })));
+    expect(items[0].guest_counts).toEqual(counts);
+    expect(items[1]).not.toHaveProperty("guest_counts");
   });
 
   it("never marks a normal booking as quick", () => {
