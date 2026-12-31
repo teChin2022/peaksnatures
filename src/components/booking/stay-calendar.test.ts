@@ -102,8 +102,9 @@ describe("booked nights", () => {
     // Taken in one house only, whichever house it is.
     expect(says("2026-12-25")).toMatch(/, dayPartly$/);
     expect(says("2026-12-28")).toMatch(/, dayPartly$/);
-    expect(day("2026-12-25").innerHTML).toContain("after:bg-amber-700");
+    expect(day("2026-12-25").innerHTML).toContain(" bg-amber-100");
     expect(says("2026-12-26")).toMatch(/, dayFree$/);
+    expect(day("2026-12-26").innerHTML).not.toContain("amber");
   });
 
   it("can't start a stay, but one may end on them: the guest leaves in the morning", () => {
