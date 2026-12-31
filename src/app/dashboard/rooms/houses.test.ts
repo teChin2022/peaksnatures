@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { guestTypesOf } from "@/lib/guest-pricing";
 import { GUEST_TYPES } from "../../../../test/fixtures/db";
-import { BLANK, arranged, clashingSeason, columnsOf, copiesFor, copyKinds, draftOf, exampleParties, nextOrder, pickDay, problems, whenText, type Draft, type House } from "./houses";
+import { BLANK, arranged, clashingSeason, columnsOf, copiesFor, copyKinds, draftOf, exampleParties, moved, nextOrder, pickDay, problems, whenText, type Draft, type House } from "./houses";
 
 const audit = { created_at: "2026-01-01T00:00:00Z", created_by: "x", updated_at: "2026-01-01T00:00:00Z", updated_by: "x" };
 const row = { ...audit, room_id: "r1" };
@@ -185,6 +185,22 @@ describe("nextOrder", () => {
     expect(nextOrder(HOUSE, "special")).toEqual({ sort_order: 5 });
     expect(nextOrder({ ...HOUSE, room_options: [] }, "option")).toEqual({ sort_order: 0 });
     expect(nextOrder(HOUSE, "season")).toEqual({});
+  });
+});
+
+describe("moved", () => {
+  const group = (id: string, sort_order: number) => ({ ...HOUSE.room_guest_pricing[0], id, sort_order });
+  const places = (rows: { id: string; sort_order: number }[]) => rows.map((r) => [r.id, r.sort_order]);
+
+  it("moves one group a place up or down", () => {
+    const groups = [group("two", 0), group("three", 1), group("four", 2)];
+    expect(places(moved(groups, "four", -1))).toEqual([["two", 0], ["four", 1], ["three", 2]]);
+    expect(places(moved(groups, "two", 1))).toEqual([["three", 0], ["two", 1], ["four", 2]]);
+    expect(places(groups)).toEqual([["two", 0], ["three", 1], ["four", 2]]);
+  });
+
+  it("gives every group its own number, also when older ones share one", () => {
+    expect(places(moved([group("two", 0), group("three", 0), group("four", 7)], "three", -1))).toEqual([["three", 0], ["two", 1], ["four", 2]]);
   });
 });
 

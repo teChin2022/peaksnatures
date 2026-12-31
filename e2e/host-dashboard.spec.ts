@@ -335,6 +335,41 @@ test("houses: counting adults and children apart asks for the extra prices, then
   expect(session!.blockedWrites).toEqual([]);
 });
 
+test("houses: a guest group and a service move with their arrows, and the new order is saved at once", async ({ page }) => {
+  const R = T.dashboardRooms;
+  const group = (id: string, adults: number, surcharge: number, sort_order: number) => ({ id, adults, children: 0, detail: null, surcharge, is_active: true, sort_order });
+  await page.route(/\/rest\/v1\/rooms\?/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const rows = (await response.json()) as object[];
+    const groups = [group("e2e-two", 2, 0, 0), group("e2e-three", 3, 300, 1), group("e2e-four", 4, 600, 2)];
+    const services = ["Tea", "BBQ"].map((name, sort_order) => ({ id: `e2e-${name}`, name, price: 100, pricing_type: "per_night", is_active: true, sort_order }));
+    return route.fulfill({ response, json: rows.map((row) => ({ ...row, guest_types_enabled: false, room_guest_pricing: groups, room_options: services })) });
+  });
+  await session!.stubWrite("PATCH", /\/rest\/v1\/room_(guest_pricing|options)\?/, () => ({ status: 204 }));
+  await session!.stubWrite("POST", /\/api\/history-log$/, () => ({ body: { ok: true } }));
+  await session!.stubWrite("POST", /\/api\/host\/refresh-guest-pages$/, () => ({ body: { success: true } }));
+  await openFirstHouse(page);
+  const order = () => page.locator("[id^=row-tier-e2e]").evaluateAll((rows) => rows.map((row) => row.id.replace("row-tier-e2e-", "")));
+  expect(await order()).toEqual(["two", "three", "four"]);
+
+  const up = page.getByRole("button", { name: `${R.moveUp}: ผู้ใหญ่ 4`, exact: true });
+  await up.click();
+  expect(await order()).toEqual(["two", "four", "three"]);
+  // The arrow travels with its group and keeps the focus, so the keyboard can go on.
+  await expect(up).toBeFocused();
+  await page.keyboard.press("Enter");
+  expect(await order()).toEqual(["four", "two", "three"]);
+  await expect(up).toBeFocused();
+  await expect(up).toHaveAttribute("aria-disabled", "true");
+  await expect.poll(() => session!.writes.filter((w) => w.key.endsWith("/room_guest_pricing")).map((w) => (w.body as { sort_order: number }).sort_order)).toEqual([1, 2, 0, 1]);
+
+  await page.getByRole("button", { name: `${R.moveDown}: Tea`, exact: true }).click();
+  await expect(page.locator("[id^=row-option-e2e]").first()).toHaveAttribute("id", "row-option-e2e-BBQ");
+  await expect.poll(() => session!.writes.filter((w) => w.key.endsWith("/room_options")).length).toBe(2);
+  expect(session!.blockedWrites).toEqual([]);
+});
+
 test("bookings: search finds a booking by its code, and filters run on the server", async ({ page }) => {
   // A filter PostgREST cannot parse comes back 400 and shows as "no results": catch it here.
   const failed: string[] = [];

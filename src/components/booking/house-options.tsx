@@ -25,11 +25,15 @@ import type { Room } from "@/types/database";
 const tiersOf = (catalog: BookingCatalog, roomId: string) =>
   catalog.guestPricing.filter((g) => g.room_id === roomId).sort((a, b) => a.sort_order - b.sort_order);
 
+/** A house's extra services, in the host's order. */
+export const optionsOf = (catalog: BookingCatalog, roomId: string) =>
+  catalog.roomOptions.filter((o) => o.room_id === roomId).sort((a, b) => a.sort_order - b.sort_order);
+
 /** What a house can be set to: its guests, by type or by group, and add-ons. Its groups stay hidden while it counts by type. */
 export function houseChoices(catalog: BookingCatalog, room: Room) {
   const types = guestTypesOf(room);
   const tiers = types ? [] : tiersOf(catalog, room.id);
-  const options = catalog.roomOptions.filter((o) => o.room_id === room.id);
+  const options = optionsOf(catalog, room.id);
   return { types, tiers, options, any: !!types || tiers.length > 0 || options.length > 0 || room.max_guests > 1 };
 }
 

@@ -44,6 +44,13 @@ describe("HouseOptions", () => {
     expect(page.cart.subtotal).toBe((1500 + 800) * 2);
   });
 
+  it("lists the groups in the host's order, and starts on the first at the normal price", () => {
+    const at = (sort_order: number, group: ReturnType<typeof tier>) => ({ ...group, sort_order });
+    show({ guestPricing: [at(2, tier("base", "a", 0, 2)), at(0, tier("four", "a", 800, 4)), at(1, tier("kid", "a", 0, 2, 1))] });
+    expect(inputs("radio").map((i) => i.closest("label")!.textContent)).toEqual([expect.stringContaining("ผู้ใหญ่ 4"), expect.stringContaining("เด็ก 1"), expect.stringMatching(/^ผู้ใหญ่ 2฿/)]);
+    expect(line()).toMatchObject({ tierIds: ["kid"], numGuests: 3 });
+  });
+
   it("without one: a stepper sets the party, within the house's limit, and groups stack on top of it", () => {
     show({ guestPricing: [tier("kid", "a", 200, 0, 1), tier("extra", "a", 500, 1)] });
     expect(line().numGuests).toBe(2);
@@ -60,6 +67,12 @@ describe("HouseOptions", () => {
     for (let i = 0; i < 3; i += 1) page.click(page.button("decrease"));
     expect(page.button("decrease")!.disabled).toBe(true);
     expect(line().numGuests).toBe(2);
+  });
+
+  it("lists the add-ons in the host's order", () => {
+    const at = (sort_order: number, id: string) => ({ ...option(id, "a", 300), sort_order });
+    show({ roomOptions: [at(2, "bbq"), at(0, "van"), at(1, "tea")] });
+    expect(inputs("checkbox").map((i) => i.closest("label")!.textContent)).toEqual(["van", "tea", "bbq"].map((id) => expect.stringContaining(`Option ${id}`)));
   });
 
   it("add-ons: per night or per stay, each worded so", () => {

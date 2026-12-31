@@ -301,6 +301,17 @@ export function nextOrder(house: House, kind: ListKind) {
   return kind === "season" ? {} : { sort_order: Math.max(-1, ...house[LISTS[kind]].map((row) => row.sort_order)) + 1 };
 }
 
+/** The lists a host puts in order. Seasons go by their dates. */
+export type OrderedKind = Exclude<ListKind, "season">;
+
+/** A list after one row moves a place up (-1) or down (1), numbered from 0 again: older rows can share a number. */
+export function moved<T extends { id: string; sort_order: number }>(rows: T[], id: string, by: -1 | 1): T[] {
+  const from = rows.findIndex((row) => row.id === id);
+  const next = [...rows];
+  next.splice(from + by, 0, ...next.splice(from, 1));
+  return next.map((row, i) => ({ ...row, sort_order: i }));
+}
+
 const COPIED: Record<ListKind, readonly string[]> = {
   season: ["name", "start_date", "end_date", "price_per_night"],
   special: ["name", "rule_type", "weekdays", "dates", "start_date", "end_date", "surcharge", "is_active"],

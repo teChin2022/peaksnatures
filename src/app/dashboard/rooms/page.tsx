@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { toast } from "sonner";
-import { ArrowLeft, BedDouble, ChevronRight, Copy, ImageIcon, Loader2, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, BedDouble, ChevronRight, Copy, ImageIcon, Loader2, Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { billingTodayStr } from "@/lib/billing-dates";
 import { compressImage, PHOTO_OPTIONS } from "@/lib/compress-image";
@@ -19,7 +19,7 @@ import { cardPrice, seasonOn } from "@/lib/room-rates";
 import { createClient } from "@/lib/supabase/client";
 import { useBackToClose } from "@/hooks/use-back-to-close";
 import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
-import { AskDialog, CARD, EditPanel, PHONE_SCREEN, PILL_BUTTON, PRIMARY, SWITCH } from "@/components/dashboard/edit-panel";
+import { AskDialog, CARD, EditPanel, FOCUS, PHONE_SCREEN, PILL_BUTTON, PRIMARY, SWITCH } from "@/components/dashboard/edit-panel";
 import { ErrorView } from "@/components/error-view";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,8 +27,8 @@ import { Switch } from "@/components/ui/switch";
 import { CopyDialog } from "./copy-dialog";
 import { HouseForm, MAX_PHOTOS, NewHouseFields } from "./house-forms";
 import {
-  BLANK, LISTS, arranged, columnsOf, copiesFor, copyKinds, draftOf, isList, nextOrder, oldPrice, problems, whenText,
-  type Draft, type House, type ListKind, type Problems, type Target,
+  BLANK, LISTS, arranged, columnsOf, copiesFor, copyKinds, draftOf, isList, moved, nextOrder, oldPrice, problems, whenText,
+  type Draft, type House, type ListKind, type OrderedKind, type Problems, type Target,
 } from "./houses";
 
 const PHOTOS: Target = { kind: "photos", id: null };
@@ -105,6 +105,28 @@ function Row({ target, current, title, note, tone, amount, onOpen }: {
       <span className={cn("whitespace-nowrap tabular-nums", past ? "text-earth-600" : "font-semibold text-earth-900", current && "lg:text-brand")}>{amount}</span>
       <ChevronRight className="h-4 w-4 text-earth-600" aria-hidden />
     </button>
+  );
+}
+
+/** Up and down for one line of a list. At an end the button stays focusable, so a keyboard host is not thrown out of the list. */
+function MoveButtons({ name, first, last, onMove }: { name: string; first: boolean; last: boolean; onMove: (by: -1 | 1) => void }) {
+  const t = useTranslations("dashboardRooms");
+  const button = (by: -1 | 1, end: boolean) => (
+    <button
+      type="button"
+      aria-label={`${t(by < 0 ? "moveUp" : "moveDown")}: ${name}`}
+      aria-disabled={end}
+      onClick={() => !end && onMove(by)}
+      className={cn("grid h-11 w-10 cursor-pointer place-items-center rounded-full text-earth-700 hover:bg-earth-100 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent lg:h-9 lg:w-9", FOCUS)}
+    >
+      {by < 0 ? <ArrowUp className="h-[18px] w-[18px]" aria-hidden /> : <ArrowDown className="h-[18px] w-[18px]" aria-hidden />}
+    </button>
+  );
+  return (
+    <span className="flex shrink-0">
+      {button(-1, first)}
+      {button(1, last)}
+    </span>
   );
 }
 
@@ -215,6 +237,11 @@ export default function RoomsPage() {
   // Counts the drafts: a new one gives the form a fresh start, and an upload begun for an older one is dropped.
   const [session, setSession] = useState(0);
   const sessionRef = useRef(0);
+  /** The new places of moved rows, by id, until they are written. */
+  const placesToSave = useRef(new Map<string, { kind: OrderedKind; sort_order: number }>());
+  const savingPlaces = useRef(false);
+  /** Where a row moved to, for screen readers. */
+  const [movedTo, setMovedTo] = useState("");
   /** The element to focus once what was just asked for is on screen. */
   const focusNext = useRef<string | null>(null);
 
@@ -474,6 +501,45 @@ export default function RoomsPage() {
     if (kind !== "tier") return at[LISTS[kind]].find((row) => row.id === id)?.name ?? "";
     const tier = at.room_guest_pricing.find((row) => row.id === id);
     return tier ? composeTierLabel({ ...tier, detail: null }, locale) : "";
+  };
+
+  /** Moves a row of a list one place. Saves at once; taps made while that runs are written right after it. */
+  const moveItem = async (at: House, kind: OrderedKind, id: string, by: -1 | 1) => {
+    if (!account?.homestayId) return;
+    const list: { id: string; sort_order: number }[] = at[LISTS[kind]];
+    const before = new Map(list.map((row) => [row.id, row.sort_order]));
+    const rows = moved(list, id, by);
+    setHouses((prev) => prev.map((h) => (h.id === at.id ? { ...h, [LISTS[kind]]: rows } : h)));
+    setMovedTo(t("movedTo", { name: itemName(at, kind, id), place: rows.findIndex((row) => row.id === id) + 1, count: rows.length }));
+    for (const row of rows) if (row.sort_order !== before.get(row.id)) placesToSave.current.set(row.id, { kind, sort_order: row.sort_order });
+    if (savingPlaces.current) return;
+
+    savingPlaces.current = true;
+    try {
+      const supabase = createClient();
+      const written = new Set<OrderedKind>();
+      while (placesToSave.current.size > 0) {
+        const places = [...placesToSave.current];
+        placesToSave.current.clear();
+        const results = await Promise.all(
+          places.map(([row, { kind: of, sort_order }]) => supabase.from(LISTS[of]).update({ sort_order, updated_by: account.by } as never).eq("id", row)),
+        );
+        const failed = results.find((result) => result.error);
+        if (failed) throw failed.error;
+        places.forEach(([, place]) => written.add(place.kind));
+      }
+      refreshGuestPages();
+      for (const of of written) {
+        logClientEvent({ homestay_id: account.homestayId, entity_type: "room", entity_id: at.id, event_type: "ROOM_UPDATED", data: { name: at.name, section: `${of}s` } });
+      }
+    } catch (error) {
+      console.error("Move item error:", error);
+      placesToSave.current.clear();
+      toast.error(t("errorSave"));
+      await reload(account.homestayId); // some of it may be stored: show what is
+    } finally {
+      savingPlaces.current = false;
+    }
   };
 
   const deleteItem = (at: House, kind: ListKind, id: string) =>
@@ -789,6 +855,14 @@ export default function RoomsPage() {
   });
   const addRow = (kind: ListKind) => <AddRow {...row({ kind, id: null })} title={t(ADD[kind])} note={house[LISTS[kind]].length === 0 ? t(ADD_HINT[kind]) : undefined} />;
   const { kind, id } = target;
+  /** The rows of a list the host puts in order, each with its arrows when there is more than one. */
+  const orderedRows = (of: OrderedKind, lines: ({ id: string } & Pick<ComponentProps<typeof Row>, "title" | "note" | "tone" | "amount">)[], movable = true) =>
+    lines.map(({ id: lineId, ...line }, i) => (
+      <div key={lineId} className={cn("flex items-center", lineId === id && "lg:bg-brand-50")}>
+        <Row {...row({ kind: of, id: lineId })} {...line} />
+        {movable && lines.length > 1 && <MoveButtons name={line.title} first={i === 0} last={i === lines.length - 1} onMove={(by) => moveItem(house, of, lineId, by)} />}
+      </div>
+    ));
   const heading = !isList(kind) ? t(TITLES[kind]) : t(id === null ? ADD[kind] : EDIT[kind]);
 
   return (
@@ -823,6 +897,7 @@ export default function RoomsPage() {
         )}
       >
         <nav aria-label={t("sectionsOf", { name: house.name })} className={cn("space-y-5 lg:space-y-[18px]", phoneOpen && "max-lg:hidden")}>
+          <p role="status" className="sr-only">{movedTo}</p>
           <Group title={t("groupHouse")}>
             <Row
               {...row(PHOTOS)}
@@ -861,15 +936,12 @@ export default function RoomsPage() {
             {addRow("season")}
           </Group>
           <Group title={t(GROUP.special)} note={t("specialGroupNote")}>
-            {house.room_special_prices.map((s) => (
-              <Row
-                key={s.id}
-                {...row({ kind: "special", id: s.id })}
-                title={s.name}
-                note={s.rule_type === "date" && s.dates.length > 3 ? t("dayCount", { count: s.dates.length }) : whenText(s, locale)}
-                amount={`+${fmtTHB(s.surcharge)}`}
-              />
-            ))}
+            {orderedRows("special", house.room_special_prices.map((s) => ({
+              id: s.id,
+              title: s.name,
+              note: s.rule_type === "date" && s.dates.length > 3 ? t("dayCount", { count: s.dates.length }) : whenText(s, locale),
+              amount: `+${fmtTHB(s.surcharge)}`,
+            })))}
             {addRow("special")}
           </Group>
           <Group
@@ -882,28 +954,22 @@ export default function RoomsPage() {
               note={counters ? t("countersOn", { types: counters.types.map(({ key }) => guestTypeName(counters, key, locale)).join(locale === "en" ? ", " : " "), count: counters.total }) : t("countersOff")}
               tone={counters ? "now" : undefined}
             />
-            {house.room_guest_pricing.map((tier) => (
-              <Row
-                key={tier.id}
-                {...row({ kind: "tier", id: tier.id })}
-                title={itemName(house, "tier", tier.id)}
-                note={counters ? t("groupKept") : (tier.detail ?? undefined)}
-                tone={counters ? "past" : undefined}
-                amount={tier.surcharge === 0 ? t("normalPrice") : `+${fmtTHB(tier.surcharge)}`}
-              />
-            ))}
+            {orderedRows("tier", house.room_guest_pricing.map((tier) => ({
+              id: tier.id,
+              title: itemName(house, "tier", tier.id),
+              note: counters ? t("groupKept") : (tier.detail ?? undefined),
+              tone: counters ? "past" as const : undefined,
+              amount: tier.surcharge === 0 ? t("normalPrice") : `+${fmtTHB(tier.surcharge)}`,
+            })), !counters)}
             {!counters && addRow("tier")}
           </Group>
           <Group title={t(GROUP.option)}>
-            {house.room_options.map((option) => (
-              <Row
-                key={option.id}
-                {...row({ kind: "option", id: option.id })}
-                title={option.name}
-                note={t(option.pricing_type === "per_night" ? "pricingTypePerNight" : "pricingTypePerStay")}
-                amount={`+${fmtTHB(option.price)}`}
-              />
-            ))}
+            {orderedRows("option", house.room_options.map((option) => ({
+              id: option.id,
+              title: option.name,
+              note: t(option.pricing_type === "per_night" ? "pricingTypePerNight" : "pricingTypePerStay"),
+              amount: `+${fmtTHB(option.price)}`,
+            })))}
             {addRow("option")}
           </Group>
           <button
