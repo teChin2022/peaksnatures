@@ -158,6 +158,33 @@ describe("alertStrandedPayment", () => {
   });
 });
 
+describe("alertStoppedPayment", () => {
+  it.each([
+    ["wallet_below_zero" as const, "เหตุผล: wallet ติดลบ ต้องเติมให้ไม่ติดลบก่อน"],
+    ["unpaid_invoice" as const, "เหตุผล: มีใบแจ้งหนี้ค้างชำระ ต้องชำระก่อน"],
+  ])("says why (%s) and that the slip still works, once per host in 30 minutes", async (reason, why) => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://peaksnature.com");
+    const { alertStoppedPayment } = await load();
+    const stopped = { reason, hostName: "บ้านดอย", hostId: "host-1" };
+
+    await alertStoppedPayment(stopped);
+    await alertStoppedPayment(stopped);
+    await alertStoppedPayment({ ...stopped, hostId: "host-2" });
+
+    const texts = pushes().filter((p) => p.body.to === "U-a").map((p) => p.body.messages[0].text);
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toBe(
+      [
+        "[test] ⏳ โฮสต์ส่งสลิปเปิดใช้แผน Fixed Rate แล้ว แต่ยังเปิดให้ไม่ได้",
+        why,
+        "โฮสต์: บ้านดอย (host-1)",
+        "ยังไม่ได้ตรวจสลิป สลิปเดิมส่งซ้ำได้ภายใน 1 ชั่วโมงหลังโอน",
+        "🔗 https://peaksnature.com/admin/hosts/host-1",
+      ].join("\n"),
+    );
+  });
+});
+
 describe("notifyPlatformPayment", () => {
   const payment = {
     kind: "plan_activation" as const,

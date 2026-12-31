@@ -28,10 +28,12 @@ export function DateButton({ day, empty, invalid, ...button }: { day: string; em
 }
 
 /** One month, in the form itself. `picked` days are solid, the ones `between` them tinted. */
-export function MonthCalendar({ from, today, picked, between, footer, onPick }: {
+export function MonthCalendar({ from, today, last, picked, between, footer, onPick }: {
   /** The day whose month it opens on. */
   from: string;
   today: string;
+  /** The last day that can be picked; no later month opens. */
+  last?: string;
   picked: (day: string) => boolean;
   between?: (day: string) => boolean;
   /** Under the days. */
@@ -46,6 +48,8 @@ export function MonthCalendar({ from, today, picked, between, footer, onPick }: 
     <Calendar
       defaultMonth={parseISO(from || today)}
       today={parseISO(today)}
+      endMonth={last ? parseISO(last) : undefined}
+      disabled={last ? { after: parseISO(last) } : undefined}
       showOutsideDays={false}
       footer={footer}
       locale={locale === "th" ? thLocale : undefined}
@@ -60,6 +64,7 @@ export function MonthCalendar({ from, today, picked, between, footer, onPick }: 
       onDayClick={(d) => onPick(key(d))}
       classNames={{
         today: "[&_.day-btn]:font-bold [&_.day-btn]:underline [&_.day-btn]:underline-offset-4",
+        disabled: "[&_.day-btn]:cursor-not-allowed [&_.day-btn]:text-earth-600 [&_.day-btn]:opacity-55 [&_.day-btn]:hover:bg-transparent",
         range_middle: "bg-brand-50 [&_.day-btn]:text-brand-700 [&_.day-btn]:hover:bg-brand-100",
       }}
       className="max-w-84 rounded-[14px] border border-earth-200 bg-white px-2 pt-2 pb-2.5 [&_.day-btn]:rounded-[10px] lg:[&_.day-btn]:size-[38px]"

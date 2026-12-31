@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
-import { QUESTION_MAX } from "@/lib/guest-ai/limits";
+import { QUESTION_MAX, replyIsUnsafe } from "@/lib/guest-ai/limits";
 
 /**
  * The guest AI assistant's rules that do not depend on the model: what a guest
@@ -9,7 +9,7 @@ import { QUESTION_MAX } from "@/lib/guest-ai/limits";
  * needs live in limits.ts, so zod stays out of the browser bundle.
  */
 
-export { QUESTION_MAX };
+export { QUESTION_MAX, replyIsUnsafe };
 /** Replies a guest session may get before it needs a new one (and a new Turnstile). */
 export const SESSION_REPLY_CAP = 20;
 /** Lower when Turnstile could not be checked (Cloudflare unreachable): fail open, but small. */
@@ -122,24 +122,6 @@ export function cleanIntent(
 
   if (!check_in && guests === null && room_ids.length === 0) return null;
   return { check_in, check_out, guests, room_ids };
-}
-
-const URL_LIKE = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|co|th|me|io|ly|app|link|xyz|info)\b)/i;
-const LONG_NUMBER = /\d(?:[\s.-]?\d){8,}/g;
-
-/**
- * True when a reply must not reach the guest (security review F-03): any link,
- * or any long number (account, PromptPay, phone) other than the host's own
- * public phone. A guest told by the "homestay's assistant" to pay into an
- * account would believe it.
- */
-export function replyIsUnsafe(reply: string, allowedNumbers: string[]): boolean {
-  if (URL_LIKE.test(reply)) return true;
-  const allowed = new Set(allowedNumbers.map((n) => n.replace(/\D/g, "")).filter(Boolean));
-  for (const m of reply.match(LONG_NUMBER) ?? []) {
-    if (!allowed.has(m.replace(/\D/g, ""))) return true;
-  }
-  return false;
 }
 
 export const FALLBACK_REPLY = {

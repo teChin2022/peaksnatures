@@ -138,7 +138,10 @@ describe("POST /api/host/plan/switch", () => {
       await post({ plan_type: "fixed_rate", term_months: 6 });
       expect(hostUpdate(supabase)).toBeNull();
       expect(supabase.builderFor("hosts").insert).not.toHaveBeenCalled();
-      expect(supabase.calls.map((c) => c.table)).not.toContain("invoices");
+      // Read once, for an open invoice; never written.
+      expect(supabase.calls.filter((c) => c.table === "invoices")).toHaveLength(1);
+      expect(supabase.builderFor("invoices").insert).not.toHaveBeenCalled();
+      expect(supabase.rpc).not.toHaveBeenCalled();
       expect(h.afterCallbacks).toHaveLength(0);
     });
 
@@ -151,6 +154,16 @@ describe("POST /api/host/plan/switch", () => {
       expect(body).toMatchObject({ error: "PAYMENT_REQUIRED", amount: 581 });
     });
 
+    // An admin can move a host who owes an invoice off Fixed Rate. Nothing asked
+    // for it here, so they paid for a new term and the old invoice blocked it.
+    it.each(["commission", "free"])("demands an old unpaid invoice before quoting a host on %s", async (plan_type) => {
+      const supabase = mockClient({ plan_type }, { invoices: { data: [{ id: "inv-old", amount: 1500, due_date: "2026-08-01" }] } });
+      const { status, body } = await readJson(await post({ plan_type: "fixed_rate", term_months: 1 }));
+      expect(status).toBe(402);
+      expect(body).toEqual({ error: "UNPAID_INVOICE", invoice_id: "inv-old", amount: 1500, due_date: "2026-08-01" });
+      expect(supabase.builderFor("invoices").in).toHaveBeenCalledWith("status", ["pending", "overdue"]);
+    });
+
     it("refuses a term that is not configured", async () => {
       await expect(readJson(await post({ plan_type: "fixed_rate", term_months: 4 })))
         .resolves.toMatchObject({ status: 400 });
@@ -158,6 +171,12 @@ describe("POST /api/host/plan/switch", () => {
   });
 
   describe("switching to Commission", () => {
+    // An invoice closes bookings on Fixed Rate only, so it does not stand in the way here.
+    it("does not ask a Free host for an old invoice", async () => {
+      mockClient({ plan_type: "free" }, { invoices: { data: [{ id: "inv-old", amount: 1500, due_date: "2026-08-01" }] } });
+      await expect(readJson(await post({ plan_type: "commission" }))).resolves.toMatchObject({ status: 200 });
+    });
+
     it("applies immediately and clears the Fixed Rate term", async () => {
       const supabase = mockClient({
         plan_type: "fixed_rate",

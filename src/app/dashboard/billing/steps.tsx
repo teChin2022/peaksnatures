@@ -190,8 +190,8 @@ export function ToCommission({ data, busy, onBack, onSwitch }: { data: BillingDa
   );
 }
 
-/** What the same slip can still go through after: a lost connection, a check that failed, a bank that is slow to report. */
-const CAN_RESEND = ["network", "failed", "pending"];
+/** What the same slip can still go through after: a lost connection, a check that failed, a bank that is slow to report, a wallet topped up. */
+const CAN_RESEND = ["network", "failed", "pending", "wallet"];
 
 /** Why the slip was refused, and what to do with money already sent. */
 function Refused({ reason }: { reason: SlipErrorKey | "network" }) {
@@ -203,6 +203,7 @@ function Refused({ reason }: { reason: SlipErrorKey | "network" }) {
       <p>
         {t.rich(`slip_${reason}_next`, {
           mail: () => <a href={`mailto:${email}`} className="font-medium text-brand underline underline-offset-4">{email}</a>,
+          topup: (words) => <Link href={TOP_UP} className="font-medium text-brand underline underline-offset-4">{words}</Link>,
         })}
       </p>
     </div>

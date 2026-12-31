@@ -35,13 +35,20 @@ or `fixed_rate` (monthly, always billed upfront). Plan changes apply at once.
   only drains old rows; don't delete it until they have aged out.
 - To Commission: in place, wallet at least `LOW_WALLET_THRESHOLD` (฿300).
   Leaving Fixed Rate mid-term forfeits the rest, no refund (`forfeited_days` in
-  the audit log). To Fixed Rate: wallet at least ฿0 (`WALLET_NEGATIVE`); Fixed
-  Rate never collects a wallet debt.
+  the audit log). To Fixed Rate: wallet at least ฿0 (`WALLET_NEGATIVE`; Fixed
+  Rate never collects a wallet debt) and no open invoice (`UNPAID_INVOICE`),
+  from any plan: an admin can move a host who owes one to Commission or Free,
+  and it blocks them again the moment they are back on Fixed Rate.
+- `/plan/activate` prices off the Bangkok day of the transfer. In the hour after
+  midnight it also takes the day before's price, which is what the host was
+  shown, and the term then starts that day.
 - Platform payment routes (activate, wallet top-up, invoice pay) refuse
   everything they can **before** calling EasySlip, which flags a verified slip
   as a duplicate forever, so a later refusal strands a real transfer. Those are
   logged as `PLATFORM_PAYMENT_REJECTED` (with the transRef) for an admin to
-  settle by hand.
+  settle by hand. When `/plan/activate` refuses before that call because the
+  wallet or an invoice got in the way after the quote, it logs
+  `PLATFORM_PAYMENT_STOPPED` instead: that slip still works, so never settle it.
 
 ## The billing calendar (Asia/Bangkok)
 

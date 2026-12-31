@@ -51,6 +51,7 @@ describe("logSummary", () => {
     ["a host's own rate", E.RATE_OVERRIDE_CHANGED, { previous: { commission_pct_override: null, fixed_rate_override: 500 }, new: { commission_pct_override: 3, fixed_rate_override: 500 } }, null, "Commission: platform rate → 3%"],
     ["several platform settings", E.BILLING_CONFIG_UPDATED, { before: { quick_commission_pct: 4, promptpay_id: "081" }, after: { quick_commission_pct: 3, promptpay_id: "082" } }, null, "Quick booking commission: 4% → 3% and 1 more"],
     ["a payment of the wrong amount", E.PLATFORM_PAYMENT_REJECTED, { reason: "amount_mismatch", slip_amount: 1500, expected_amount: 2000 }, null, "Sent ฿1,500, expected ฿2,000"],
+    ["a payment stopped before the slip check", E.PLATFORM_PAYMENT_STOPPED, { reason: "wallet_below_zero", host_id: "h", term_months: 6 }, null, "Wallet below zero"],
     ["a payment refused for another reason", E.PLATFORM_PAYMENT_REJECTED, { reason: "slip_too_old", slip_amount: 2000, expected_amount: 2000 }, null, "฿2,000 · Slip too old"],
     ["a billing retry given up on", E.BILLING_RETRY_EXHAUSTED, { operation: "deduct_commission", attempts: 5 }, "Preecha", "Preecha · Commission, 5 tries"],
     ["a failed billing run", E.BILLING_RUN_FAILED, { error: "Connection timed out" }, null, "Connection timed out"],

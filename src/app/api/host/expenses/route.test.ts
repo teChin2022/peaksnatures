@@ -24,20 +24,32 @@ const del = (id = EXPENSE_ID) =>
 const patch = (body: unknown, id = EXPENSE_ID) =>
   PATCH(makeRequest(`/api/host/expenses/${id}`, { method: "PATCH", body }), { params: Promise.resolve({ id }) });
 
+const STAYS = [
+  { id: "b1", guest_name: "Somchai", check_in: "2026-11-28", check_out: "2026-11-30", booking_source: "guest", total_price: 30000, amount_paid: 15000, room: { name: "Riverside" } },
+  { id: "b2", guest_name: "Emma", check_in: "2026-11-02", check_out: "2026-11-03", booking_source: "phone", total_price: 18500, amount_paid: 18500, room: null },
+];
+
+/** Each table answers twice: the month asked for, then the one before it. */
 const withMonth = () =>
   signIn(mocks, {
     tables: {
       hosts: HOST,
       homestays: { data: [{ id: "hs-1" }] },
-      bookings: { data: [{ total_price: 30000 }, { total_price: 18500 }] },
-      wallet_transactions: { data: [{ amount: -3000, type: "commission" }, { amount: 90, type: "refund" }] },
-      invoices: { data: [] },
-      host_expenses: {
-        data: [
-          { id: "e1", spent_on: "2026-11-20", category: "wages", amount: "6000.00", note: null },
-          { id: "e2", spent_on: "2026-11-03", category: "utilities", amount: 3200, note: "PEA" },
-        ],
-      },
+      bookings: [{ data: STAYS }, { data: [{ total_price: 9000 }] }],
+      wallet_transactions: [
+        { data: [{ amount: -3000, type: "commission" }, { amount: 90, type: "refund" }] },
+        { data: [{ amount: -270, type: "commission" }] },
+      ],
+      invoices: [{ data: [] }, { data: [{ amount: 590 }] }],
+      host_expenses: [
+        {
+          data: [
+            { id: "e1", spent_on: "2026-11-20", category: "wages", amount: "6000.00", note: null },
+            { id: "e2", spent_on: "2026-11-03", category: "utilities", amount: 3200, note: "PEA" },
+          ],
+        },
+        { data: [{ id: "e0", spent_on: "2026-10-05", category: "utilities", amount: "2000.00", note: null }] },
+      ],
     },
   });
 
@@ -49,7 +61,7 @@ beforeEach(() => {
 });
 
 describe("GET /api/host/expenses", () => {
-  it("returns the month's summary and expense rows", async () => {
+  it("returns the month's summary, its bookings and expenses, and the month before's profit", async () => {
     withMonth();
     const { status, body } = await readJson(await get("2026-11"));
 
@@ -62,6 +74,8 @@ describe("GET /api/host/expenses", () => {
       aiFees: 0,
       totalExpenses: 9200,
       net: 36390,
+      previousNet: 6140, // 9000 − 270 − 590 − 2000
+      bookings: STAYS,
       expenses: [
         { id: "e1", spent_on: "2026-11-20", category: "wages", amount: 6000, note: null },
         { id: "e2", spent_on: "2026-11-03", category: "utilities", amount: 3200, note: "PEA" },
@@ -99,6 +113,21 @@ describe("GET /api/host/expenses", () => {
     expect(expenses.lt).toHaveBeenCalledWith("spent_on", "2027-01-01");
   });
 
+  it("reads the month before for the same owner, across the year", async () => {
+    const sc = withMonth();
+    await get("2027-01");
+
+    const bookings = sc.builderFor("bookings", 1);
+    expect(bookings.in).toHaveBeenCalledWith("homestay_id", ["hs-1"]);
+    expect(bookings.gte).toHaveBeenCalledWith("check_in", "2026-12-01");
+    expect(bookings.lt).toHaveBeenCalledWith("check_in", "2027-01-01");
+    for (const table of ["wallet_transactions", "invoices", "host_expenses"]) {
+      expect(sc.builderFor(table, 1).eq).toHaveBeenCalledWith("host_id", "host-1");
+    }
+    expect(sc.builderFor("wallet_transactions", 1).gte).toHaveBeenCalledWith("created_at", "2026-12-01T00:00:00+07:00");
+    expect(sc.builderFor("host_expenses", 1).lt).toHaveBeenCalledWith("spent_on", "2027-01-01");
+  });
+
   it("defaults to this month in Bangkok, not in UTC", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-11-30T18:00:00Z")); // 1 Dec 01:00 in Bangkok
@@ -111,7 +140,7 @@ describe("GET /api/host/expenses", () => {
     const { status, body } = await readJson(await get("2026-11"));
 
     expect(status).toBe(200);
-    expect(body).toMatchObject({ revenue: 0, net: 0, expenses: [] });
+    expect(body).toMatchObject({ revenue: 0, net: 0, previousNet: 0, bookings: [], expenses: [] });
     expect(sc.calls.some((c) => c.table === "bookings")).toBe(false);
   });
 
@@ -139,6 +168,13 @@ describe("GET /api/host/expenses", () => {
   it("reports a generic 500 when a query fails", async () => {
     signIn(mocks, {
       tables: { hosts: HOST, homestays: { data: [{ id: "hs-1" }] }, invoices: { error: { message: "boom" } } },
+    });
+    await expect(readJson(await get("2026-11"))).resolves.toEqual({ status: 500, body: { error: "Failed to load" } });
+  });
+
+  it("reports the same 500 when only the month before fails, never a profit of zero", async () => {
+    signIn(mocks, {
+      tables: { hosts: HOST, homestays: { data: [{ id: "hs-1" }] }, host_expenses: [{ data: [] }, { error: { message: "boom" } }] },
     });
     await expect(readJson(await get("2026-11"))).resolves.toEqual({ status: 500, body: { error: "Failed to load" } });
   });

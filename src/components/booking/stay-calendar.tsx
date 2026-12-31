@@ -40,7 +40,7 @@ const CLASS_NAMES = {
   range_end: "",
 };
 
-/** One day's number in its circle: free, partly free (dot), full (struck through), today, or picked. */
+/** One day's number in its circle: free, partly free (amber), full (struck through), today, or picked. */
 function DayFace({ m, children }: { m: Modifiers; children: React.ReactNode }) {
   const picked = m.checkIn || m.checkOut;
   return (
@@ -59,8 +59,9 @@ function DayFace({ m, children }: { m: Modifiers; children: React.ReactNode }) {
                 ? "text-ink ring-[1.5px] ring-pine ring-inset group-hover/btn:bg-pine-mist"
                 : m.full
                   ? "bg-red-100 text-red-700 line-through decoration-red-500 decoration-2"
-                  : "group-hover/btn:bg-pine-mist",
-          m.partly && !picked && "after:absolute after:bottom-1 after:size-[5px] after:rounded-full after:bg-amber-700",
+                  : m.partly
+                    ? "bg-amber-100 group-hover/btn:bg-amber-200"
+                    : "group-hover/btn:bg-pine-mist",
         )}
       >
         {children}
@@ -208,10 +209,10 @@ export function useCalendarBase() {
   } as const;
 }
 
-const SWATCH = "relative size-3.5 rounded-full ring-1 ring-inset";
+const SWATCH = "size-3.5 rounded-full ring-1 ring-inset";
 const SWATCHES = {
   free: "bg-white ring-line-strong",
-  partly: "bg-white ring-line-strong after:absolute after:inset-1 after:rounded-full after:bg-amber-700",
+  partly: "bg-amber-100 ring-amber-600",
   full: "bg-red-100 ring-red-500",
   mine: "bg-pine ring-pine",
 };

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronRight, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { useChannel } from "@/app/dashboard/bookings/use-channel";
 import { CARD, FOCUS, Nothing, PILL_BUTTON } from "@/components/dashboard/edit-panel";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -45,7 +46,7 @@ const dayOf = (move: Move) => billingTodayStr(new Date(move.created_at));
 
 function MoveRow({ move }: { move: Move }) {
   const t = useTranslations("walletPage");
-  const td = useTranslations("dashboard");
+  const channel = useChannel();
   const locale = useLocale();
   const { type, booking, description, reference_id: ref } = move;
   const day = fmtDateStr(dayOf(move), "d MMM", locale);
@@ -62,13 +63,6 @@ function MoveRow({ move }: { move: Move }) {
     : type === "ai_usage" ? [t("guestAi"), replies && t("aiReplies", { n: Number(replies) })]
     : type === "adjustment" ? [t("adjustment"), reason]
     : [description || type, null];
-
-  // deductCommission's rule: anything but "guest" was entered by the host.
-  const channel = (source: string | null) => {
-    if (!source || source === "guest") return td("typeWebsite");
-    const key = `source${source.split("_").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join("")}` as Parameters<typeof td>[0];
-    return source === "other" ? td("typeQuick") : `${td("typeQuick")} ${td.has(key) ? td(key) : source}`;
-  };
 
   const cells = (
     <>

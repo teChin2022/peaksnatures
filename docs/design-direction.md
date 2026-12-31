@@ -380,6 +380,8 @@ From earlier sessions with the owner:
   the first screen and its taps picked nothing. On phones a tapped day brings
   the houses into view. `calendar_view` now counts phone guests who see the
   card without opening anything, so phone counts start a new baseline.
+  Nights with only some houses free are filled amber-100, in the legend too
+  (owner, 2026-12-31; mock A approved), not marked with a dot.
 - **No cart on `/book` (2026-11-15, replaces the cart tile and cart
   dialog):** a chosen house shows on its own row, and "จองเลย"
   goes straight to the guest details with every chosen house.

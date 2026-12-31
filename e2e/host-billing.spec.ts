@@ -119,6 +119,38 @@ test("billing: a refused slip says what to do with the money", async ({ page }) 
   await expect(page.getByRole("button", { name: B.sendSlip })).toBeDisabled();
 });
 
+test("billing: an old unpaid invoice comes before the plan", async ({ page }) => {
+  await session!.stubWrite("POST", /\/api\/host\/plan\/switch$/, () => ({ status: 402, body: { error: "UNPAID_INVOICE", invoice_id: "inv-old", amount: 590, due_date: plus(-20) } }));
+  await openBilling(page);
+  await page.getByRole("button", { name: B.fixedRatePlan }).click();
+  await page.getByRole("button", { name: B.goPay.split(" ")[0] }).click();
+  await expect(page.getByText(B.payBillFirst)).toBeVisible();
+  await expect(title(page, B.payBill)).toBeVisible();
+  await expect(page.getByText(baht(590), { exact: true })).toBeVisible();
+});
+
+for (const [name, status, error, reason, link, resend] of [
+  ["a wallet that fell below zero", 402, "Top up your wallet to at least ฿0 before switching to Fixed Rate.", "slip_wallet", "/dashboard/wallet?topup=1", true],
+  ["a payment that could not be saved", 500, "Failed to activate plan", "slip_unsaved", `mailto:${T.home.contactEmailValue}`, false],
+] as const) {
+  test(`billing: ${name} says what to do with the money`, async ({ page }) => {
+    await session!.stubWrite("POST", /\/api\/host\/plan\/switch$/, () => ({ status: 402, body: QUOTE }));
+    await session!.stubWrite("POST", /\/api\/host\/plan\/activate$/, () => ({ status, body: { error } }));
+    await openBilling(page);
+    await page.getByRole("button", { name: B.fixedRatePlan }).click();
+    await page.getByRole("button", { name: B.goPay.split(" ")[0] }).click();
+    await page.locator('input[type="file"]').setInputFiles(SLIP);
+    const send = page.getByRole("button", { name: B.sendSlip });
+    await send.click();
+    const alert = page.getByRole("alert").filter({ hasText: B[reason] });
+    await expect(alert).toBeVisible();
+    await expect(alert.getByRole("link")).toHaveAttribute("href", link);
+    await (resend ? expect(send).toBeEnabled() : expect(send).toBeDisabled());
+    await alert.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: test.info().outputPath(`${reason}.png`) });
+  });
+}
+
 test("billing: leaving a paid term says how many days go, and sends nothing until confirmed", async ({ page }) => {
   plan = { ...PLAN, ...TERM };
   await session!.stubWrite("POST", /\/api\/host\/plan\/switch$/, () => {

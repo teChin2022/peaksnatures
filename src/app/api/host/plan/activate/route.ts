@@ -5,7 +5,7 @@ import {
 } from "@/lib/supabase/server";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { logEvent, EventType } from "@/lib/history-log";
-import { alertStrandedPayment, notifyPlatformPayment } from "@/lib/admin-alert";
+import { alertStoppedPayment, alertStrandedPayment, notifyPlatformPayment } from "@/lib/admin-alert";
 import {
   callEasySlipV2,
   computeSlipHash,
@@ -33,6 +33,9 @@ export const maxDuration = 60;
 // any DB write. No other /api/host route rate-limits, but none of them can burn
 // the platform's money on repeat either.
 const limiter = createRateLimiter({ limit: 5, windowMs: 60_000, name: "plan-activate" });
+
+/** How far past midnight a transfer may still pay the price shown the day before. */
+const SHOWN_PRICE_MS = 60 * 60 * 1000;
 
 /**
  * POST /api/host/plan/activate
@@ -122,46 +125,53 @@ export async function POST(req: NextRequest) {
       typedHost.fixed_rate_term_ends_at >= todayStr;
 
     // Every refusal below lands before the EasySlip call: after it, the slip is
-    // spent and the host's money would be stranded.
+    // spent and the host's money would be stranded. The host was quoted without
+    // these in the way and has transferred since, so an admin hears of it. Not
+    // PLATFORM_PAYMENT_REJECTED: this slip still works, and settling it by hand
+    // as well would pay for the plan twice.
+    const stop = (reason: "wallet_below_zero" | "unpaid_invoice", error: string) => {
+      after(() =>
+        logEvent({
+          entityType: "billing",
+          entityId: typedHost.id,
+          eventType: EventType.PLATFORM_PAYMENT_STOPPED,
+          actorType: "host",
+          actorId: user.id,
+          data: { reason, host_id: typedHost.id, term_months: termMonths },
+          req,
+        }),
+      );
+      after(() => alertStoppedPayment({ reason, hostName: typedHost.name, hostId: typedHost.id }));
+      return NextResponse.json({ error }, { status: 402 });
+    };
 
     // Fixed Rate never touches the wallet, so a debt carried over from
     // Commission would never be collected — and switching would lift the block
     // that debt earned. A renewing host is already past that gate, as in
     // /plan/switch, which quoted them without it.
     if (!isRenewal && (typedHost.wallet_balance ?? 0) < 0) {
-      return NextResponse.json(
-        { error: "Top up your wallet to at least ฿0 before switching to Fixed Rate." },
-        { status: 402 },
-      );
+      return stop("wallet_below_zero", "Top up your wallet to at least ฿0 before switching to Fixed Rate.");
     }
 
-    // A Fixed Rate host who still owes an invoice would pay for a new term and
-    // stay blocked by the old one. The daily cron puts a lapsed host back on
-    // monthly billing by itself once that invoice is paid.
-    if (typedHost.plan_type === "fixed_rate") {
-      const { data: openInvoices } = await sc
-        .from("invoices")
-        .select("id")
-        .eq("host_id", typedHost.id)
-        .in("status", ["pending", "overdue"])
-        .limit(1);
-      if ((openInvoices as unknown[] | null)?.length) {
-        return NextResponse.json(
-          { error: "Pay your open invoice before buying a new term." },
-          { status: 402 },
-        );
-      }
+    // A host who still owes an invoice, whatever plan they are on now, would pay
+    // for a new term and be blocked by the old one. The daily cron puts a lapsed
+    // host back on monthly billing by itself once that invoice is paid.
+    const { data: openInvoices } = await sc
+      .from("invoices")
+      .select("id")
+      .eq("host_id", typedHost.id)
+      .in("status", ["pending", "overdue"])
+      .limit(1);
+    if ((openInvoices as unknown[] | null)?.length) {
+      return stop("unpaid_invoice", "Pay your open invoice before buying a new term.");
     }
 
     // Today's price, which only feeds EasySlip's informational matchAmount. The
     // amount actually charged is re-priced from the slip's own date below.
     // Never read from the request.
-    const quote = computeImmediateFixedRateInvoice(
-      typedHost,
-      config,
-      termMonths,
-      fixedRateStartDate(typedHost, today),
-    );
+    const priceOn = (day: Date) =>
+      computeImmediateFixedRateInvoice(typedHost, config, termMonths, fixedRateStartDate(typedHost, day));
+    const quote = priceOn(today);
 
     const apiKey = process.env.EASYSLIP_API_KEY;
     if (!apiKey) {
@@ -264,12 +274,11 @@ export async function POST(req: NextRequest) {
     // they paid carried the /plan/switch quote; repricing at upload time missed
     // it by a day for a slip sent at 23:55 and uploaded at 00:05 — and EasySlip
     // then refused that same slip as a duplicate on every retry.
-    charged = computeImmediateFixedRateInvoice(
-      typedHost,
-      config,
-      termMonths,
-      fixedRateStartDate(typedHost, billingToday(slipTime)),
-    );
+    charged = priceOn(billingToday(slipTime));
+    // Nor is it always the day the price was shown: seen at 23:55 and paid at
+    // 00:03, it is yesterday's, and the term then starts yesterday too.
+    const shown = priceOn(billingToday(new Date(slipTime.getTime() - SHOWN_PRICE_MS)));
+    if (slipAmount !== charged.amount && slipAmount === shown.amount) charged = shown;
 
     // Not refused (owner, 2026-11-27): a refusal here strands a real transfer.
     // The payment goes through and notifyPlatformPayment flags it for an admin.

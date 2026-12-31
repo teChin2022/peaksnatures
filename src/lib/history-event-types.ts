@@ -85,6 +85,8 @@ export const EventType = {
   BILLING_RUN_FAILED: "cron_billing_failure",
   // A slip EasySlip verified that we then refused — real money with no row.
   PLATFORM_PAYMENT_REJECTED: "PLATFORM_PAYMENT_REJECTED",
+  // A plan payment refused before the slip was checked: the same slip still works.
+  PLATFORM_PAYMENT_STOPPED: "PLATFORM_PAYMENT_STOPPED",
   // An admin marked a rejected payment settled by hand (082), or undid that.
   PLATFORM_PAYMENT_SETTLED: "PLATFORM_PAYMENT_SETTLED",
   PLATFORM_PAYMENT_UNSETTLED: "PLATFORM_PAYMENT_UNSETTLED",
@@ -128,7 +130,7 @@ export const TOPIC_EVENTS = {
     EventType.INVOICE_CREATED, EventType.INVOICE_PAID, EventType.INVOICE_OVERDUE,
     EventType.PLAN_CHANGED, EventType.PLAN_SWITCH_SCHEDULED, EventType.PLAN_EXPIRED,
     EventType.RATE_OVERRIDE_CHANGED, EventType.BILLING_CONFIG_UPDATED,
-    EventType.PLATFORM_PAYMENT_REJECTED, EventType.PLATFORM_PAYMENT_SETTLED, EventType.PLATFORM_PAYMENT_UNSETTLED,
+    EventType.PLATFORM_PAYMENT_STOPPED, EventType.PLATFORM_PAYMENT_REJECTED, EventType.PLATFORM_PAYMENT_SETTLED, EventType.PLATFORM_PAYMENT_UNSETTLED,
     EventType.BILLING_RETRY_EXHAUSTED, EventType.BILLING_RUN_FAILED, EventType.BILLING_RUN_FINISHED,
   ],
   accounts: [
@@ -144,7 +146,7 @@ export const TOPIC_EVENTS = {
 /** Something went wrong, or someone was kept out: red on the Logs page. */
 export const PROBLEM_EVENTS: readonly string[] = [
   EventType.FAILED_LOGIN, EventType.ADMIN_ACCESS_DENIED,
-  EventType.PLATFORM_PAYMENT_REJECTED, EventType.BILLING_RETRY_EXHAUSTED, EventType.BILLING_RUN_FAILED,
+  EventType.PLATFORM_PAYMENT_STOPPED, EventType.PLATFORM_PAYMENT_REJECTED, EventType.BILLING_RETRY_EXHAUSTED, EventType.BILLING_RUN_FAILED,
 ];
 
 export const LOG_TOPICS = ["problems", "bookings", "homestays", "money", "accounts"] as const;
@@ -178,6 +180,7 @@ const WORD_LABELS: Record<string, string> = {
 const EVENT_LABELS: Partial<Record<string, string>> = {
   HOST_VERIFIED: "Host verification changed",
   PROPERTY_TOGGLED: "Homestay turned on or off",
+  PLATFORM_PAYMENT_STOPPED: "Plan payment stopped",
   PLATFORM_PAYMENT_REJECTED: "Payment refused",
   PLATFORM_PAYMENT_SETTLED: "Refused payment settled",
   PLATFORM_PAYMENT_UNSETTLED: "Refused payment reopened",
