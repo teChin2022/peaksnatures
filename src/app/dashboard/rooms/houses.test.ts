@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { guestTypesOf } from "@/lib/guest-pricing";
 import { GUEST_TYPES } from "../../../../test/fixtures/db";
-import { BLANK, arranged, clashingSeason, columnsOf, copiesFor, copyKinds, draftOf, exampleParties, moved, nextOrder, pickDay, problems, whenText, type Draft, type House } from "./houses";
+import { BLANK, arranged, clashingSeason, columnsOf, copiesFor, copyKinds, countersFor, draftOf, exampleParties, moved, nextOrder, pickDay, problems, whenText, type Draft, type House } from "./houses";
 
 const audit = { created_at: "2026-01-01T00:00:00Z", created_by: "x", updated_at: "2026-01-01T00:00:00Z", updated_by: "x" };
 const row = { ...audit, room_id: "r1" };
@@ -174,9 +174,25 @@ describe("adults and children apart", () => {
     expect(shown({ max_guests: 2, child_max: null, infant_max: null })).toEqual([["ผู้ใหญ่ 2", 0]]);
   });
 
-  it("does not offer the hidden groups for copying", () => {
+  it("offers the counters for copying in place of the hidden groups", () => {
     expect(copyKinds(HOUSE)).toEqual(["season", "special", "tier", "option"]);
-    expect(copyKinds(HOLDS)).toEqual(["season", "special", "option"]);
+    expect(copyKinds(HOLDS)).toEqual(["season", "special", "counters", "option"]);
+    expect(copyKinds({ ...HOLDS, room_guest_pricing: [] })).toContain("counters");
+  });
+
+  it("copies the counters without the house's own maximum", () => {
+    const { max_guests, ...counted } = GUEST_TYPES;
+    expect(countersFor(HOLDS, { max_guests })).toEqual(counted);
+    // A smaller house cuts the limits to fit; its price still covers two.
+    expect(countersFor(HOLDS, { max_guests: 3 })).toEqual({ ...counted, adult_max: 3, child_max: 3, infant_max: 2 });
+    expect(countersFor(HOLDS, { max_guests: 1 })).toMatchObject({ included_guests: 1, adult_max: 1, child_max: 1, infant_max: 1 });
+    // A bigger one keeps a type's own limit, but a limit as high as the whole house stays as high as the whole house.
+    expect(countersFor(HOLDS, { max_guests: 10 })).toEqual(counted);
+    expect(countersFor({ ...HOLDS, included_guests: 6, adult_max: 6 }, { max_guests: 10 })).toMatchObject({ included_guests: 10, adult_max: 10, child_max: 3 });
+  });
+
+  it("copies the types the host does not take as not taken", () => {
+    expect(countersFor({ ...HOLDS, infant_max: null, infant_max_age: null, infant_extra_price: null }, { max_guests: 4 })).toMatchObject({ child_max: 3, infant_max: null, infant_max_age: null });
   });
 });
 

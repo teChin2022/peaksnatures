@@ -27,8 +27,8 @@ import { Switch } from "@/components/ui/switch";
 import { CopyDialog } from "./copy-dialog";
 import { HouseForm, MAX_PHOTOS, NewHouseFields } from "./house-forms";
 import {
-  BLANK, LISTS, arranged, columnsOf, copiesFor, copyKinds, draftOf, isList, moved, nextOrder, oldPrice, problems, whenText,
-  type Draft, type House, type ListKind, type OrderedKind, type Problems, type Target,
+  BLANK, LISTS, arranged, columnsOf, copiesFor, copyKinds, countersFor, draftOf, isList, moved, nextOrder, oldPrice, problems, whenText,
+  type CopyKind, type Draft, type House, type ListKind, type OrderedKind, type Problems, type Target,
 } from "./houses";
 
 const PHOTOS: Target = { kind: "photos", id: null };
@@ -613,8 +613,8 @@ export default function RoomsPage() {
     });
   };
 
-  /** Replaces the chosen lists of the chosen houses with this house's. */
-  const copy = async (from: House, kinds: ListKind[], ids: string[]) => {
+  /** Replaces the chosen lists, or the counters, of the chosen houses with this house's. */
+  const copy = async (from: House, kinds: CopyKind[], ids: string[]) => {
     if (!account?.homestayId) return;
     const supabase = createClient();
     let written = false;
@@ -622,6 +622,17 @@ export default function RoomsPage() {
     setSaving(true);
     try {
       for (const kind of kinds) {
+        if (!isList(kind)) {
+          // One write per house: each keeps its own maximum.
+          const results = await Promise.all(
+            houses.filter((h) => ids.includes(h.id)).map((h) => supabase.from("rooms").update({ ...countersFor(from, h), updated_by: account.by } as never).eq("id", h.id)),
+          );
+          written = true; // some may be stored even when one was refused
+          const failed = results.find((result) => result.error);
+          if (failed) throw failed.error;
+          logClientEvent({ homestay_id: account.homestayId, entity_type: "room", entity_id: from.id, event_type: "ROOM_UPDATED", data: { copied_section: kind, target_room_ids: ids } });
+          continue;
+        }
         const table = LISTS[kind];
         // 1. The rows about to be replaced: a fresh read, not what this page loaded.
         const stale = await supabase.from(table).select("id").in("room_id", ids);

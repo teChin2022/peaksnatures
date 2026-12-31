@@ -335,6 +335,45 @@ test("houses: counting adults and children apart asks for the extra prices, then
   expect(session!.blockedWrites).toEqual([]);
 });
 
+test("houses: the adult and child counters copy to another house, which keeps its own maximum", async ({ page }) => {
+  const R = T.dashboardRooms;
+  // The first house counts apart and sleeps six; a second one, in the browser only, sleeps four and has two groups.
+  await page.route(/\/rest\/v1\/rooms\?/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const [first] = (await response.json()) as object[];
+    const groups = [2, 3].map((adults, sort_order) => ({ id: `e2e-${adults}`, adults, children: 0, detail: null, surcharge: 300 * sort_order, is_active: true, sort_order }));
+    const lists = { room_seasonal_prices: [], room_special_prices: [], room_options: [] };
+    const off = Object.fromEntries(Object.keys(COUNTERS).map((column) => [column, null]));
+    return route.fulfill({
+      response,
+      json: first ? [
+        { ...first, ...COUNTERS, ...lists, room_guest_pricing: [], max_guests: 6, adult_max: 6, guest_types_enabled: true },
+        { ...first, ...off, ...lists, id: "e2e-small", name: "e2e small", room_guest_pricing: groups, max_guests: 4, guest_types_enabled: false },
+      ] : [],
+    });
+  });
+  await session!.stubWrite("PATCH", /\/rest\/v1\/rooms\?/, () => ({ status: 204 }));
+  await session!.stubWrite("POST", /\/api\/history-log$/, () => ({ body: { ok: true } }));
+  await session!.stubWrite("POST", /\/api\/host\/refresh-guest-pages$/, () => ({ body: { success: true } }));
+  await openFirstHouse(page);
+  await page.getByRole("button", { name: R.copyToOthers }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("checkbox", { name: R.counters }).check();
+  await expect(dialog.getByText("รายการราคาเดิม 2 รายการจะเก็บไว้")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("copy-counters.png") });
+  // The page then reads what is stored: wait for it, or it is cut off when the test ends.
+  const reread = page.waitForResponse((r) => r.request().method() === "GET" && /\/rest\/v1\/rooms\?/.test(r.url()));
+  await dialog.getByRole("button", { name: R.copyAction, exact: true }).click();
+  await expect(page.getByText(R.copySuccess.replace("{count}", "1"))).toBeVisible();
+  await reread;
+  const written = session!.writes.filter((w) => w.key.endsWith("/rooms")).map((w) => w.body);
+  expect(written).toHaveLength(1);
+  expect(written[0]).toMatchObject({ guest_types_enabled: true, adult_max: 4 });
+  expect(written[0]).not.toHaveProperty("max_guests");
+  expect(session!.blockedWrites).toEqual([]);
+});
+
 test("houses: a guest group and a service move with their arrows, and the new order is saved at once", async ({ page }) => {
   const R = T.dashboardRooms;
   const group = (id: string, adults: number, surcharge: number, sort_order: number) => ({ id, adults, children: 0, detail: null, surcharge, is_active: true, sort_order });

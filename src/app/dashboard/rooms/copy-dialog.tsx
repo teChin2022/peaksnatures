@@ -6,20 +6,20 @@ import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { LABEL, PILL_BUTTON, PRIMARY } from "@/components/dashboard/edit-panel";
-import { LISTS, copyKinds, type House, type ListKind } from "./houses";
+import { LISTS, copyKinds, isList, type CopyKind, type House } from "./houses";
 
-export const LIST_NAMES = { season: "seasonalPricing", special: "specialPricing", tier: "guestPricing", option: "roomOptions" } as const satisfies Record<ListKind, string>;
+export const LIST_NAMES = { season: "seasonalPricing", special: "specialPricing", tier: "guestPricing", option: "roomOptions", counters: "counters" } as const satisfies Record<CopyKind, string>;
 
 interface CopyProps {
   house: House;
   /** Every other house. */
   others: House[];
   busy: boolean;
-  onCopy: (kinds: ListKind[], houseIds: string[]) => void;
+  onCopy: (kinds: CopyKind[], houseIds: string[]) => void;
   onClose: () => void;
 }
 
-/** Copies whole lists from one house over the same lists of others. */
+/** Copies whole lists, or the counters, from one house over the same ones of others. */
 export function CopyDialog({ open, ...props }: CopyProps & { open: boolean }) {
   const t = useTranslations("dashboardRooms");
   return (
@@ -40,10 +40,13 @@ function CopyForm({ house, others, busy, onCopy, onClose }: CopyProps) {
   const t = useTranslations("dashboardRooms");
   const tc = useTranslations("common");
   // Nothing is ticked to begin with: a copy replaces what the other houses have.
-  const [kinds, setKinds] = useState<ListKind[]>([]);
+  const [kinds, setKinds] = useState<CopyKind[]>([]);
   const [ids, setIds] = useState(() => others.map((h) => h.id));
   const flip = <T,>(list: T[], item: T) => (list.includes(item) ? list.filter((x) => x !== item) : [...list, item]);
-  const replaced = (h: House) => kinds.reduce((sum, kind) => sum + h[LISTS[kind]].length, 0);
+  // Counters switched off keep their numbers, so they count as something to replace too.
+  const replaced = (h: House) => kinds.reduce((sum, kind) => sum + (isList(kind) ? h[LISTS[kind]].length : h.adult_max ? 1 : 0), 0);
+  /** Groups guests stop seeing once the counters are on. */
+  const hidden = others.reduce((sum, h) => sum + (ids.includes(h.id) && !h.guest_types_enabled ? h.room_guest_pricing.length : 0), 0);
 
   return (
     <>
@@ -52,7 +55,7 @@ function CopyForm({ house, others, busy, onCopy, onClose }: CopyProps) {
         <div role="group" aria-labelledby="copy-what" className="divide-y divide-earth-100">
           {/* An empty list is not offered: copying it would only wipe the others. */}
           {copyKinds(house).map((kind) => (
-            <Tick key={kind} checked={kinds.includes(kind)} onChange={() => setKinds(flip(kinds, kind))} label={t(LIST_NAMES[kind])} note={t("itemCount", { count: house[LISTS[kind]].length })} />
+            <Tick key={kind} checked={kinds.includes(kind)} onChange={() => setKinds(flip(kinds, kind))} label={t(LIST_NAMES[kind])} note={isList(kind) ? t("itemCount", { count: house[LISTS[kind]].length }) : undefined} />
           ))}
         </div>
         <p id="copy-where" className={`${LABEL} mt-4`}>{t("copyWhere")}</p>
@@ -70,6 +73,9 @@ function CopyForm({ house, others, busy, onCopy, onClose }: CopyProps) {
         </div>
         {others.some((h) => ids.includes(h.id) && replaced(h) > 0) && (
           <p className="mt-3 rounded-xl bg-amber-50 px-3.5 py-3 text-xs leading-[1.6] text-amber-800">{t("copyReplaceWarning")}</p>
+        )}
+        {kinds.includes("counters") && ids.length > 0 && (
+          <p className="mt-3 rounded-xl bg-amber-50 px-3.5 py-3 text-xs leading-[1.6] text-amber-800">{t("copyCounters", { groups: hidden })}</p>
         )}
       </div>
       <div className="grid grid-cols-2 gap-2 px-5 pt-1">

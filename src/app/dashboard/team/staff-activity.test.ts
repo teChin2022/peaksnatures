@@ -84,6 +84,7 @@ describe("StaffActivity: what each entry says", () => {
     [did("ROOM_UPDATED", { name: "บ้านต้นสน", price_per_night: 2000 }, { house: "r2" }), ["น้อย แก้ข้อมูลบ้านพัก", "บ้านต้นสน · ราคาปกติ ฿2,000"]],
     [did("ROOM_UPDATED", { name: "บ้านต้นสน", is_active: false }, { house: "r2" }), ["น้อย ปิดรับจองบ้าน", "บ้านต้นสน"]],
     [did("ROOM_UPDATED", { copied_section: "options", target_room_ids: ["r2", "gone"] }, { house: "r1" }), ["น้อย คัดลอกไปบ้านอื่น", "บ้านริมน้ำ · บริการเสริม", "ไปที่ บ้านต้นสน"]],
+    [did("ROOM_UPDATED", { copied_section: "counters", target_room_ids: ["r2"] }, { house: "r1" }), ["น้อย คัดลอกไปบ้านอื่น", "บ้านริมน้ำ · แยกผู้ใหญ่และเด็ก", "ไปที่ บ้านต้นสน"]],
     [did("ROOM_DELETED", { name: "บ้านเก่า" }, { house: "gone" }), ["น้อย ลบบ้านพัก", "บ้านเก่า"]],
     [did("PRICE_UPDATED", { section: "season", action: "created", name: "ปีใหม่", price_per_night: 2800 }, { house: "r1" }), ["น้อย เพิ่มช่วงราคา", "บ้านริมน้ำ · ปีใหม่ · ฿2,800"]],
     [did("PRICE_UPDATED", { special_id: "s", name: "เสาร์อาทิตย์", surcharge: 300 }, { house: "r1" }), ["น้อย แก้ราคาวันพิเศษ", "บ้านริมน้ำ · เสาร์อาทิตย์ · +฿300"]],

@@ -544,4 +544,41 @@ describe("RoomsPage: copying to other houses", () => {
     expect(writes(client).map(([what]) => what)).toEqual(["insert room_options"]);
     expect(h.toast.error).toHaveBeenCalledWith("copyError");
   });
+
+  const group = { id: "g", room_id: "b", adults: 3, children: 0, detail: null, surcharge: 300, is_active: true, sort_order: 0 };
+  const { max_guests, ...counted } = GUEST_TYPES;
+  const COUNTED = { data: [house("a", { max_guests, ...counted }), house("b", { max_guests: 3, room_guest_pricing: [group] }), house("c", { max_guests: 8 })] };
+
+  it("turns the counters on in the other houses, each with its own maximum, and leaves their groups alone", async () => {
+    const client = await render({ rooms: COUNTED });
+    await open("house-a");
+    await press("copyToOthers");
+    expect(document.querySelector("[role=dialog]")?.textContent).not.toContain("copyCounters");
+    await tick("counters");
+    expect(document.querySelector("[role=dialog]")?.textContent).toContain("copyCounters");
+    await press("copyAction");
+    expect(writes(client)).toEqual([
+      ["update rooms", { ...counted, adult_max: 3, updated_by: "Doi" }],
+      ["update rooms", { ...counted, updated_by: "Doi" }],
+    ]);
+    expect(client.calls.filter(({ table }) => table === "rooms").flatMap(({ builder }) => (builder.eq as ReturnType<typeof vi.fn>).mock.calls.filter(([column]) => column === "id"))).toEqual([["id", "b"], ["id", "c"]]);
+    expect(h.toast.success).toHaveBeenCalledWith("copySuccess");
+    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+    expect(h.logClientEvent).toHaveBeenCalledWith(expect.objectContaining({ event_type: "ROOM_UPDATED", data: { copied_section: "counters", target_room_ids: ["b", "c"] } }));
+  });
+
+  // One house may be stored and the next refused: the page and the guests must show what is there.
+  it("says so when a house did not take the counters, and reads the houses again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const client = await render({ rooms: [COUNTED, {}, { error: { message: "boom" } }, COUNTED] });
+    await open("house-a");
+    await press("copyToOthers");
+    await tick("counters");
+    await press("copyAction");
+    expect(h.toast.error).toHaveBeenCalledWith("copyError");
+    expect(h.toast.success).not.toHaveBeenCalled();
+    expect(h.logClientEvent).not.toHaveBeenCalled();
+    expect(client.calls.filter(({ table }) => table === "rooms")).toHaveLength(4);
+    expect(h.refreshGuestPages).toHaveBeenCalledTimes(1);
+  });
 });

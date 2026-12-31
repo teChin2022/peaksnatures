@@ -1990,6 +1990,7 @@
     "copyTargetHas": "Has {count, plural, one {# item} other {# items}}",
     "copyTargetEmpty": "None yet",
     "copyReplaceWarning": "What the selected houses have now will be replaced",
+    "copyCounters": "Each house keeps its own maximum guests.{groups, plural, =0 {} one { # price group is kept, but guests won’t see it.} other { # price groups are kept, but guests won’t see them.}}",
     "copyAction": "Copy",
     "copySuccess": "Copied to {count, plural, one {# house} other {# houses}}",
     "copyError": "That didn’t copy. Please try again.",

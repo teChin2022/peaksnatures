@@ -124,7 +124,7 @@ Each step ends with its tests, `npx tsc --noEmit` and lint.
 
 **Step 5. Host page.**
 - `src/app/dashboard/rooms/houses.ts`, `house-forms.tsx`, `page.tsx`: the row, the form, the error messages, the live price table, and old groups dimmed with "เก็บไว้ ลูกค้าไม่เห็น". Saving clears the guest page's stored copy, as other prices do.
-- `copy-dialog.tsx`: while the switch is on, ราคาตามจำนวนผู้เข้าพัก is not offered for copying. Otherwise it would copy the hidden old groups.
+- `copy-dialog.tsx`: while the switch is on, ราคาตามจำนวนผู้เข้าพัก is not offered for copying. Otherwise it would copy the hidden old groups. The counters are offered in its place (added later the same day): each house keeps its own maximum, limits above it are cut to fit, and its old groups are kept but hidden.
 - `src/app/dashboard/team/action-words.ts`: the staff activity line
 
 **Step 6. AI assistant.**
@@ -156,7 +156,6 @@ prices the guest cannot choose.
 ## 9. Not included
 
 - Counts of children in reports. They are saved as text only; a report needs new booking columns.
-- Copying the counter settings to other houses.
 - Host quick booking (จองด่วน), which keeps one number.
 - Host-named types or more than three types.
 - Changing the party when a guest changes dates. The extra per night is kept, as today.

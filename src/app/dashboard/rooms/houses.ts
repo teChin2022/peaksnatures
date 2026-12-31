@@ -13,8 +13,11 @@ export const LISTS = {
 export type ListKind = keyof typeof LISTS;
 export const LIST_KINDS = Object.keys(LISTS) as ListKind[];
 
-/** The lists worth copying to other houses. Guest groups are hidden from guests while adults and children are counted apart. */
-export const copyKinds = (house: House) => LIST_KINDS.filter((kind) => house[LISTS[kind]].length > 0 && !(kind === "tier" && house.guest_types_enabled));
+/** What a house can copy to others: its lists, and the counters, which sit on the house itself. */
+export type CopyKind = ListKind | "counters";
+/** What is worth copying. The counters take the place of the guest groups, which guests do not see while they are on. */
+export const copyKinds = (house: House) =>
+  LIST_KINDS.flatMap((kind): CopyKind[] => (kind === "tier" && house.guest_types_enabled ? ["counters"] : house[LISTS[kind]].length > 0 ? [kind] : []));
 
 export type House = Room & {
   room_seasonal_prices: RoomSeasonalPrice[];
@@ -326,6 +329,27 @@ export function copiesFor(house: House, kind: ListKind, roomId: string): Record<
     ...(kind === "season" ? {} : { sort_order: i }),
     room_id: roomId,
   }));
+}
+
+/**
+ * The counters as they are written to another house, which keeps its own maximum: a limit as high as the whole
+ * house stays that way there, and any other is cut to fit.
+ */
+export function countersFor(house: House, { max_guests }: Pick<House, "max_guests">) {
+  const fit = (limit: number | null) => (limit === null ? null : limit >= house.max_guests ? max_guests : Math.min(limit, max_guests));
+  const { adult_extra_price, child_max_age, child_extra_price, infant_max_age, infant_extra_price } = house;
+  return {
+    guest_types_enabled: true,
+    included_guests: fit(house.included_guests),
+    adult_max: fit(house.adult_max),
+    adult_extra_price,
+    child_max: fit(house.child_max),
+    child_max_age,
+    child_extra_price,
+    infant_max: fit(house.infant_max),
+    infant_max_age,
+    infant_extra_price,
+  };
 }
 
 /** One tap in the range calendar: the first day, then the last. A tap before the first day moves it. */
