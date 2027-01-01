@@ -12,12 +12,11 @@ import {
 import { createSupabaseMock, type SupabaseMockOptions } from "../../test/helpers/supabase";
 import { makeBillingConfig } from "../../test/fixtures/db";
 
-const { createServiceRoleClient, logEvent, sendSms, resendSend, afterCallbacks } = vi.hoisted(() => ({
+const { createServiceRoleClient, logEvent, notifyHostAlert, afterCallbacks } = vi.hoisted(() => ({
   afterCallbacks: [] as Array<() => unknown>,
   createServiceRoleClient: vi.fn(),
   logEvent: vi.fn(),
-  sendSms: vi.fn(),
-  resendSend: vi.fn(),
+  notifyHostAlert: vi.fn(),
 }));
 
 vi.mock("next/server", async (importOriginal) => ({
@@ -31,12 +30,7 @@ vi.mock("@/lib/history-log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/history-log")>()),
   logEvent,
 }));
-vi.mock("@/lib/notifications", () => ({ sendSms }));
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: resendSend };
-  },
-}));
+vi.mock("@/lib/notifications", () => ({ notifyHostAlert }));
 
 /** Runs what the code deferred with after(), as Next does once the response is sent. */
 const runAfter = async () => {
@@ -57,6 +51,7 @@ const COMMISSION_HOST = {
   quick_commission_pct_override: null,
   wallet_balance: 1000,
   wallet_credit_limit: 0,
+  wallet_negative_since: null,
   name: "Somchai",
   email: "host@peaksnature.com",
   phone: "0812345678",
@@ -92,10 +87,7 @@ beforeEach(() => {
   afterCallbacks.length = 0;
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  vi.stubEnv("RESEND_API_KEY", "resend-key");
-  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: true } as Response)));
-  sendSms.mockResolvedValue({ success: true });
-  resendSend.mockResolvedValue({ id: "email-1" });
+  notifyHostAlert.mockResolvedValue({ success: true, channel: "sms" });
 });
 
 afterEach(() => {
@@ -243,11 +235,11 @@ describe("deductCommission", () => {
     await deductCommission("booking-1");
     expect(supabase.rpc).toHaveBeenCalledWith("deduct_wallet_commission", expect.anything());
     expect(logEvent).not.toHaveBeenCalled();
-    expect(sendSms).not.toHaveBeenCalled();
+    expect(notifyHostAlert).not.toHaveBeenCalled();
 
     await runAfter();
     expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ entityType: "billing", entityId: "booking-1" }));
-    expect(sendSms).toHaveBeenCalledWith("0812345678", expect.stringContaining("฿500"));
+    expect(notifyHostAlert.mock.calls[0][1]).toContain("฿500");
   });
 
   it("charges the configured percentage and records the transaction", async () => {
@@ -469,7 +461,7 @@ describe("deductCommission", () => {
       await deductCommission("booking-1");
       await runAfter();
       expect(logEvent).not.toHaveBeenCalled();
-      expect(sendSms).not.toHaveBeenCalled();
+      expect(notifyHostAlert).not.toHaveBeenCalled();
     });
   });
 
@@ -558,127 +550,52 @@ describe("deductCommission", () => {
     await expect(deductCommission("booking-1")).rejects.toThrow("no database");
   });
 
-  describe("negative balance warnings", () => {
-    const overdrawn = { data: [{ new_balance: -500, transaction_id: "txn-1" }], error: null };
-
-    it("stays quiet while the balance is still positive", async () => {
-      mockClient(deductTables(), { deduct_wallet_commission: deductOk });
-      await deductCommission("booking-1");
+  describe("the alert at ฿0 or less", () => {
+    const leaving = (new_balance: number) => ({ deduct_wallet_commission: { data: [{ new_balance, transaction_id: "txn-1" }], error: null } });
+    const charge = async (new_balance: number, host: object = {}) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-10T14:00:00+07:00") });
+      const supabase = mockClient(deductTables({ host: { ...COMMISSION_HOST, ...host } }), leaving(new_balance));
+      const outcome = await deductCommission("booking-1");
       await runAfter();
-      expect(sendSms).not.toHaveBeenCalled();
+      return { supabase, outcome };
+    };
+    afterEach(() => void vi.useRealTimers());
+
+    it("stays quiet while there is money left", async () => {
+      await charge(1);
+      expect(notifyHostAlert).not.toHaveBeenCalled();
     });
 
-    it("texts the host when the wallet goes negative", async () => {
-      mockClient(deductTables(), { deduct_wallet_commission: overdrawn });
-      await deductCommission("booking-1");
-      await runAfter();
-      expect(sendSms).toHaveBeenCalledWith("0812345678", expect.stringContaining("฿500"));
-    });
-
-    it("marks the warning urgent once the credit limit is breached", async () => {
-      mockClient(
-        deductTables({ host: { ...COMMISSION_HOST, wallet_credit_limit: 100 } }),
-        { deduct_wallet_commission: overdrawn },
+    it.each([[0, "กระเป๋าเงินเหลือ ฿0"], [-500, "กระเป๋าเงินติดลบ ฿500"]])("leaving ฿%i, names the day bookings stop", async (balance, wallet) => {
+      const { supabase } = await charge(balance);
+      expect(notifyHostAlert).toHaveBeenCalledTimes(1);
+      expect(notifyHostAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ phone: "0812345678", email: "host@peaksnature.com", notification_preference: "sms" }),
+        `${wallet} การจองจะหยุด 12 ม.ค. กรุณาเติมเงิน`,
+        expect.any(String),
+        expect.stringContaining("12 ม.ค."),
       );
-      await deductCommission("booking-1");
-      await runAfter();
-      expect(sendSms).toHaveBeenCalledWith("0812345678", expect.stringContaining("URGENT"));
+      expect(supabase.builderFor("bookings").select).toHaveBeenCalledWith(expect.stringContaining("wallet_negative_since"));
     });
 
-    it("pushes to LINE first when the host prefers it", async () => {
-      mockClient(
-        deductTables({
-          host: {
-            ...COMMISSION_HOST,
-            notification_preference: "line",
-            line_channel_access_token: "token",
-            line_user_id: "U1",
-          },
-        }),
-        { deduct_wallet_commission: overdrawn },
-      );
-
-      await deductCommission("booking-1");
-
-      await runAfter();
-      expect(fetch).toHaveBeenCalledWith("https://api.line.me/v2/bot/message/push", expect.any(Object));
-      expect(sendSms).not.toHaveBeenCalled();
+    it("counts from the day the wallet emptied, not from this charge", async () => {
+      await charge(-500, { wallet_balance: -100, wallet_negative_since: "2027-01-09T03:00:00Z" });
+      expect(notifyHostAlert.mock.calls[0][1]).toContain("หยุด 11 ม.ค.");
     });
 
-    it("falls back to SMS when the LINE push is rejected", async () => {
-      vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: false } as Response)));
-      mockClient(
-        deductTables({
-          host: {
-            ...COMMISSION_HOST,
-            notification_preference: "line",
-            line_channel_access_token: "token",
-            line_user_id: "U1",
-          },
-        }),
-        { deduct_wallet_commission: overdrawn },
-      );
-
-      await deductCommission("booking-1");
-
-      await runAfter();
-      expect(sendSms).toHaveBeenCalled();
+    it("says bookings have stopped once they have", async () => {
+      await charge(-500, { wallet_balance: -100, wallet_negative_since: "2027-01-08T03:00:00Z" });
+      expect(notifyHostAlert.mock.calls[0][1]).toContain("ถูกระงับแล้ว");
     });
 
-    it("falls back to email when the SMS fails", async () => {
-      sendSms.mockResolvedValue({ success: false });
-      mockClient(deductTables(), { deduct_wallet_commission: overdrawn });
-
-      await deductCommission("booking-1");
-
-      await runAfter();
-      expect(resendSend).toHaveBeenCalledWith(
-        expect.objectContaining({ to: ["host@peaksnature.com"], subject: expect.stringContaining("-฿500") }),
-      );
+    it("names no day within the host's credit limit, which never stops bookings", async () => {
+      await charge(-500, { wallet_credit_limit: 1000 });
+      expect(notifyHostAlert.mock.calls[0][1]).toBe("กระเป๋าเงินติดลบ ฿500 กรุณาเติมเงิน");
     });
 
-    it("uses a configured from-address for the warning email", async () => {
-      vi.stubEnv("RESEND_FROM_EMAIL", `"Peaks Billing" <billing @peaksnature.com>`);
-      sendSms.mockResolvedValue({ success: false });
-      mockClient(deductTables(), { deduct_wallet_commission: overdrawn });
-
-      await deductCommission("booking-1");
-
-      await runAfter();
-      expect(resendSend).toHaveBeenCalledWith(
-        expect.objectContaining({ from: "Peaks Billing <billing@peaksnature.com>" }),
-      );
-    });
-
-    it("warns when there is no channel left to reach the host", async () => {
-      mockClient(
-        deductTables({ host: { ...COMMISSION_HOST, phone: null, email: null } }),
-        { deduct_wallet_commission: overdrawn },
-      );
-
-      await deductCommission("booking-1");
-
-      await runAfter();
-      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("no channel available"));
-    });
-
-    it("skips the email fallback when Resend is not configured", async () => {
-      vi.stubEnv("RESEND_API_KEY", "");
-      sendSms.mockResolvedValue({ success: false });
-      mockClient(deductTables(), { deduct_wallet_commission: overdrawn });
-
-      await deductCommission("booking-1");
-
-      await runAfter();
-      expect(resendSend).not.toHaveBeenCalled();
-      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("RESEND_API_KEY not configured"));
-    });
-
-    it("swallows a failure in the warning itself", async () => {
-      sendSms.mockRejectedValue(new Error("sms exploded"));
-      mockClient(deductTables(), { deduct_wallet_commission: overdrawn });
-
-      await expect(deductCommission("booking-1")).resolves.toBe("done");
+    it("leaves the charge done when the alert fails", async () => {
+      notifyHostAlert.mockRejectedValue(new Error("sms exploded"));
+      expect((await charge(-500)).outcome).toBe("done");
     });
   });
 });

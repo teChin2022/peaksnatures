@@ -1,42 +1,35 @@
 /**
  * Host block / plan expiry utilities.
  *
- * Free plan timeline. Every boundary is a Bangkok calendar day, and Day 0 is
- * plan_free_expires_at itself:
- *   Day -3 .............. SMS warning
- *   Day  0 .............. Last free day — the plan expires at the end of it
- *   Day +1 to +6 ........ Grace period (host can still operate, banner shown)
- *   Day +5 .............. SMS reminder ("bookings pause in 2 days")
- *   Day +7 onwards ...... Soft-blocked (new bookings blocked, upgrade required)
+ * Free and Commission stop the same way: the host has the whole next day to put it
+ * right, and bookings stop at 00:00 after that. Every boundary is a Bangkok
+ * calendar day, and Day 0 is the day it starts:
+ *   Free         Day 0 = plan_free_expires_at, the last free day
+ *   Commission   Day 0 = wallet_negative_since, the day the wallet reached ฿0 or
+ *                less (a credit limit, 0 unless set in the database, moves that line)
+ *   Day +1 ............. Last day to choose a plan or top up
+ *   Day +2 onwards ..... New bookings blocked
  *
- * The old comment said grace ran to Day +7 while also blocking from Day +7. The
- * cron's Day +5 SMS promises bookings pause in two days, which settles it at
- * Day +7 — so graceDaysRemaining reads 2 on Day +5, and the message is true.
- *
- * Fixed-rate hosts get no grace: they are blocked the day after an unpaid
+ * Fixed-rate hosts get no such day: they are blocked the day after an unpaid
  * invoice passes its due_date. A bill issued on the 1st is due that day, so a
  * host who hasn't paid by the end of the 1st stops taking new bookings on the
  * 2nd; a bill issued on any other day is due in 5. GRACE_PERIOD_DAYS does not
  * apply to this plan.
  *
- * Commission hosts are blocked when wallet has been negative (and below the
- * per-host credit limit) for more than GRACE_PERIOD_DAYS. They are warned by
- * SMS/LINE once the balance dips below LOW_WALLET_THRESHOLD, before it goes
- * negative at all.
+ * Who is told what, and when: cron/billing/free-plan.ts and lib/wallet-block.ts.
  */
 
-import { billingToday } from "@/lib/billing-dates";
+import { billingToday, billingTodayStr } from "@/lib/billing-dates";
 
 export type PlanPhase = "active" | "grace" | "blocked";
 
-export const GRACE_PERIOD_DAYS = 7;
+/** Whole days a host keeps after Day 0. `billing.graceDesc` in messages/*.json says "today", so it holds only while this is 1. */
+export const GRACE_PERIOD_DAYS = 1;
 
 export interface PlanExpiryInfo {
   phase: PlanPhase;
   /** Days since expiry (negative = days until expiry). null if no expiry set. */
   daysSinceExpiry: number | null;
-  /** Days remaining in grace period. 0 if blocked. null if active/no expiry. */
-  graceDaysRemaining: number | null;
 }
 
 /**
@@ -73,7 +66,7 @@ export function getPlanExpiryInfo(
   now: Date = new Date(),
 ): PlanExpiryInfo {
   if (planType !== "free" || !planFreeExpiresAt) {
-    return { phase: "active", daysSinceExpiry: null, graceDaysRemaining: null };
+    return { phase: "active", daysSinceExpiry: null };
   }
 
   const expiresAt = new Date(planFreeExpiresAt);
@@ -82,7 +75,7 @@ export function getPlanExpiryInfo(
     // booking routes and billingToday() throws a RangeError on an invalid
     // Date. Keep the outcome the millisecond arithmetic used to produce for a
     // bad value rather than 500-ing the booking path.
-    return { phase: "blocked", daysSinceExpiry: null, graceDaysRemaining: 0 };
+    return { phase: "blocked", daysSinceExpiry: null };
   }
 
   // Both anchors are UTC midnight, so the gap is an exact multiple of a day.
@@ -90,19 +83,18 @@ export function getPlanExpiryInfo(
     (billingToday(now).getTime() - billingToday(expiresAt).getTime()) / 86_400_000,
   );
 
-  if (daysSinceExpiry <= 0) {
-    return { phase: "active", daysSinceExpiry, graceDaysRemaining: null };
-  }
+  if (daysSinceExpiry <= 0) return { phase: "active", daysSinceExpiry };
+  return { phase: daysSinceExpiry <= GRACE_PERIOD_DAYS ? "grace" : "blocked", daysSinceExpiry };
+}
 
-  if (daysSinceExpiry < GRACE_PERIOD_DAYS) {
-    return {
-      phase: "grace",
-      daysSinceExpiry,
-      graceDaysRemaining: GRACE_PERIOD_DAYS - daysSinceExpiry,
-    };
-  }
-
-  return { phase: "blocked", daysSinceExpiry, graceDaysRemaining: 0 };
+/**
+ * The first Bangkok day (YYYY-MM-DD) without new bookings for a host who does nothing:
+ * `start` is a Free host's plan_free_expires_at or a Commission host's wallet_negative_since.
+ */
+export function bookingsStopOn(start: string): string {
+  const day = billingToday(new Date(start));
+  day.setUTCDate(day.getUTCDate() + GRACE_PERIOD_DAYS + 1);
+  return day.toISOString().slice(0, 10);
 }
 
 /**
@@ -110,7 +102,8 @@ export function getPlanExpiryInfo(
  * Behavior depends on plan_type:
  * - free: blocked after GRACE_PERIOD_DAYS past plan_free_expires_at
  * - fixed_rate: blocked if has_past_due_invoice is true (no grace)
- * - commission: blocked if wallet negative > GRACE_PERIOD_DAYS and balance < -credit_limit
+ * - commission: blocked from bookingsStopOn(wallet_negative_since) while the balance is at ฿0
+ *   or less (at the credit limit or past it, for a host who has one)
  */
 export function isHostBlocked(state: HostBlockState): boolean {
   if (state.plan_type === "free") {
@@ -123,25 +116,9 @@ export function isHostBlocked(state: HostBlockState): boolean {
 
   if (state.plan_type === "commission") {
     if (!state.wallet_negative_since) return false;
-    const balance = state.wallet_balance ?? 0;
-    const limit = state.wallet_credit_limit ?? 0;
-    if (balance >= -limit) return false;
-    const msPerDay = 24 * 60 * 60 * 1000;
-    const daysNegative = Math.floor(
-      (Date.now() - new Date(state.wallet_negative_since).getTime()) / msPerDay,
-    );
-    return daysNegative > GRACE_PERIOD_DAYS;
+    if ((state.wallet_balance ?? 0) > -(state.wallet_credit_limit ?? 0)) return false;
+    return billingTodayStr() >= bookingsStopOn(state.wallet_negative_since);
   }
 
   return false;
-}
-
-/**
- * The first moment isHostBlocked can block a Commission host whose wallet went
- * negative at `since` (it also needs the balance below the credit limit). Same
- * whole-day count as isHostBlocked: more than GRACE_PERIOD_DAYS full days.
- */
-export function walletBlockFrom(since: string): Date {
-  const msPerDay = 24 * 60 * 60 * 1000;
-  return new Date(new Date(since).getTime() + (GRACE_PERIOD_DAYS + 1) * msPerDay);
 }

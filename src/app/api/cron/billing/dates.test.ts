@@ -22,8 +22,7 @@ describe("cronBillingDates", () => {
       in3DaysNext: "2026-09-05",
       in7Days: "2026-09-08",
       in7DaysNext: "2026-09-09",
-      ago5Days: "2026-08-27",
-      ago5DaysNext: "2026-08-28",
+      freeStoppedDay: "2026-08-30",
       dueWarnDay: "2026-09-03",
       dueInFiveDays: "2026-09-06",
       isFirstOfMonth: true,
@@ -105,7 +104,7 @@ describe("cronBillingDates", () => {
         monthStart: "2027-01-01",
         monthEnd: "2027-01-31",
         in3Days: "2027-01-04",
-        ago5Days: "2026-12-27",
+        freeStoppedDay: "2026-12-30",
       });
     });
   });
@@ -116,7 +115,6 @@ describe("cronBillingDates", () => {
     const d = cronBillingDates(SCHEDULED);
     expect(d.in3DaysNext).toBe(dayAfter(d.in3Days));
     expect(d.in7DaysNext).toBe(dayAfter(d.in7Days));
-    expect(d.ago5DaysNext).toBe(dayAfter(d.ago5Days));
     expect(d.tomorrow).toBe(dayAfter(d.today));
   });
 

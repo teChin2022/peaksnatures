@@ -10,7 +10,7 @@ import { billingTodayStr } from "@/lib/billing-dates";
 import { fmtNetTHB, fmtTHB } from "@/lib/format-currency";
 import { fmtDateStr, fmtRange } from "@/lib/format-date";
 import { invoiceStatus, type InvoiceRow } from "@/lib/invoice";
-import { GRACE_PERIOD_DAYS, walletBlockFrom } from "@/lib/plan-expiry";
+import { bookingsStopOn } from "@/lib/plan-expiry";
 import { cn } from "@/lib/utils";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
 import { addDays, freePlan, nextBill, openBill, paidBills, paidTerm, replaceableBill, type BillingData } from "./plan-view";
@@ -89,22 +89,23 @@ const TopUp = ({ main }: { main?: boolean }) => {
   );
 };
 
-/** A Commission wallet that is low or below zero, with the way to top it up. */
+/** A Commission wallet that is low, empty or below zero, with the way to top it up. */
 export function WalletAlert({ as, data, closed, children }: { as?: "h2"; data: BillingData; closed: boolean; children: ReactNode }) {
   const t = useTranslations("billing");
   const locale = useLocale();
-  const { wallet_balance: balance, wallet_negative_since: since } = data;
+  const { wallet_balance: balance, wallet_negative_since: since, wallet_credit_limit: credit } = data;
 
-  if (balance < 0) {
-    const from = since ? dayOf(walletBlockFrom(since)) : null;
+  if (balance <= 0) {
+    // Within their credit limit nothing stops.
+    const stops = since && balance <= -(credit ?? 0) ? bookingsStopOn(since) : null;
     const hint = closed && since
       ? t("walletClosedHint", { date: nearDay(dayOf(since), locale) })
-      // Past that day and still open: the host is within their credit limit.
-      : from && from > billingTodayStr() ? t("walletNegativeHint", { date: nearDay(from, locale) }) : t("walletNegativePlain");
-    return <Alert as={as} closed={closed} title={t(closed ? "closedTitle" : "walletNegative")} amount={fmtNetTHB(balance)} hint={hint}>{children}</Alert>;
+      // Past that day and not said to be closed: the server could not be asked.
+      : stops && stops > billingTodayStr() ? t("walletNegativeHint", { last: nearDay(addDays(stops, -1), locale), date: nearDay(stops, locale) }) : t("walletNegativePlain");
+    return <Alert as={as} closed={closed} title={t(closed ? "closedTitle" : balance < 0 ? "walletNegative" : "walletEmpty")} amount={fmtNetTHB(balance)} hint={hint}>{children}</Alert>;
   }
   return (
-    <Alert as={as} closed={false} title={t("walletLow")} amount={fmtTHB(balance)} hint={t("walletLowHint", { short: fmtTHB(LOW_WALLET_THRESHOLD - balance), min: fmtTHB(LOW_WALLET_THRESHOLD), days: GRACE_PERIOD_DAYS })}>
+    <Alert as={as} closed={false} title={t("walletLow")} amount={fmtTHB(balance)} hint={t("walletLowHint", { short: fmtTHB(LOW_WALLET_THRESHOLD - balance), min: fmtTHB(LOW_WALLET_THRESHOLD) })}>
       {children}
     </Alert>
   );
@@ -150,7 +151,7 @@ const Row = ({ title, amount, hint, children }: { title: string; amount: string;
 
 export function MyPlan({ data, walletClosed, onTerm, onPay }: {
   data: BillingData;
-  /** Guests are refused because the wallet stayed negative. */
+  /** Guests are refused because the wallet stayed at ฿0 or less. */
   walletClosed: boolean;
   onTerm: () => void;
   onPay: (invoice: InvoiceRow) => void;

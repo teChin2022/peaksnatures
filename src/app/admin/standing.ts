@@ -4,7 +4,7 @@ import { billingTodayStr } from "@/lib/billing-dates";
 import { fmtNetTHB, fmtTHB } from "@/lib/format-currency";
 import { homestayHouseCount } from "@/lib/homestay-capacity";
 import type { OpenInvoice } from "@/lib/host-blocked";
-import { GRACE_PERIOD_DAYS, getPlanExpiryInfo } from "@/lib/plan-expiry";
+import { bookingsStopOn, getPlanExpiryInfo } from "@/lib/plan-expiry";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
 import type { PlatformBillingConfig } from "@/types/database";
 import { dayOf, fullDay, shortDay } from "./dates";
@@ -50,9 +50,17 @@ export function planPrice(h: OwnRates & { plan_type: string }, config: PlatformB
 export const hasActiveTerm = (h: StandingHost): boolean =>
   h.plan_type === "fixed_rate" && !!h.fixed_rate_term_ends_at && h.fixed_rate_term_ends_at >= billingTodayStr();
 
-/** The day bookings stop for a Free host who does nothing: GRACE_PERIOD_DAYS after the last free day. */
-export const freeBlockDay = (endsAt: string) =>
-  new Date(Date.parse(dayOf(endsAt)) + GRACE_PERIOD_DAYS * 86_400_000).toISOString().slice(0, 10);
+/** The balance a Commission host is stopped at: ฿0, unless the database gives them credit. */
+const stopLine = (h: StandingHost) => -(h.wallet_credit_limit ?? 0) || 0;
+
+/** The day bookings stop for a host who can still take them but is running out of time, if nothing is done. */
+function lastChance(h: StandingHost): string | null {
+  if (h.plan_type === "commission") {
+    return h.wallet_negative_since && (h.wallet_balance ?? 0) <= stopLine(h) ? bookingsStopOn(h.wallet_negative_since) : null;
+  }
+  const ends = h.plan_free_expires_at;
+  return ends && getPlanExpiryInfo(h.plan_type, ends).phase === "grace" ? bookingsStopOn(ends) : null;
+}
 
 /**
  * Where a host stands with the platform. `blocked` comes from the booking gate
@@ -66,7 +74,8 @@ export function hostStanding(h: StandingHost, blocked: boolean, invoice?: OpenIn
     const title = `Wallet ${fmtNetTHB(balance)}`;
     if (blocked) return stopped(title);
     if (balance >= LOW_WALLET_THRESHOLD) return { tone: "", title, note: "" };
-    return { tone: "warn", title, note: balance < 0 ? "Below zero" : `Low, under ${fmtTHB(LOW_WALLET_THRESHOLD)}` };
+    const stops = lastChance(h);
+    return { tone: "warn", title, note: stops ? `Bookings stop ${shortDay(stops)}` : balance < 0 ? "Below zero" : `Low, under ${fmtTHB(LOW_WALLET_THRESHOLD)}` };
   }
 
   if (h.plan_type === "fixed_rate") {
@@ -84,7 +93,7 @@ export function hostStanding(h: StandingHost, blocked: boolean, invoice?: OpenIn
   const ended = `Free ended ${shortDay(dayOf(ends))}`;
   if (blocked) return stopped(ended);
   if (getPlanExpiryInfo("free", ends).phase === "active") return { tone: "", title: `Free until ${fullDay(dayOf(ends))}`, note: "" };
-  return { tone: "warn", title: ended, note: `Bookings stop ${shortDay(freeBlockDay(ends))}` };
+  return { tone: "warn", title: ended, note: `Bookings stop ${shortDay(bookingsStopOn(ends))}` };
 }
 
 export interface HostAlert {
@@ -101,17 +110,20 @@ export function hostAlert(h: StandingHost & { status: string }, blocked: boolean
   }
   const ends = h.plan_type === "free" ? h.plan_free_expires_at : null;
   if (!blocked) {
-    if (!ends || getPlanExpiryInfo("free", ends).phase !== "grace") return null;
+    const stops = lastChance(h);
+    if (!stops) return null;
     return {
       tone: "warn",
-      title: `Bookings stop on ${shortDay(freeBlockDay(ends))}`,
-      text: `Free ended ${shortDay(dayOf(ends))}. Change the plan or its end date to keep them open.`,
+      title: `Bookings stop on ${shortDay(stops)}`,
+      text: ends
+        ? `Free ended ${shortDay(dayOf(ends))}. Change the plan or its end date to keep them open.`
+        : `The wallet is at ${fmtNetTHB(h.wallet_balance ?? 0)}. Bookings stay open if it is topped up above ${fmtNetTHB(stopLine(h))} before then.`,
     };
   }
   const title = "Guests cannot book";
   if (h.plan_type === "commission") {
     const since = h.wallet_negative_since ? ` since ${shortDay(dayOf(h.wallet_negative_since))}` : "";
-    return { tone: "bad", title, text: `The wallet has been below zero${since}. Bookings open again when it is back to ${fmtNetTHB(-(h.wallet_credit_limit ?? 0) || 0)} or more.` };
+    return { tone: "bad", title, text: `The wallet has been at ฿0 or less${since}. Bookings open again once it is above ${fmtNetTHB(stopLine(h))}.` };
   }
   if (h.plan_type === "fixed_rate") {
     const which = invoice ? `The ${fmtTHB(invoice.amount)} invoice due ${shortDay(invoice.due_date)}` : "An invoice";
@@ -121,7 +133,7 @@ export function hostAlert(h: StandingHost & { status: string }, blocked: boolean
   return {
     tone: "bad",
     title,
-    text: `Free ended${ends ? ` ${shortDay(dayOf(ends))}` : ""} and bookings stopped ${GRACE_PERIOD_DAYS} days later. Change the plan or its end date to open them.`,
+    text: `Free ended${ends ? ` ${shortDay(dayOf(ends))} and bookings stopped ${shortDay(bookingsStopOn(ends))}` : ""}. Change the plan or its end date to open them.`,
   };
 }
 

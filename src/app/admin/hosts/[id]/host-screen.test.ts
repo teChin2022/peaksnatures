@@ -177,6 +177,22 @@ describe("Host page: plan", () => {
     expect(container.textContent).toContain("The rest of the term, to Dec 27, 2026, is lost with no refund.");
   });
 
+  // Nothing stops a ฿0 wallet being put on Commission here, and its one day starts at once.
+  it.each([[0, true], [-50, true], [1, false]])("moving a host with ฿%i in the wallet to Commission warns: %s", async (wallet_balance, warns) => {
+    await render(detail({ plan_type: "free", wallet_balance }));
+    await click(button("Change plan"));
+    const warning = "After that bookings stop, unless the wallet is topped up first.";
+    expect(container.textContent).not.toContain(warning);
+    await pick("commission");
+    expect(container.textContent!.includes(warning)).toBe(warns);
+  });
+
+  it("does not warn about a move for a host already on Commission", async () => {
+    await render(detail({ wallet_balance: 0 }));
+    await click(button("Change plan"));
+    expect(container.textContent).not.toContain("After that bookings stop");
+  });
+
   it("sends a cleared Free end date as none", async () => {
     await render(detail({ plan_type: "free", plan_free_expires_at: "2027-01-31T00:00:00Z" }));
     await click(button("Change plan"));

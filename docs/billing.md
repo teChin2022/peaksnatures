@@ -71,8 +71,23 @@ or `fixed_rate` (monthly, always billed upfront). Plan changes apply at once.
   bookings changed in the last 14 days, charged before or made after the host
   moved to Commission. Admins get the count on LINE.
 - A date change refunds and recharges only a booking that was charged before.
-- A negative wallet gets one message 2 days before bookings stop and one when
-  they do (`wallet-block.ts`). A host within their credit limit gets neither.
+- **A wallet at ฿0 or less has one more day** (2027-01-01; it was 8 days, and
+  only below ฿0). Reached on 10 Jan at any hour: top up by the end of the 11th,
+  or bookings stop at 00:00 on the 12th. They open again above ฿0, so a top-up
+  to exactly ฿0 is not enough and buys no new day. `bookingsStopOn()` in
+  `src/lib/plan-expiry.ts` is the only place that works the day out, for Free
+  too; pages and messages must take it from there.
+- The clock is `hosts.wallet_negative_since`, kept by the trigger
+  `trg_hosts_wallet_clock` (092) on every change of the balance or the plan,
+  whoever makes it. The `CASE` inside the older wallet functions no longer
+  decides it. A host moved to Commission starts a fresh clock. Admin Set Plan
+  does not require money in the wallet; its form warns instead.
+- The AI assistant's daily charge never takes a wallet below ฿0 but can take it
+  to ฿0, which starts the clock like any other charge.
+- Messages (`src/lib/wallet-block.ts`): at the charge that leaves ฿0 or less, on
+  the last day to top up, and when bookings stop. A host within their credit
+  limit (`wallet_credit_limit`, set only in the database) is never stopped and
+  hears only the first.
 - An account that owes money (wallet debt or open invoices) cannot be deleted
   (409 `OWES_MONEY`).
 
@@ -94,7 +109,9 @@ source: `billingToday()` (today's Bangkok date as a Date at UTC midnight) and
 - End dates include their day: a term is active on `fixed_rate_term_ends_at`
   (`>= today`); an invoice blocks from the day after `due_date`
   (`due_date.lt.today`); the last free day is `plan_free_expires_at` (Day 0
-  active, grace Day +1 to +6, blocked from Day +7; `src/lib/plan-expiry.ts`).
+  active, Day +1 the last day to choose a plan, blocked from Day +2;
+  `src/lib/plan-expiry.ts`). Free hosts are told 3 days before, on Day 0 and on
+  Day +2 (`src/app/api/cron/billing/free-plan.ts`), by LINE, SMS or email.
 - `plan_free_expires_at` is TIMESTAMPTZ written as a bare date (07:00 Bangkok).
   `getPlanExpiryInfo` compares Bangkok calendar days, so that is harmless; no
   migration needed.
@@ -102,5 +119,5 @@ source: `billingToday()` (today's Bangkok date as a Date at UTC midnight) and
   (server only: `next/headers`, `ioredis`) re-exports it. Same pattern as
   `wallet-thresholds.ts`.
 - The cron takes all its dates from one anchor via `cronBillingDates()`
-  (`src/app/api/cron/billing/dates.ts`, unit-tested). The route has no tests,
-  so date arithmetic belongs in that module.
+  (`src/app/api/cron/billing/dates.ts`, unit-tested). The route's own test covers
+  only the Free and Commission alerts, so date arithmetic belongs in that module.

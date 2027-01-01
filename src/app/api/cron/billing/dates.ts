@@ -1,4 +1,5 @@
 import { billingToday } from "@/lib/billing-dates";
+import { GRACE_PERIOD_DAYS } from "@/lib/plan-expiry";
 
 /**
  * Every date the daily billing cron works from, derived once from one instant.
@@ -21,15 +22,14 @@ export interface CronBillingDates {
   today: string;
   tomorrow: string;
   yesterday: string;
-  /** Free-plan expiry warning window: [in3Days, in3DaysNext). */
+  /** Free hosts to tell something, by last free day: [freeStoppedDay, in3DaysNext). See ./free-plan. */
   in3Days: string;
   in3DaysNext: string;
   /** Fixed-rate term pre-expiry window: [in7Days, in7DaysNext). */
   in7Days: string;
   in7DaysNext: string;
-  /** Grace-period reminder window: [ago5Days, ago5DaysNext). */
-  ago5Days: string;
-  ago5DaysNext: string;
+  /** The last free day of the Free hosts whose bookings stop today. */
+  freeStoppedDay: string;
   /** Invoices due in 2 days get the "pay now" warning. */
   dueWarnDay: string;
   /** due_date for an invoice raised today. */
@@ -78,8 +78,7 @@ export function cronBillingDates(now: Date = new Date()): CronBillingDates {
     in3DaysNext: dayStr(todayDate, 4),
     in7Days: dayStr(todayDate, 7),
     in7DaysNext: dayStr(todayDate, 8),
-    ago5Days: dayStr(todayDate, -5),
-    ago5DaysNext: dayStr(todayDate, -4),
+    freeStoppedDay: dayStr(todayDate, -(GRACE_PERIOD_DAYS + 1)),
     dueWarnDay: dayStr(todayDate, 2),
     dueInFiveDays: dayStr(todayDate, 5),
     isFirstOfMonth,

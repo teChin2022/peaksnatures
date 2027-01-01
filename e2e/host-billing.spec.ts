@@ -18,7 +18,7 @@ const plus = (days: number) => new Date(Date.parse(today) + days * 86_400_000).t
 
 const PLAN = {
   plan_type: "commission", plan_free_expires_at: null, plan_pending_type: null, plan_pending_effective_at: null, plan_pending_term_months: null,
-  wallet_balance: 1250, wallet_negative_since: null, effective_commission_pct: 3, effective_quick_commission_pct: 1, effective_fixed_rate: 590,
+  wallet_balance: 1250, wallet_negative_since: null, wallet_credit_limit: 0, effective_commission_pct: 3, effective_quick_commission_pct: 1, effective_fixed_rate: 590,
   fixed_rate_term_months: null, fixed_rate_term_started_at: null, fixed_rate_term_ends_at: null,
   fixed_rate_term_tiers: [{ months: 1, discount_pct: 0 }, { months: 6, discount_pct: 8 }],
   // Not a real account: the code must not be payable.

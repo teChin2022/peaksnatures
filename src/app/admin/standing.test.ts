@@ -21,7 +21,11 @@ describe("hostStanding", () => {
     expect(say(host())).toEqual(["", "Wallet ฿1,130", ""]);
     expect(say(host({ wallet_balance: 300 }))).toEqual(["", "Wallet ฿300", ""]);
     expect(say(host({ wallet_balance: 299 }))).toEqual(["warn", "Wallet ฿299", "Low, under ฿300"]);
-    expect(say(host({ wallet_balance: -20 }))).toEqual(["warn", "Wallet −฿20", "Below zero"]);
+    // Emptied on the 26th: today is their last day to top up.
+    const emptied = { wallet_negative_since: "2026-12-26T03:00:00Z" };
+    expect(say(host({ wallet_balance: 0, ...emptied }))).toEqual(["warn", "Wallet ฿0", "Bookings stop Dec 28"]);
+    expect(say(host({ wallet_balance: -20, ...emptied }))).toEqual(["warn", "Wallet −฿20", "Bookings stop Dec 28"]);
+    expect(say(host({ wallet_balance: -20, wallet_credit_limit: 500, ...emptied }))).toEqual(["warn", "Wallet −฿20", "Below zero"]);
     expect(say(host({ wallet_balance: -420 }), true)).toEqual(["bad", "Bookings blocked", "Wallet −฿420"]);
   });
 
@@ -41,11 +45,11 @@ describe("hostStanding", () => {
     expect(ends(null)).toEqual(["warn", "No term yet", ""]);
   });
 
-  it("Free: until its last day, the grace week, then blocked", () => {
+  it("Free: until its last day, one more day, then blocked", () => {
     const free = (d: string | null, blocked = false) => say(host({ plan_type: "free", plan_free_expires_at: d }), blocked);
     expect(free(null)).toEqual(["", "Free, no end date", ""]);
     expect(free("2026-12-27")).toEqual(["", "Free until Dec 27, 2026", ""]);
-    expect(free("2026-12-23")).toEqual(["warn", "Free ended Dec 23", "Bookings stop Dec 30"]);
+    expect(free("2026-12-26")).toEqual(["warn", "Free ended Dec 26", "Bookings stop Dec 28"]);
     expect(free("2026-12-18", true)).toEqual(["bad", "Bookings blocked", "Free ended Dec 18"]);
     // Approved at 01:00 in Bangkok: the 24th there, though the timestamp says the 23rd.
     expect(free("2027-01-23T18:00:00Z")[1]).toBe("Free until Jan 24, 2027");
@@ -108,19 +112,23 @@ describe("hostAlert", () => {
 
   it("says why guests cannot book, and what opens it again", () => {
     expect(alert({ wallet_balance: -420, wallet_negative_since: "2026-12-15T03:00:00Z" }, true)).toEqual([
-      "bad", "Guests cannot book", "The wallet has been below zero since Dec 15. Bookings open again when it is back to ฿0 or more.", undefined,
+      "bad", "Guests cannot book", "The wallet has been at ฿0 or less since Dec 15. Bookings open again once it is above ฿0.", undefined,
     ]);
-    expect(alert({ wallet_balance: -900, wallet_credit_limit: 500 }, true)![2]).toContain("back to −฿500 or more");
+    expect(alert({ wallet_balance: -900, wallet_credit_limit: 500 }, true)![2]).toContain("above −฿500");
     expect(alert({ plan_type: "fixed_rate" }, true, "2026-12-01")).toEqual([
       "bad", "Guests cannot book", "The ฿2,700 invoice due Dec 1 is not paid. Bookings open again once it is.", "/admin/billing?status=overdue",
     ]);
     expect(alert({ plan_type: "free", plan_free_expires_at: "2026-12-18T00:00:00Z" }, true)![2]).toBe(
-      "Free ended Dec 18 and bookings stopped 7 days later. Change the plan or its end date to open them.",
+      "Free ended Dec 18 and bookings stopped Dec 20. Change the plan or its end date to open them.",
     );
   });
 
-  it("warns before a Free host is blocked", () => {
-    expect(alert({ plan_type: "free", plan_free_expires_at: "2026-12-23T00:00:00Z" }, false)!.slice(0, 2)).toEqual(["warn", "Bookings stop on Dec 30"]);
+  it("warns on a host's last day before they are blocked", () => {
+    expect(alert({ plan_type: "free", plan_free_expires_at: "2026-12-26T00:00:00Z" }, false)!.slice(0, 2)).toEqual(["warn", "Bookings stop on Dec 28"]);
+    expect(alert({ wallet_balance: 0, wallet_negative_since: "2026-12-26T03:00:00Z" }, false)).toEqual([
+      "warn", "Bookings stop on Dec 28", "The wallet is at ฿0. Bookings stay open if it is topped up above ฿0 before then.", undefined,
+    ]);
+    expect(alert({ wallet_balance: -20, wallet_credit_limit: 500, wallet_negative_since: "2026-12-26T03:00:00Z" }, false)).toBeNull();
   });
 
   it("sends someone still waiting to the approval list", () => {

@@ -2,7 +2,7 @@ import { cronBillingDates } from "@/app/api/cron/billing/dates";
 import { computeImmediateFixedRateInvoice, fixedRateStartDate, renewalTermMonths, unpaidRenewalBill } from "@/lib/billing-calc";
 import { billingToday, billingTodayStr } from "@/lib/billing-dates";
 import type { InvoiceRow } from "@/lib/invoice";
-import { getPlanExpiryInfo, GRACE_PERIOD_DAYS } from "@/lib/plan-expiry";
+import { bookingsStopOn, getPlanExpiryInfo } from "@/lib/plan-expiry";
 import type { PlatformPayment } from "@/lib/platform-payment";
 import type { FixedRateTermTier } from "@/types/database";
 
@@ -17,6 +17,7 @@ export interface BillingData {
   plan_pending_term_months: number | null;
   wallet_balance: number;
   wallet_negative_since: string | null;
+  wallet_credit_limit: number | null;
   effective_commission_pct: number | null;
   effective_quick_commission_pct: number | null;
   effective_fixed_rate: number | null;
@@ -37,7 +38,7 @@ export function freePlan(expiresAt: string | null, now = new Date()) {
   if (!expiresAt) return null;
   const { phase, daysSinceExpiry } = getPlanExpiryInfo("free", expiresAt, now);
   const until = billingTodayStr(new Date(expiresAt));
-  return { phase, until, daysLeft: phase === "active" ? 1 - (daysSinceExpiry ?? 0) : 0, closesOn: addDays(until, GRACE_PERIOD_DAYS) };
+  return { phase, until, daysLeft: phase === "active" ? 1 - (daysSinceExpiry ?? 0) : 0, closesOn: bookingsStopOn(expiresAt) };
 }
 
 /** The Fixed Rate days already paid for, today included. Null: none left. */

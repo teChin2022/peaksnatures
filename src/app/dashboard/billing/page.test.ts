@@ -29,7 +29,7 @@ const TIERS = [{ months: 1, discount_pct: 0 }, { months: 3, discount_pct: 0 }, {
 const PROMPTPAY = { promptpay_id: "0800000000", bank_name: null, bank_account_number: null, bank_account_name: "Peaksnature", payment_display: "qr" };
 const billing = (over: Record<string, unknown> = {}) => ({
   plan_type: "commission", plan_free_expires_at: null, plan_pending_type: null, plan_pending_effective_at: null, plan_pending_term_months: null,
-  wallet_balance: 1250, wallet_negative_since: null, effective_commission_pct: 3, effective_quick_commission_pct: 1, effective_fixed_rate: 590,
+  wallet_balance: 1250, wallet_negative_since: null, wallet_credit_limit: 0, effective_commission_pct: 3, effective_quick_commission_pct: 1, effective_fixed_rate: 590,
   fixed_rate_term_months: null, fixed_rate_term_ends_at: null, fixed_rate_term_tiers: TIERS, platform_payment: PROMPTPAY, invoices: [], ...over,
 });
 const invoice = (over: Record<string, unknown> = {}) => ({
@@ -123,35 +123,41 @@ describe("BillingPage: Commission", () => {
 
   it("says how much is missing when the wallet runs low", async () => {
     await open(billing({ wallet_balance: 120 }));
-    expect(text()).toContain("walletLowHint ฿180 ฿300 7");
+    expect(text()).toContain("walletLowHint ฿180 ฿300");
     // Straight to the amounts, not to a page with another button.
     expect(container.querySelector('a[href="/dashboard/wallet?topup=1"]')).not.toBeNull();
   });
 
-  it("names the day guests may be refused, while they are still let in", async () => {
-    await open(billing({ wallet_balance: -540, wallet_negative_since: "2026-12-20T03:00:00Z" }), { "/api/host/profile": [{ body: { bookingBlocked: false } }] });
-    expect(text()).toContain("walletNegative−฿540walletNegativeHint 28 Dec");
+  it.each([
+    [0, "walletEmpty฿0"],
+    [-540, "walletNegative−฿540"],
+  ])("with ฿%i names the last day to top up and the day guests are refused, while they are still let in", async (wallet_balance, shown) => {
+    await open(billing({ wallet_balance, wallet_negative_since: "2026-12-25T03:00:00Z" }), { "/api/host/profile": [{ body: { bookingBlocked: false } }] });
+    expect(text()).toContain(`${shown}walletNegativeHint 26 Dec 27 Dec`);
     expect(text()).not.toContain("closedTitle");
   });
 
   // Within the credit limit nothing closes, however long it lasts.
-  it("names no day that has already gone by", async () => {
-    await open(billing({ wallet_balance: -540, wallet_negative_since: "2026-11-01T03:00:00Z" }), { "/api/host/profile": [{ body: { bookingBlocked: false } }] });
+  it.each([
+    ["within the credit limit", { wallet_negative_since: "2026-12-25T03:00:00Z", wallet_credit_limit: 1000 }],
+    ["once that day has gone by", { wallet_negative_since: "2026-11-01T03:00:00Z" }],
+  ])("names no day %s", async (_, over) => {
+    await open(billing({ wallet_balance: -540, ...over }), { "/api/host/profile": [{ body: { bookingBlocked: false } }] });
     expect(text()).toContain("walletNegativePlain");
   });
 
-  it("says guests cannot book only when the server says so", async () => {
-    await open(billing({ wallet_balance: -540, wallet_negative_since: "2026-12-14T03:00:00Z" }), { "/api/host/profile": [{ body: { bookingBlocked: true } }] });
-    expect(text()).toContain("closedTitle−฿540walletClosedHint 14 Dec");
+  it.each([[0, "฿0"], [-540, "−฿540"]])("with ฿%i says guests cannot book only when the server says so", async (wallet_balance, amount) => {
+    await open(billing({ wallet_balance, wallet_negative_since: "2026-12-14T03:00:00Z" }), { "/api/host/profile": [{ body: { bookingBlocked: true } }] });
+    expect(text()).toContain(`closedTitle${amount}walletClosedHint 14 Dec`);
     expect(text()).toContain("blockedAlsoStops");
   });
 });
 
 describe("BillingPage: Free", () => {
   it.each([
-    ["2027-01-31", "31 Jan 2027daysLeft 37freeClosesOn 7 Feb 2027"],
-    ["2026-12-22", "freeExpiredTitlefreeGraceHint 28 Dec"],
-    ["2026-12-10", "closedTitlefreeClosedHint"],
+    ["2027-01-31", "31 Jan 2027daysLeft 37freeClosesOn 2 Feb 2027"],
+    ["2026-12-25", "freeExpiredTitlefreeGraceHint 26 Dec"],
+    ["2026-12-24", "closedTitlefreeClosedHint"],
   ])("ending %s", async (ends, shown) => {
     await open(billing({ plan_type: "free", plan_free_expires_at: `${ends}T00:00:00+00:00` }));
     expect(text()).toContain(shown);

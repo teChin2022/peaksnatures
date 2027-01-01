@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { GRACE_PERIOD_DAYS, getPlanExpiryInfo, isHostBlocked, walletBlockFrom } from "@/lib/plan-expiry";
+import { bookingsStopOn, getPlanExpiryInfo, isHostBlocked } from "@/lib/plan-expiry";
 
 const NOW = new Date("2026-06-10T12:00:00Z");
 /** An expiry `days` before NOW, so daysSinceExpiry lands exactly on `days`. */
@@ -20,7 +20,6 @@ describe("getPlanExpiryInfo", () => {
       expect(getPlanExpiryInfo(plan, expiryDaysAgo(30))).toEqual({
         phase: "active",
         daysSinceExpiry: null,
-        graceDaysRemaining: null,
       });
     }
   });
@@ -29,7 +28,6 @@ describe("getPlanExpiryInfo", () => {
     expect(getPlanExpiryInfo("free", null)).toEqual({
       phase: "active",
       daysSinceExpiry: null,
-      graceDaysRemaining: null,
     });
   });
 
@@ -37,7 +35,6 @@ describe("getPlanExpiryInfo", () => {
     expect(getPlanExpiryInfo("free", expiryDaysAgo(-10))).toEqual({
       phase: "active",
       daysSinceExpiry: -10,
-      graceDaysRemaining: null,
     });
   });
 
@@ -47,7 +44,6 @@ describe("getPlanExpiryInfo", () => {
     expect(getPlanExpiryInfo("free", expiryDaysAgo(0))).toEqual({
       phase: "active",
       daysSinceExpiry: 0,
-      graceDaysRemaining: null,
     });
   });
 
@@ -55,34 +51,11 @@ describe("getPlanExpiryInfo", () => {
     expect(getPlanExpiryInfo("free", expiryDaysAgo(1))).toEqual({
       phase: "grace",
       daysSinceExpiry: 1,
-      graceDaysRemaining: GRACE_PERIOD_DAYS - 1,
     });
   });
 
-  it("burns down the grace period day by day", () => {
-    expect(getPlanExpiryInfo("free", expiryDaysAgo(3))).toEqual({
-      phase: "grace",
-      daysSinceExpiry: 3,
-      graceDaysRemaining: 4,
-    });
-  });
-
-  it("keeps the day-5 SMS honest — two days left when it is sent", () => {
-    // The cron tells the host "bookings pause in 2 days" on day 5.
-    expect(getPlanExpiryInfo("free", expiryDaysAgo(5)).graceDaysRemaining).toBe(2);
-    expect(getPlanExpiryInfo("free", expiryDaysAgo(7)).phase).toBe("blocked");
-  });
-
-  it("stays in grace on the last day and blocks on the seventh", () => {
-    expect(getPlanExpiryInfo("free", expiryDaysAgo(6))).toMatchObject({
-      phase: "grace",
-      graceDaysRemaining: 1,
-    });
-    expect(getPlanExpiryInfo("free", expiryDaysAgo(7))).toEqual({
-      phase: "blocked",
-      daysSinceExpiry: 7,
-      graceDaysRemaining: 0,
-    });
+  it("blocks on the second day after expiry", () => {
+    expect(getPlanExpiryInfo("free", expiryDaysAgo(2))).toEqual({ phase: "blocked", daysSinceExpiry: 2 });
   });
 
   it("stays blocked long after expiry", () => {
@@ -95,7 +68,6 @@ describe("getPlanExpiryInfo", () => {
     expect(getPlanExpiryInfo("free", "not-a-date")).toEqual({
       phase: "blocked",
       daysSinceExpiry: null,
-      graceDaysRemaining: 0,
     });
   });
 });
@@ -118,26 +90,18 @@ describe("getPlanExpiryInfo across the Bangkok day boundary", () => {
     expect(at("2026-08-31T17:00:00Z")).toBe("grace");
   });
 
-  it("blocks from the start of day 7, not seven hours into it", () => {
-    // 23:00 on 6 Sep in Bangkok.
-    expect(at("2026-09-06T16:00:00Z")).toBe("grace");
-    // 00:00 on 7 Sep in Bangkok.
-    expect(at("2026-09-06T17:00:00Z")).toBe("blocked");
-  });
-
-  it("counts the free day and the grace days the header promises", () => {
-    const days = (iso: string) =>
-      getPlanExpiryInfo("free", EXPIRES, new Date(iso)).daysSinceExpiry;
-    expect(days("2026-08-31T16:00:00Z")).toBe(0); // last free day
-    expect(days("2026-09-01T05:00:00Z")).toBe(1); // first grace day
-    expect(days("2026-09-06T05:00:00Z")).toBe(6); // last grace day
+  it("gives the whole next day, then blocks from Bangkok midnight", () => {
+    // 23:59:59 on 1 Sep in Bangkok.
+    expect(at("2026-09-01T16:59:59Z")).toBe("grace");
+    // 00:00 on 2 Sep in Bangkok.
+    expect(at("2026-09-01T17:00:00Z")).toBe("blocked");
   });
 });
 
 describe("isHostBlocked", () => {
-  it("blocks a free host only once the grace period is spent", () => {
-    expect(isHostBlocked({ plan_type: "free", plan_free_expires_at: expiryDaysAgo(6) })).toBe(false);
-    expect(isHostBlocked({ plan_type: "free", plan_free_expires_at: expiryDaysAgo(7) })).toBe(true);
+  it("blocks a free host only once the day after the last free day is over", () => {
+    expect(isHostBlocked({ plan_type: "free", plan_free_expires_at: expiryDaysAgo(1) })).toBe(false);
+    expect(isHostBlocked({ plan_type: "free", plan_free_expires_at: expiryDaysAgo(2) })).toBe(true);
   });
 
   it("never blocks a free host with no expiry set", () => {
@@ -160,36 +124,37 @@ describe("isHostBlocked", () => {
       wallet_negative_since: expiryDaysAgo(30),
     };
 
-    it("blocks when the wallet has been past its credit limit for over the grace period", () => {
+    it("blocks when the wallet has been past its credit limit for over a day", () => {
       expect(isHostBlocked(base)).toBe(true);
     });
 
-    it("does not block while the wallet has never gone negative", () => {
+    it("does not block while the clock has not started", () => {
       expect(isHostBlocked({ ...base, wallet_negative_since: null })).toBe(false);
       expect(isHostBlocked({ ...base, wallet_negative_since: undefined })).toBe(false);
     });
 
     it("does not block while the balance is still inside the credit limit", () => {
       expect(isHostBlocked({ ...base, wallet_balance: -50, wallet_credit_limit: 100 })).toBe(false);
-      // Exactly at the limit is still inside it.
-      expect(isHostBlocked({ ...base, wallet_balance: -100, wallet_credit_limit: 100 })).toBe(false);
+      // All of it used is not.
+      expect(isHostBlocked({ ...base, wallet_balance: -99, wallet_credit_limit: 100 })).toBe(false);
+      expect(isHostBlocked({ ...base, wallet_balance: -100, wallet_credit_limit: 100 })).toBe(true);
     });
 
-    it("treats a missing credit limit as zero credit", () => {
-      expect(isHostBlocked({ ...base, wallet_balance: -1, wallet_credit_limit: null })).toBe(true);
-      expect(isHostBlocked({ ...base, wallet_balance: 0, wallet_credit_limit: null })).toBe(false);
+    it("blocks at exactly ฿0 and opens above it", () => {
+      for (const wallet_credit_limit of [0, null]) {
+        expect(isHostBlocked({ ...base, wallet_balance: -1, wallet_credit_limit })).toBe(true);
+        expect(isHostBlocked({ ...base, wallet_balance: 0, wallet_credit_limit })).toBe(true);
+        expect(isHostBlocked({ ...base, wallet_balance: 1, wallet_credit_limit })).toBe(false);
+      }
     });
 
-    it("defaults a missing balance to zero, which is never past the limit", () => {
-      expect(isHostBlocked({ ...base, wallet_balance: undefined })).toBe(false);
-    });
-
-    // NOTE: free plans block at `daysSinceExpiry >= 7` but commission hosts at
-    // `daysNegative > 7`, so a commission host gets one extra day. Pinned here
-    // deliberately — the asymmetry is flagged for review, not assumed correct.
-    it("gives commission hosts a day more than the free-plan boundary", () => {
-      expect(isHostBlocked({ ...base, wallet_negative_since: expiryDaysAgo(7) })).toBe(false);
-      expect(isHostBlocked({ ...base, wallet_negative_since: expiryDaysAgo(8) })).toBe(true);
+    // 10 Jan at any hour in Bangkok: the host has all of the 11th, and bookings stop on the 12th.
+    it.each(["2027-01-10T00:00:00+07:00", "2027-01-10T06:59:00+07:00", "2027-01-10T23:59:59+07:00"])("at ฿0 since %s, gives the whole next day", (since) => {
+      const state = { ...base, wallet_balance: 0, wallet_credit_limit: 0, wallet_negative_since: new Date(since).toISOString() };
+      vi.setSystemTime(new Date("2027-01-11T23:59:59+07:00"));
+      expect(isHostBlocked(state)).toBe(false);
+      vi.setSystemTime(new Date("2027-01-12T00:00:00+07:00"));
+      expect(isHostBlocked(state)).toBe(true);
     });
   });
 
@@ -198,20 +163,24 @@ describe("isHostBlocked", () => {
   });
 });
 
+// Pages and messages name this day; it must be the day isHostBlocked starts saying so.
+describe("bookingsStopOn", () => {
+  const start = "2026-12-30T03:00:00Z";
 
-// The wallet page names the moment a negative balance may start blocking bookings;
-// it must be the same moment isHostBlocked starts saying so.
-describe("walletBlockFrom", () => {
-  const since = "2026-11-10T03:00:00Z";
-  const state = { plan_type: "commission", plan_free_expires_at: null, wallet_balance: -400, wallet_credit_limit: 0, wallet_negative_since: since };
+  it("is the second day after the last free day or the day the wallet emptied", () => {
+    expect(bookingsStopOn(start)).toBe("2027-01-01");
+    // 00:30 on the 31st in Bangkok, still the 30th in UTC.
+    expect(bookingsStopOn("2026-12-30T17:30:00Z")).toBe("2027-01-02");
+  });
 
-  it("is the first moment isHostBlocked turns true", () => {
-    const from = walletBlockFrom(since).getTime();
-    vi.useFakeTimers({ toFake: ["Date"] });
+  it.each([
+    ["Free", { plan_type: "free", plan_free_expires_at: start }],
+    ["Commission", { plan_type: "commission", plan_free_expires_at: null, wallet_balance: 0, wallet_credit_limit: 0, wallet_negative_since: start }],
+  ])("is the first day %s is blocked", (_, state) => {
+    const from = Date.parse(`${bookingsStopOn(start)}T00:00:00+07:00`);
     vi.setSystemTime(from - 1);
     expect(isHostBlocked(state)).toBe(false);
     vi.setSystemTime(from);
     expect(isHostBlocked(state)).toBe(true);
-    vi.useRealTimers();
   });
 });

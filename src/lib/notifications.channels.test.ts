@@ -3,6 +3,7 @@ import {
   buildGroupBookingMessage,
   dispatchGroupHostNotification,
   notifyAdminsNewHostRegistration,
+  notifyHostAlert,
   sendBookingConfirmationEmail,
   sendBookingStatusUpdateEmail,
   sendDateChangeEmailToGuest,
@@ -441,6 +442,40 @@ describe("guest email content", () => {
     const html = (resendSend.mock.calls[0][0] as { html: string }).html;
     expect(html).toContain("Oak House");
     expect(html).toContain("Pine House");
+  });
+});
+
+// The plan and billing alerts: one channel after another until one works.
+describe("notifyHostAlert", () => {
+  const LONG = "ก".repeat(71);
+  const alert = (over: Partial<Host> = {}) =>
+    notifyHostAlert(lineHost({ notification_preference: "line", phone: "0812345678", email: "host@peaksnature.com", ...over }), LONG, "Subject", "Full text");
+  const urls = () => fetchMock.mock.calls.map(([url]) => url);
+
+  it("uses LINE when the host prefers it, with the full text", async () => {
+    await expect(alert()).resolves.toEqual({ success: true, channel: "line" });
+    expect(urls()).toEqual([LINE_ENDPOINT]);
+    expect((fetchMock.mock.calls[0][1] as RequestInit).body).toContain("Full text");
+  });
+
+  it("falls back to SMS when LINE refuses, cut to one message", async () => {
+    fetchMock.mockResolvedValueOnce(lineError());
+    await expect(alert()).resolves.toEqual({ success: true, channel: "sms" });
+    expect(urls()).toEqual([LINE_ENDPOINT, SMS_ENDPOINT]);
+    const sent = decodeURIComponent(String((fetchMock.mock.calls[1][1] as RequestInit).body));
+    expect(sent).toContain("ก".repeat(70));
+    expect(sent).not.toContain(LONG);
+  });
+
+  it("falls back to email without a phone, from a cleaned-up address", async () => {
+    vi.stubEnv("RESEND_FROM_EMAIL", '"Peaks Billing" <billing @peaksnature.com>');
+    await expect(alert({ notification_preference: "sms", phone: null })).resolves.toEqual({ success: true, channel: "email" });
+    expect(resendSend).toHaveBeenCalledWith({ from: "Peaks Billing <billing@peaksnature.com>", to: ["host@peaksnature.com"], subject: "Subject", text: "Full text" });
+  });
+
+  it("reports it when nothing got through", async () => {
+    vi.stubEnv("RESEND_API_KEY", "");
+    await expect(alert({ notification_preference: "sms", phone: null })).resolves.toEqual({ success: false, channel: null });
   });
 });
 

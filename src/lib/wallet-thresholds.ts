@@ -10,8 +10,8 @@
 
 /**
  * Commission hosts are warned by SMS/LINE once their wallet dips below this,
- * giving them room to top up before the balance goes negative and the
- * GRACE_PERIOD_DAYS countdown to a booking block starts.
+ * giving them room to top up before it reaches ฿0, which leaves them one day
+ * (GRACE_PERIOD_DAYS) before bookings stop.
  *
  * The same figure gates switching onto Commission (`/api/host/plan/switch`), so
  * a host can never adopt the plan already below the level that would warn them.

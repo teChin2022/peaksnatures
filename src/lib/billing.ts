@@ -4,6 +4,7 @@ import { logEvent, EventType } from "@/lib/history-log";
 import { blockingInvoiceFilter } from "@/lib/billing-dates";
 import { getEffectiveCommissionPct } from "@/lib/billing-calc";
 import type { HostBlockState } from "@/lib/plan-expiry";
+import { walletBlockMessage } from "@/lib/wallet-block";
 import type { PlatformBillingConfig } from "@/types/database";
 
 // The billing calendar lives in its own import-free module so `"use client"`
@@ -167,7 +168,7 @@ export async function deductCommission(
     const [{ data: bookingRow, error: bookingError }, config] = await Promise.all([
       supabase
         .from("bookings")
-        .select("id, total_price, discount_amount, commission_base, homestay_id, booking_source, homestay:homestays(host_id, host:hosts(id, plan_type, commission_pct_override, quick_commission_pct_override, wallet_balance, wallet_credit_limit, name, email, phone, notification_preference, line_channel_access_token, line_user_id))")
+        .select("id, total_price, discount_amount, commission_base, homestay_id, booking_source, homestay:homestays(host_id, host:hosts(id, plan_type, commission_pct_override, quick_commission_pct_override, wallet_balance, wallet_credit_limit, wallet_negative_since, name, email, phone, notification_preference, line_channel_access_token, line_user_id))")
         .eq("id", bookingId)
         .single(),
       getBillingConfig(),
@@ -189,6 +190,7 @@ export async function deductCommission(
           quick_commission_pct_override: number | null;
           wallet_balance: number;
           wallet_credit_limit: number | null;
+          wallet_negative_since: string | null;
           name: string;
           email: string | null;
           phone: string | null;
@@ -305,11 +307,15 @@ export async function deductCommission(
           },
         });
 
-        // Notify host if wallet balance went negative
-        if (newBalance < 0) {
-          const creditLimit = host.wallet_credit_limit ?? 0;
-          const overLimit = newBalance < -creditLimit;
-          await notifyNegativeBalance(host, newBalance, overLimit);
+        if (newBalance <= 0) {
+          const message = walletBlockMessage({
+            wallet_balance: newBalance,
+            wallet_credit_limit: host.wallet_credit_limit,
+            // Read before the charge: none yet means this charge started the clock.
+            wallet_negative_since: host.wallet_negative_since ?? new Date().toISOString(),
+          });
+          const { notifyHostAlert } = await import("@/lib/notifications");
+          await notifyHostAlert(host, message.sms, message.subject, message.text);
         }
       } catch (error) {
         console.error("[Billing] Commission log or alert failed:", error);
@@ -423,90 +429,6 @@ export async function refundCommission(bookingId: string): Promise<FeeOutcome> {
   } catch (error) {
     console.error("[Billing] Unexpected error in refundCommission:", error);
     return retryLater(bookingId, "refund_commission", error instanceof Error ? error.message : String(error));
-  }
-}
-
-/**
- * Notify host when wallet balance goes negative after commission deduction.
- * Tries LINE → SMS → email in order until one succeeds.
- */
-async function notifyNegativeBalance(
-  host: {
-    id: string;
-    name: string;
-    email: string | null;
-    phone: string | null;
-    notification_preference: string | null;
-    line_channel_access_token: string | null;
-    line_user_id: string | null;
-  },
-  balance: number,
-  overLimit: boolean = false,
-): Promise<void> {
-  const urgencyPrefix = overLimit ? "URGENT: " : "";
-  const message = overLimit
-    ? `[Peaksnature] ${urgencyPrefix}ยอดเงินติดลบเกินวงเงินเครดิตของคุณ ฿${Math.abs(balance).toLocaleString()} — การรับจองใหม่จะถูกระงับหากยังไม่ชำระ / Your wallet is overdrawn beyond your credit limit (-฿${Math.abs(balance).toLocaleString()}). New bookings will be blocked until you top up.`
-    : `[Peaksnature] ยอดเงินคงเหลือของคุณติดลบ ฿${Math.abs(balance).toLocaleString()} กรุณาเติมเงินเพื่อป้องกันการหยุดให้บริการ / Your wallet balance is -฿${Math.abs(balance).toLocaleString()}. Please top up to avoid service interruption.`;
-
-  const preference = host.notification_preference || "sms";
-
-  try {
-    // LINE first if preferred and configured
-    if (preference === "line" && host.line_channel_access_token && host.line_user_id) {
-      const response = await fetch("https://api.line.me/v2/bot/message/push", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${host.line_channel_access_token}`,
-        },
-        body: JSON.stringify({
-          to: host.line_user_id,
-          messages: [{ type: "text", text: message }],
-        }),
-      });
-
-      if (response.ok) {
-        return;
-      }
-      console.error("[Billing] LINE notification failed, falling back to SMS");
-    }
-
-    // SMS fallback
-    if (host.phone) {
-      const { sendSms } = await import("@/lib/notifications");
-      const result = await sendSms(host.phone, message);
-      if (result.success) {
-        return;
-      }
-      console.error("[Billing] SMS notification failed, falling back to email");
-    }
-
-    // Email fallback via Resend
-    if (host.email) {
-      const apiKey = (process.env.RESEND_API_KEY || "").replace(/["']/g, "").trim();
-      if (!apiKey) {
-        console.warn(`[Billing] Email fallback skipped — RESEND_API_KEY not configured`);
-      } else {
-        const { Resend } = await import("resend");
-        const resend = new Resend(apiKey);
-        const cleaned = (process.env.RESEND_FROM_EMAIL || "").replace(/["'\r\n]/g, "").trim();
-        const fromEmail = cleaned
-          ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
-          : "Peaksnature <onboarding@resend.dev>";
-
-        await resend.emails.send({
-          from: fromEmail,
-          to: [host.email],
-          subject: `${urgencyPrefix}Peaksnature: Wallet balance is -฿${Math.abs(balance).toLocaleString()}`,
-          text: message,
-        });
-        return;
-      }
-    }
-
-    console.warn(`[Billing] Could not notify host ${host.id} about negative balance — no channel available`);
-  } catch (error) {
-    console.error("[Billing] Failed to send negative balance notification:", error);
   }
 }
 
