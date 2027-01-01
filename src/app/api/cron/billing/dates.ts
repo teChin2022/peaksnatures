@@ -5,7 +5,7 @@ import { billingToday } from "@/lib/billing-dates";
  *
  * Split out of route.ts so the arithmetic is testable on its own: the route
  * needs a service-role client, notifications and the whole Supabase surface
- * mocked before it will run, which is why these fifteen dates went unexercised
+ * mocked before it will run, which is why these dates went unexercised
  * for as long as they did.
  *
  * All of them are anchored to `billingToday()` — the Bangkok calendar — not to
@@ -20,6 +20,7 @@ export interface CronBillingDates {
   todayDate: Date;
   today: string;
   tomorrow: string;
+  yesterday: string;
   /** Free-plan expiry warning window: [in3Days, in3DaysNext). */
   in3Days: string;
   in3DaysNext: string;
@@ -72,6 +73,7 @@ export function cronBillingDates(now: Date = new Date()): CronBillingDates {
     todayDate,
     today: dayStr(todayDate, 0),
     tomorrow: dayStr(todayDate, 1),
+    yesterday: dayStr(todayDate, -1),
     in3Days: dayStr(todayDate, 3),
     in3DaysNext: dayStr(todayDate, 4),
     in7Days: dayStr(todayDate, 7),

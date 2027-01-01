@@ -515,13 +515,37 @@ describe("deductCommission", () => {
     expect(logEvent).not.toHaveBeenCalled();
   });
 
+  // A read that failed used to charge nothing and leave nothing behind for the cron to retry.
+  it.each([
+    ["the booking", { bookings: { data: null, error: { message: "timeout" } } }, "timeout"],
+    ["the billing config", { platform_billing_config: { data: null, error: { message: "timeout" } } }, "Billing config not found"],
+  ])("queues a retry when %s cannot be read", async (_label, override, reason) => {
+    const supabase = mockClient({ ...deductTables(), ...override }, { deduct_wallet_commission: deductOk });
+
+    expect(await deductCommission("booking-1")).toBe("failed");
+
+    expect(supabase.rpc).not.toHaveBeenCalled();
+    expect(supabase.builderFor("billing_retry_queue").insert).toHaveBeenCalledWith({
+      booking_id: "booking-1",
+      operation: "deduct_commission",
+      last_error: reason,
+    });
+  });
+
+  it("says whether this call took the fee", async () => {
+    mockClient(deductTables(), { deduct_wallet_commission: deductOk });
+    expect(await deductCommission("booking-1")).toBe("done");
+    mockClient(deductTables({ counts: [1, 0] }), { deduct_wallet_commission: deductOk });
+    expect(await deductCommission("booking-1")).toBe("nothing");
+  });
+
   it("swallows any failure once it has a client", async () => {
     createServiceRoleClient.mockReturnValue({
       from: () => {
         throw new Error("query exploded");
       },
     });
-    await expect(deductCommission("booking-1")).resolves.toBeUndefined();
+    await expect(deductCommission("booking-1")).resolves.toBe("failed");
     expect(console.error).toHaveBeenCalled();
   });
 
@@ -654,7 +678,7 @@ describe("deductCommission", () => {
       sendSms.mockRejectedValue(new Error("sms exploded"));
       mockClient(deductTables(), { deduct_wallet_commission: overdrawn });
 
-      await expect(deductCommission("booking-1")).resolves.toBeUndefined();
+      await expect(deductCommission("booking-1")).resolves.toBe("done");
     });
   });
 });
@@ -693,13 +717,31 @@ describe("refundCommission", () => {
     expect(supabase.rpc).not.toHaveBeenCalled();
   });
 
-  it("does nothing when the ledger cannot be read", async () => {
-    const supabase = mockClient(
-      { ...refundTables(), wallet_transactions: [{ data: null, error: { message: "boom" } }] },
-      refundOk,
-    );
-    await refundCommission("booking-1");
+  // Without the refund count, a fee already given back would be given back twice.
+  it.each([
+    ["the charges", [{ data: null, error: { message: "boom" } }]],
+    ["the refunds", [{ data: [{ id: "txn-1", host_id: "host-1", amount: -200 }] }, { error: { message: "boom" } }]],
+  ])("refunds nothing and queues a retry when %s cannot be read", async (_label, wallet_transactions) => {
+    const supabase = mockClient({ ...refundTables(), wallet_transactions }, refundOk);
+    expect(await refundCommission("booking-1")).toBe("failed");
     expect(supabase.rpc).not.toHaveBeenCalled();
+    expect(supabase.builderFor("billing_retry_queue").insert).toHaveBeenCalledWith({
+      booking_id: "booking-1",
+      operation: "refund_commission",
+      last_error: "boom",
+    });
+  });
+
+  // The caller charges the new price on "done": never for a booking that was not charged, nor on top of a fee still held.
+  it("says whether the fee is back with the host", async () => {
+    mockClient(refundTables(), refundOk);
+    expect(await refundCommission("booking-1")).toBe("done");
+    mockClient(refundTables({ refundCount: 1 }), refundOk);
+    expect(await refundCommission("booking-1")).toBe("done");
+    mockClient(refundTables({ txns: [] }), refundOk);
+    expect(await refundCommission("booking-1")).toBe("nothing");
+    mockClient(refundTables(), { refund_wallet_commission: { data: null, error: { message: "wallet locked" } } });
+    expect(await refundCommission("booking-1")).toBe("failed");
   });
 
   it("does nothing when the commission was already refunded", async () => {
@@ -746,7 +788,7 @@ describe("refundCommission", () => {
         throw new Error("query exploded");
       },
     });
-    await expect(refundCommission("booking-1")).resolves.toBeUndefined();
+    await expect(refundCommission("booking-1")).resolves.toBe("failed");
     expect(console.error).toHaveBeenCalled();
   });
 });
@@ -804,16 +846,12 @@ describe("processBillingRetryQueue", () => {
     await expect(processBillingRetryQueue()).resolves.toEqual({ processed: 0, resolved: 0, exhausted: 0 });
   });
 
-  it("marks a deduction resolved once the ledger shows the charge", async () => {
+  it("marks a deduction resolved once it is charged", async () => {
     const supabase = mockClient(
       {
         ...deductTables(),
         billing_retry_queue: [{ data: [queueRow()] }, {}],
-        wallet_transactions: [
-          { count: 0 }, { count: 0 },          // deductCommission's idempotency check
-          { count: 0 },                         // refund count for the resolution check
-          { count: 1 },                         // commission count
-        ],
+        wallet_transactions: [{ count: 0 }, { count: 0 }], // deductCommission's idempotency check
       },
       { deduct_wallet_commission: deductOk },
     );
@@ -824,15 +862,13 @@ describe("processBillingRetryQueue", () => {
     );
   });
 
-  it("marks a refund resolved once the ledger shows the refund", async () => {
+  it("marks a refund resolved once it is paid back", async () => {
     mockClient(
       {
         billing_retry_queue: [{ data: [queueRow({ operation: "refund_commission" })] }, {}],
         wallet_transactions: [
           { data: [{ id: "txn-1", host_id: "host-1", amount: -200 }] }, // refundCommission lookup
           { count: 0 },                                                 // its refund count
-          { count: 1 },                                                 // resolution: refunds
-          { count: 1 },                                                 // resolution: commissions
         ],
         bookings: { data: { homestay_id: "homestay-1", total_price: 2000 } },
         history_logs: {},
@@ -841,6 +877,16 @@ describe("processBillingRetryQueue", () => {
     );
 
     await expect(processBillingRetryQueue()).resolves.toMatchObject({ resolved: 1 });
+  });
+
+  // Queued when the booking could not be read, so before anything was known of the plan.
+  it("closes a row that turns out to owe nothing, instead of raising an alarm after five tries", async () => {
+    const supabase = mockClient({
+      ...deductTables({ host: { ...COMMISSION_HOST, plan_type: "fixed_rate" } }),
+      billing_retry_queue: [{ data: [queueRow({ attempts: 4 })] }, {}],
+    });
+    await expect(processBillingRetryQueue()).resolves.toEqual({ processed: 1, resolved: 1, exhausted: 0 });
+    expect(supabase.rpc).not.toHaveBeenCalled();
   });
 
   it("backs off exponentially while the operation stays unresolved", async () => {
@@ -852,7 +898,7 @@ describe("processBillingRetryQueue", () => {
         ...deductTables(),
         // select, then the failed deduction's own enqueue, then the back-off update
         billing_retry_queue: [{ data: [queueRow({ attempts: 1 })] }, {}, {}],
-        wallet_transactions: [{ count: 0 }, { count: 0 }, { count: 0 }, { count: 0 }],
+        wallet_transactions: [{ count: 0 }, { count: 0 }],
       },
       { deduct_wallet_commission: { data: null, error: { message: "still locked" } } },
     );
@@ -873,7 +919,7 @@ describe("processBillingRetryQueue", () => {
       {
         ...deductTables(),
         billing_retry_queue: [{ data: [queueRow({ attempts: 4 })] }, {}, {}],
-        wallet_transactions: [{ count: 0 }, { count: 0 }, { count: 0 }, { count: 0 }],
+        wallet_transactions: [{ count: 0 }, { count: 0 }],
       },
       { deduct_wallet_commission: { data: null, error: { message: "still locked" } } },
     );

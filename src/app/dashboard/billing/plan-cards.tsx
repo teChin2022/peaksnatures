@@ -13,7 +13,7 @@ import { invoiceStatus, type InvoiceRow } from "@/lib/invoice";
 import { GRACE_PERIOD_DAYS, walletBlockFrom } from "@/lib/plan-expiry";
 import { cn } from "@/lib/utils";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
-import { addDays, freePlan, nextBill, openBill, paidBills, paidTerm, type BillingData } from "./plan-view";
+import { addDays, freePlan, nextBill, openBill, paidBills, paidTerm, replaceableBill, type BillingData } from "./plan-view";
 
 export const PLAN_NAME = { free: "freePlan", commission: "commissionPlan", fixed_rate: "fixedRatePlan" } as const;
 export const SECTION = "border-t border-earth-200 py-4";
@@ -251,7 +251,8 @@ export function OtherPlans({ data, onTerm, onCommission, onCancelPending }: {
 }) {
   const t = useTranslations("billing");
   const locale = useLocale();
-  const owes = data.plan_type === "fixed_rate" && openBill(data.invoices) !== null;
+  const replaced = replaceableBill(data);
+  const owes = data.plan_type === "fixed_rate" && !replaced && openBill(data.invoices) !== null;
   const pending = data.plan_pending_type;
   const best = Math.max(0, ...data.fixed_rate_term_tiers.map((tier) => tier.discount_pct));
 
@@ -290,12 +291,12 @@ export function OtherPlans({ data, onTerm, onCommission, onCancelPending }: {
       ) : (
         <>
           <div>
-            {data.plan_type !== "fixed_rate" && data.effective_fixed_rate != null && data.fixed_rate_term_tiers.length > 0 &&
-              row("go-term", t("fixedRatePlan"), [t("fixedRateLine", { rate: fmtTHB(data.effective_fixed_rate) }), best > 0 && t("saveUpTo", { pct: best })].filter(Boolean).join(" "), onTerm)}
+            {(data.plan_type !== "fixed_rate" || replaced) && data.effective_fixed_rate != null && data.fixed_rate_term_tiers.some((tier) => tier.months !== replaced?.term_months) &&
+              row("go-term", t(replaced ? "otherTerm" : "fixedRatePlan"), [t("fixedRateLine", { rate: fmtTHB(data.effective_fixed_rate) }), best > 0 && t("saveUpTo", { pct: best })].filter(Boolean).join(" "), onTerm)}
             {data.plan_type !== "commission" &&
               row("go-commission", t("commissionPlan"), t("commissionOffer", { guest: data.effective_commission_pct ?? "–", quick: data.effective_quick_commission_pct ?? "–" }), onCommission)}
           </div>
-          <p className="border-t border-earth-200 pt-3 pb-3.5 text-xs leading-[1.6] text-earth-700">{t("samePlans")}</p>
+          <p className="border-t border-earth-200 pt-3 pb-3.5 text-xs leading-[1.6] text-pretty text-earth-700 tabular-nums">{replaced ? t("replacesBill", { amount: fmtTHB(replaced.amount) }) : t("samePlans")}</p>
         </>
       )}
     </section>

@@ -114,6 +114,7 @@ beforeEach(() => {
   h.getHostBlockState.mockResolvedValue({ plan_type: "commission" });
   h.isHostBlocked.mockReturnValue(false);
   h.computeRoomRateTotal.mockResolvedValue(3600);
+  h.refundCommission.mockResolvedValue("done");
 });
 
 describe("POST /api/bookings/change-dates/host", () => {
@@ -162,6 +163,15 @@ describe("POST /api/bookings/change-dates/host", () => {
     expect(supabase.rpc).toHaveBeenCalledTimes(1);
     expect(h.deductCommission).toHaveBeenCalledTimes(1);
     expect(h.deductCommission).toHaveBeenCalledWith(BOOKING_ID);
+  });
+
+  // Made on Free or Fixed Rate, where it owed nothing: moving it after a switch to Commission charged it in full.
+  it("charges nothing for a booking that never paid commission", async () => {
+    h.refundCommission.mockResolvedValue("nothing");
+    mockClient();
+    expect((await change()).status).toBe(200);
+    expect(h.refundCommission).toHaveBeenCalledWith(BOOKING_ID);
+    expect(h.deductCommission).not.toHaveBeenCalled();
   });
 
   it.each(["fixed_rate", "free"])("leaves the fee alone for a host on %s", async (plan_type) => {

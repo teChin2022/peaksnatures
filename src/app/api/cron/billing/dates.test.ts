@@ -17,6 +17,7 @@ describe("cronBillingDates", () => {
       todayDate: new Date("2026-09-01T00:00:00Z"),
       today: "2026-09-01",
       tomorrow: "2026-09-02",
+      yesterday: "2026-08-31",
       in3Days: "2026-09-04",
       in3DaysNext: "2026-09-05",
       in7Days: "2026-09-08",

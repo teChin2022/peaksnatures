@@ -15,7 +15,7 @@ import { useUnsavedChangesGuard } from "@/hooks/use-unsaved-changes-guard";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AskDialog, CARD, EditPanel, PHONE_SCREEN, PILL_BUTTON, TopicRow } from "@/components/dashboard/edit-panel";
-import { Avatar, NewAccount, PinStep, TopicForm, dark, type FieldErrors } from "./topic-forms";
+import { Avatar, NewAccount, PinStep, TopicForm, dark, type DeleteStop, type FieldErrors } from "./topic-forms";
 import {
   PROTECTED, TOPIC_GROUPS, bankLabel, canBePaid, draftFrom, errorsIn, lastDigits, lineReady, newPinErrors, paidByBank,
   type Draft, type Profile, type Topic, type Unlocked,
@@ -74,7 +74,7 @@ export default function ProfilePage() {
   const [unlocked, setUnlocked] = useState<Unlocked | null>(null);
   /** Minutes until the PIN can be tried again. */
   const [wait, setWait] = useState(0);
-  const [upcoming, setUpcoming] = useState(0);
+  const [stopped, setStopped] = useState<DeleteStop | null>(null);
 
   // Only the open topic's fields ever differ: opening another one starts from what is saved again.
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -104,7 +104,7 @@ export default function ProfilePage() {
     setDraft(draftFrom(from, open));
     setErrors({});
     setUploading(false);
-    setUpcoming(0);
+    setStopped(null);
   };
 
   /** Opens a topic, or the list (phones) with null, dropping what was not saved. */
@@ -147,7 +147,7 @@ export default function ProfilePage() {
     if (saving || !refusedField.current) return;
     document.getElementById(refusedField.current)?.focus();
     refusedField.current = null;
-  }, [errors, upcoming, saving]);
+  }, [errors, stopped, saving]);
 
   useEffect(() => {
     if (!wait) return;
@@ -342,7 +342,7 @@ export default function ProfilePage() {
   const removeAccount = async () => {
     const res = await send("/api/auth/delete-account", "DELETE", { pin: draft.pin });
     if (res.status === 409) {
-      setUpcoming(((await res.json()) as { count?: number }).count ?? 1);
+      setStopped((await res.json()) as DeleteStop);
       refusedField.current = "edit-heading"; // the reason is above the form
       return;
     }
@@ -475,7 +475,7 @@ export default function ProfilePage() {
                 }
               }}
               wait={wait}
-              upcoming={upcoming}
+              stopped={stopped}
             />
           )}
         </EditPanel>

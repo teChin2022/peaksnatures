@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { CreditCard, Loader2, CheckCircle, AlertCircle, Clock } from "lucide-react";
+import { Ban, CreditCard, Loader2, CheckCircle, AlertCircle, Clock } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,14 +37,23 @@ const STATUS_ICONS: Record<string, typeof CheckCircle> = {
   pending: Clock,
   paid: CheckCircle,
   overdue: AlertCircle,
+  cancelled: Ban,
 };
 
-const FILTERS = ["all", "pending", "paid", "overdue"];
+const FILTERS = ["all", "pending", "paid", "overdue", "cancelled"];
 
 const STATUS_LABELS: Record<string, string> = {
   pending: "Pending",
   paid: "Paid",
   overdue: "Overdue",
+  cancelled: "Cancelled",
+};
+
+/** The question before a status is changed. */
+const ACTIONS: Record<string, { title: string; go: string; stay: string }> = {
+  paid: { title: "Mark as Paid", go: "Mark Paid", stay: "Cancel" },
+  overdue: { title: "Mark as Overdue", go: "Mark Overdue", stay: "Cancel" },
+  cancelled: { title: "Cancel this invoice?", go: "Cancel invoice", stay: "Keep it" },
 };
 
 export default function AdminBillingPage() {
@@ -60,6 +69,8 @@ export default function AdminBillingPage() {
   const urlStatus = searchParams.get("status") ?? "all";
   const [statusFilter, setStatusFilter] = useState<string>(FILTERS.includes(urlStatus) ? urlStatus : "all");
   const [confirmAction, setConfirmAction] = useState<{ invoice: InvoiceRow; status: string; hostName: string } | null>(null);
+
+  const action = confirmAction && ACTIONS[confirmAction.status];
 
   const limit = 20;
   const totalPages = Math.ceil(total / limit);
@@ -98,7 +109,7 @@ export default function AdminBillingPage() {
         body: JSON.stringify({ status }),
       });
       if (r.ok) {
-        toast.success(`Invoice marked as ${status}`);
+        toast.success(status === "cancelled" ? "Invoice cancelled" : `Invoice marked as ${status}`);
         fetchInvoices();
       } else {
         const data = await r.json();
@@ -215,14 +226,14 @@ export default function AdminBillingPage() {
                           </td>
                           <td className={cn(TD_TRAIL, "whitespace-nowrap text-right font-semibold tabular-nums text-earth-900")}>{fmtTHB(inv.amount)}</td>
                           <td className={cn(TD, "max-md:mt-1")}>
-                            <StatusBadge status={shown} label={label} icon={<Icon className="h-3 w-3" />} />
+                            <StatusBadge status={shown} tone={shown === "cancelled" ? "muted" : undefined} label={label} icon={<Icon className="h-3 w-3" />} />
                             {inv.paid_at && (
                               <p className="mt-1 whitespace-nowrap text-xs tabular-nums text-earth-600">
                                 {fmtDate(new Date(inv.paid_at), "MMM d, yyyy · HH:mm", "en")}
                               </p>
                             )}
                           </td>
-                          <td className={cn(TD, STICKY_END, inv.status === "paid" && "max-md:hidden")}>
+                          <td className={cn(TD, STICKY_END, (inv.status === "paid" || inv.status === "cancelled") && "max-md:hidden")}>
                             <div className={cn(PHONE_ACTIONS, "md:grid")}>
                               {(inv.status === "pending" || inv.status === "overdue") && (
                                 <Button
@@ -234,7 +245,7 @@ export default function AdminBillingPage() {
                                   {actionLoading === inv.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Mark Paid"}
                                 </Button>
                               )}
-                              {inv.status === "paid" && <span className="text-center text-earth-600"><span aria-hidden>—</span><span className="sr-only">No action</span></span>}
+                              {(inv.status === "paid" || inv.status === "cancelled") && <span className="text-center text-earth-600"><span aria-hidden>—</span><span className="sr-only">No action</span></span>}
                               {inv.status === "pending" && (
                                 <Button
                                   size="sm"
@@ -244,6 +255,17 @@ export default function AdminBillingPage() {
                                   disabled={actionLoading === inv.id}
                                 >
                                   Overdue
+                                </Button>
+                              )}
+                              {(inv.status === "pending" || inv.status === "overdue") && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className={cn("h-9 px-3 text-xs cursor-pointer border-earth-200 text-earth-800 max-md:text-sm", PHONE_TAP)}
+                                  onClick={() => setConfirmAction({ invoice: inv, status: "cancelled", hostName })}
+                                  disabled={actionLoading === inv.id}
+                                >
+                                  Cancel
                                 </Button>
                               )}
                             </div>
@@ -277,11 +299,13 @@ export default function AdminBillingPage() {
       <Dialog open={!!confirmAction} onOpenChange={(open) => { if (!open) setConfirmAction(null); }}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle className="font-serif">
-              {confirmAction?.status === "paid" ? "Mark as Paid" : "Mark as Overdue"}
-            </DialogTitle>
+            <DialogTitle className="font-serif">{action?.title}</DialogTitle>
             <DialogDescription>
-              Mark this invoice for <strong>{confirmAction?.hostName}</strong> as {confirmAction?.status}?
+              {confirmAction?.status === "cancelled" ? (
+                <><strong>{confirmAction.hostName}</strong> will not have to pay it, and it stops blocking their bookings. If they stay on Fixed Rate without paying for a term, the next nightly run bills them again.</>
+              ) : (
+                <>Mark this invoice for <strong>{confirmAction?.hostName}</strong> as {confirmAction?.status}?</>
+              )}
             </DialogDescription>
           </DialogHeader>
           {confirmAction && (
@@ -297,7 +321,7 @@ export default function AdminBillingPage() {
             </dl>
           )}
           <DialogFooter>
-            <Button variant="outline" className="cursor-pointer border-earth-200" onClick={() => setConfirmAction(null)}>Cancel</Button>
+            <Button variant="outline" className="cursor-pointer border-earth-200" onClick={() => setConfirmAction(null)}>{action?.stay}</Button>
             <Button
               onClick={() => confirmAction && handleMarkStatus(confirmAction.invoice.id, confirmAction.status)}
               disabled={actionLoading !== null}
@@ -309,7 +333,7 @@ export default function AdminBillingPage() {
               )}
             >
               {actionLoading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              {confirmAction?.status === "paid" ? "Mark Paid" : "Mark Overdue"}
+              {action?.go}
             </Button>
           </DialogFooter>
         </DialogContent>

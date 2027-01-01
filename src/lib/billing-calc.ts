@@ -144,6 +144,28 @@ export function fixedRateStartDate(
 }
 
 /**
+ * The bill behind a Fixed Rate host's current term, if nobody has paid it. The
+ * nightly run moves the term on as it issues the bill (cron/billing/lapsed.ts), so
+ * those dates are not paid for, and the host may take another term or plan instead:
+ * activate_fixed_rate_plan (091) makes the same test and cancels it. Any other open
+ * invoice is a debt, and so is one that was ever marked paid.
+ */
+export function unpaidRenewalBill<T extends { status: string; period_end: string; paid_at: string | null }>(
+  host: Pick<Host, "plan_type" | "fixed_rate_term_ends_at">,
+  invoices: T[],
+): T | null {
+  if (host.plan_type !== "fixed_rate") return null;
+  return invoices.find((i) => (i.status === "pending" || i.status === "overdue") && !i.paid_at && i.period_end === host.fixed_rate_term_ends_at) ?? null;
+}
+
+/** The host without that bill: paid up to the day before its period. */
+export function beforeBill<H extends Pick<Host, "fixed_rate_term_ends_at">>(host: H, bill: { period_start: string } | null): H {
+  if (!bill) return host;
+  const dayBefore = new Date(new Date(`${bill.period_start}T00:00:00Z`).getTime() - 86_400_000);
+  return { ...host, fixed_rate_term_ends_at: dayBefore.toISOString().split("T")[0] };
+}
+
+/**
  * Compute the single upfront invoice for a plan change that takes effect TODAY.
  *
  * Unlike computeFixedRateInvoice — which anchors a term to its own start date

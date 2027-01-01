@@ -3,6 +3,7 @@ import { POST } from "./route";
 import { signIn, signOut } from "../../../../../../test/helpers/auth";
 import { makeRequest, readJson } from "../../../../../../test/helpers/request";
 import { makeBillingConfig } from "../../../../../../test/fixtures/db";
+import type { QueryResponse } from "../../../../../../test/helpers/supabase";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
 
 const h = vi.hoisted(() => ({
@@ -60,6 +61,12 @@ const baseHost: {
 };
 
 type HostRow = Partial<typeof baseHost>;
+
+/** What the cron issues when a 12-month term runs out; issuing it moved the host's term on. */
+const RENEWAL = {
+  id: "inv-renewal", amount: 15300, status: "overdue", due_date: "2026-08-01", paid_at: null,
+  period_start: "2026-08-01", period_end: "2027-07-31",
+};
 
 function mockClient(host: HostRow = {}, extra: Record<string, unknown> = {}) {
   return signIn(h, {
@@ -256,6 +263,96 @@ describe("POST /api/host/plan/switch", () => {
         const { body } = await readJson(await post({ plan_type: "commission" }));
         expect(body).toMatchObject({ error: "WALLET_LOW", wallet_balance: 0 });
       });
+    });
+
+    // Trapped: billed for the old term again, a host could neither change plan nor pick another term.
+    describe("with an unpaid renewal", () => {
+      const trapped = (host: HostRow = {}, rpc: Record<string, QueryResponse> = { cancel_open_invoice: { data: true } }) =>
+        signIn(h, {
+          tables: {
+            hosts: { data: { ...baseHost, plan_type: "fixed_rate", fixed_rate_term_months: 12, fixed_rate_term_ends_at: RENEWAL.period_end, ...host } },
+            invoices: { data: [RENEWAL] },
+          },
+          rpc,
+        });
+
+      it("cancels the bill, then changes the plan, and forfeits nothing", async () => {
+        const supabase = trapped();
+        expect((await post({ plan_type: "commission" })).status).toBe(200);
+        expect(supabase.rpc).toHaveBeenCalledWith("cancel_open_invoice", { p_invoice_id: "inv-renewal", p_cancelled_by: "Peaks Homestay" });
+        expect(hostUpdate(supabase)).toMatchObject({ plan_type: "commission", fixed_rate_term_ends_at: null });
+
+        for (const cb of h.afterCallbacks) await cb();
+        expect(h.logEvent).toHaveBeenCalledWith(expect.objectContaining({
+          entityId: "inv-renewal",
+          eventType: "INVOICE_CANCELLED",
+          data: { host_id: "host-1", amount: 15300, period_start: "2026-08-01", period_end: "2027-07-31", replaced_by: "commission" },
+        }));
+        const change = h.logEvent.mock.calls.map(([event]) => event).find((event) => event.eventType === "PLAN_CHANGED");
+        expect(change.data).toEqual({ from: "fixed_rate", to: "commission", immediate: true });
+      });
+
+      it("cancels nothing while the wallet is too low for Commission", async () => {
+        const supabase = trapped({ wallet_balance: LOW_WALLET_THRESHOLD - 1 });
+        const { body } = await readJson(await post({ plan_type: "commission" }));
+        expect(body).toMatchObject({ error: "WALLET_LOW" });
+        expect(supabase.rpc).not.toHaveBeenCalled();
+      });
+
+      // Paid in another tab a moment ago, say: the plan stays, and the host reads the page again.
+      it.each([
+        ["was paid in the meantime", { cancel_open_invoice: { data: false } }, 409],
+        ["cannot be cancelled", { cancel_open_invoice: { data: null, error: { message: "db down" } } }, 500],
+      ])("leaves the plan alone when the bill %s", async (_label, rpc, status) => {
+        const supabase = trapped({}, rpc);
+        expect((await post({ plan_type: "commission" })).status).toBe(status);
+        expect(hostUpdate(supabase)).toBeNull();
+      });
+
+      // The page still showed the bill, so it warned of no days to lose.
+      it("keeps a term that was paid after the page was opened", async () => {
+        const supabase = mockClient({ plan_type: "fixed_rate", fixed_rate_term_ends_at: RENEWAL.period_end });
+        const { status, body } = await readJson(await post({ plan_type: "commission", invoice_id: "inv-renewal" }));
+        expect(status).toBe(409);
+        expect(body).toEqual({ error: "INVOICE_CHANGED" });
+        expect(hostUpdate(supabase)).toBeNull();
+      });
+
+      it("quotes another term from the day the unpaid one began, and cancels nothing yet", async () => {
+        const supabase = trapped();
+        const { status, body } = await readJson(await post({ plan_type: "fixed_rate", term_months: 1 }));
+        expect(status).toBe(402);
+        expect(body).toMatchObject({ error: "PAYMENT_REQUIRED", renewal: false, amount: 1500, period_start: "2026-08-01", period_end: "2026-08-31" });
+        expect(supabase.rpc).not.toHaveBeenCalled();
+        expect(hostUpdate(supabase)).toBeNull();
+      });
+
+      // Blocked since the 2nd of that first month: the months they could not use are not sold to them.
+      it("quotes from this month when the unpaid term began long ago", async () => {
+        vi.setSystemTime(new Date("2026-11-20T06:00:00Z"));
+        trapped();
+        const { body } = await readJson(await post({ plan_type: "fixed_rate", term_months: 1 }));
+        expect(body).toMatchObject({ amount: 1500, period_start: "2026-11-01", period_end: "2026-11-30" });
+      });
+
+      it.each(["commission", "fixed_rate"])("still asks for an older debt before changing to %s", async (plan_type) => {
+        const supabase = signIn(h, {
+          tables: {
+            hosts: { data: { ...baseHost, plan_type: "fixed_rate", fixed_rate_term_ends_at: RENEWAL.period_end } },
+            invoices: { data: [{ ...RENEWAL, id: "inv-old", amount: 900, period_end: "2026-06-30", due_date: "2026-06-05" }, RENEWAL] },
+          },
+        });
+        const { status, body } = await readJson(await post({ plan_type, term_months: 1 }));
+        expect(status).toBe(402);
+        expect(body).toMatchObject({ error: "UNPAID_INVOICE", invoice_id: "inv-old", amount: 900 });
+        expect(supabase.rpc).not.toHaveBeenCalled();
+      });
+    });
+
+    it("refuses to go on when the invoices cannot be read", async () => {
+      const supabase = mockClient({ plan_type: "fixed_rate" }, { invoices: { data: null, error: { message: "timeout" } } });
+      expect((await post({ plan_type: "commission" })).status).toBe(500);
+      expect(hostUpdate(supabase)).toBeNull();
     });
 
     // A fixed-rate host must not be able to walk away from a bill by switching

@@ -1,5 +1,5 @@
 import { cronBillingDates } from "@/app/api/cron/billing/dates";
-import { computeImmediateFixedRateInvoice, fixedRateStartDate, renewalTermMonths } from "@/lib/billing-calc";
+import { computeImmediateFixedRateInvoice, fixedRateStartDate, renewalTermMonths, unpaidRenewalBill } from "@/lib/billing-calc";
 import { billingToday, billingTodayStr } from "@/lib/billing-dates";
 import type { InvoiceRow } from "@/lib/invoice";
 import { getPlanExpiryInfo, GRACE_PERIOD_DAYS } from "@/lib/plan-expiry";
@@ -67,8 +67,13 @@ export function nextBill(data: BillingData, until: string, months: number | null
   return { issued, due, closesOn: addDays(due, 1), months: term_months, amount };
 }
 
+const openBills = (invoices: InvoiceRow[]) =>
+  invoices.filter((row) => row.status === "pending" || row.status === "overdue").sort((a, b) => a.due_date.localeCompare(b.due_date));
+
 /** The unpaid invoice to settle first: the one due first, as /plan/switch picks it. */
-export const openBill = (invoices: InvoiceRow[]) =>
-  invoices.filter((row) => row.status === "pending" || row.status === "overdue").sort((a, b) => a.due_date.localeCompare(b.due_date))[0] ?? null;
+export const openBill = (invoices: InvoiceRow[]) => openBills(invoices)[0] ?? null;
+
+/** The unpaid renewal that another term or plan would cancel. Null while anything else is owed: that comes first. */
+export const replaceableBill = (data: BillingData) => (openBills(data.invoices).length === 1 ? unpaidRenewalBill(data, data.invoices) : null);
 
 export const paidBills = (invoices: InvoiceRow[]) => invoices.filter((row) => row.status === "paid");

@@ -9,7 +9,7 @@ import {
   getFixedRateDiscount,
   isValidTermMonths,
 } from "@/lib/billing";
-import { renewalTermMonths } from "@/lib/billing-calc";
+import { beforeBill, renewalTermMonths, unpaidRenewalBill } from "@/lib/billing-calc";
 import { makeBillingConfig } from "../../test/fixtures/db";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
 
@@ -149,6 +149,31 @@ describe("renewalTermMonths", () => {
   it("bills monthly only when no terms are configured", () => {
     expect(renewalTermMonths(6, makeBillingConfig({ fixed_rate_term_tiers: [] }))).toBe(1);
     expect(renewalTermMonths(null, makeBillingConfig({ fixed_rate_term_tiers: null as never }))).toBe(1);
+  });
+});
+
+// The same test activate_fixed_rate_plan makes in migration 091.
+describe("unpaidRenewalBill", () => {
+  const host = { plan_type: "fixed_rate" as const, fixed_rate_term_ends_at: "2027-12-31" };
+  const bill = { id: "bill", status: "pending", period_start: "2027-01-01", period_end: "2027-12-31", paid_at: null as string | null };
+
+  it.each(["pending", "overdue"])("is the %s bill behind the current term", (status) => {
+    expect(unpaidRenewalBill(host, [{ ...bill, id: "old", period_end: "2026-12-31" }, { ...bill, status }])?.id).toBe("bill");
+  });
+
+  it.each([
+    ["a paid one", host, { status: "paid", paid_at: "2027-01-01T02:00:00Z" }],
+    ["one cancelled already", host, { status: "cancelled" }],
+    ["one reopened after it was marked paid", host, { status: "overdue", paid_at: "2027-01-01T02:00:00Z" }],
+    ["one for another period", host, { period_end: "2026-12-31" }],
+    ["any, off Fixed Rate", { plan_type: "commission" as const, fixed_rate_term_ends_at: null }, {}],
+  ])("is never %s", (_label, who, over) => {
+    expect(unpaidRenewalBill(who, [{ ...bill, ...over }])).toBeNull();
+  });
+
+  it("leaves the host paid up to the day before it", () => {
+    expect(beforeBill(host, bill)).toEqual({ ...host, fixed_rate_term_ends_at: "2026-12-31" });
+    expect(beforeBill(host, null)).toBe(host);
   });
 });
 

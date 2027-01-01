@@ -49,14 +49,19 @@ export async function DELETE(req: Request) {
     }
 
     // Look up host record
-    const { data: host } = await serviceClient
+    const { data: host, error: hostError } = await serviceClient
       .from("hosts")
-      .select("id, security_pin_hash")
+      .select("id, security_pin_hash, wallet_balance")
       .eq("user_id", user.id)
-      .single();
+      .maybeSingle();
+    // Unread is not "no host": going on would delete the login and skip every check below.
+    if (hostError) {
+      console.error("Delete account: reading the host failed:", hostError);
+      return NextResponse.json({ error: "Failed to delete account" }, { status: 500 });
+    }
 
     if (host) {
-      const hostRow = host as { id: string; security_pin_hash: string | null };
+      const hostRow = host as { id: string; security_pin_hash: string | null; wallet_balance: number };
 
       // If host has a PIN set, verify it before proceeding
       if (hostRow.security_pin_hash) {
@@ -68,6 +73,22 @@ export async function DELETE(req: Request) {
         }
         const refused = await refusePin(user.id, pin, hostRow.security_pin_hash);
         if (refused) return refused;
+      }
+
+      // The wallet ledger and the invoices are deleted with the host, so a debt
+      // would vanish with its record. The host pays first, or an admin settles it.
+      const { data: bills, error: billsError } = await serviceClient
+        .from("invoices")
+        .select("amount")
+        .eq("host_id", hostRow.id)
+        .in("status", ["pending", "overdue"]);
+      if (billsError) {
+        console.error("Delete account: reading unpaid invoices failed:", billsError);
+        return NextResponse.json({ error: "Failed to delete account" }, { status: 500 });
+      }
+      const owed = ((bills ?? []) as { amount: number }[]).reduce((sum, bill) => sum + bill.amount, Math.max(0, -hostRow.wallet_balance || 0));
+      if (owed > 0) {
+        return NextResponse.json({ error: "OWES_MONEY", amount: owed }, { status: 409 });
       }
 
       // Look up homestay

@@ -11,6 +11,8 @@ import {
 import { cronBillingDates } from "./dates";
 import { chargeGuestAiUsage } from "./guest-ai";
 import { lapsedInvoiceMessage, lapsedTermInvoice, termExpiryMessage } from "./lapsed";
+import { chargeMissedCommissions } from "./missed-commissions";
+import { walletBlockNotice } from "./wallet-block";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
 import { GRACE_PERIOD_DAYS } from "@/lib/plan-expiry";
 import { sendSms, notifyHostAlert } from "@/lib/notifications";
@@ -63,7 +65,9 @@ async function runWithConcurrency<T>(
  *   send SMS 5 days after expiry (grace period reminder), remind fixed-rate
  *   hosts 2 days before an invoice is due, mark past-due invoices overdue and
  *   alert those hosts that bookings have stopped, warn commission hosts whose
- *   wallet dipped below LOW_WALLET_THRESHOLD, apply pending plan switches
+ *   wallet dipped below LOW_WALLET_THRESHOLD or is about to stop bookings (see
+ *   ./wallet-block), charge commissions that were missed (see
+ *   ./missed-commissions), apply pending plan switches
  *   whose effective date has arrived, and bill fixed-rate hosts whose term has
  *   run out (see ./lapsed — this used to happen on the 1st only), and charge
  *   finished days of guest AI replies to host wallets (see ./guest-ai).
@@ -87,6 +91,14 @@ export async function GET(req: NextRequest) {
     } catch (err) {
       console.error("[Cron] Retry queue processing failed:", err);
       results.retryQueue = { error: err instanceof Error ? err.message : String(err) };
+    }
+
+    // After the queue: a refund it has just paid back is charged again at the new price.
+    try {
+      results.missed_commissions = await chargeMissedCommissions(supabase);
+    } catch (err) {
+      console.error("[Cron] Missed commission check failed:", err);
+      results.missed_commissions = { error: err instanceof Error ? err.message : String(err) };
     }
 
     const config = await getBillingConfig();
@@ -438,6 +450,31 @@ export async function GET(req: NextRequest) {
       .not("wallet_low_notified_at", "is", null)
       .select("id");
     results.low_wallet_rearmed = (rearmedHosts as unknown[] | null)?.length ?? 0;
+
+    // ============================================================
+    // DAILY: Commission wallets below zero — two days before bookings stop, and
+    // once they have (see ./wallet-block). The alert at deduction time names no day.
+    // ============================================================
+    const { data: negativeWalletHosts } = await supabase
+      .from("hosts")
+      .select("id, name, phone, email, notification_preference, line_channel_access_token, line_user_id, wallet_balance, wallet_credit_limit, wallet_negative_since")
+      .eq("plan_type", "commission")
+      .eq("status", "approved")
+      .lt("wallet_balance", 0)
+      .not("wallet_negative_since", "is", null);
+
+    let walletBlockNotifications = 0;
+    await runWithConcurrency(
+      (negativeWalletHosts || []) as (HostAlertRow & { wallet_balance: number; wallet_credit_limit: number | null; wallet_negative_since: string })[],
+      10,
+      async (host) => {
+        const notice = walletBlockNotice(host, dates);
+        if (!notice) return;
+        const result = await notifyHostAlert(host, notice.sms, notice.subject, notice.text);
+        if (result.success) walletBlockNotifications++;
+      },
+    );
+    results.wallet_block_notifications = walletBlockNotifications;
 
     // ============================================================
     // DAILY: Apply pending plan switches whose effective date has arrived

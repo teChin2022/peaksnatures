@@ -356,7 +356,7 @@ Read `docs/billing.md` before touching plans, invoices, the wallet, the billing
 cron or any billing date. Always in force:
 
 - `hosts.plan_type`: `free`, `commission` (prepaid wallet) or `fixed_rate`
-  (monthly, billed upfront). `activate_fixed_rate_plan` (070) is the **only**
+  (monthly, billed upfront). `activate_fixed_rate_plan` (070, now 091) is the **only**
   writer of a Fixed Rate term and its invoice; never write the two in separate
   calls.
 - Platform payment routes refuse everything they can **before** calling

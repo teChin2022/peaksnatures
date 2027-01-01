@@ -346,6 +346,72 @@ describe("BillingPage: changing to Fixed Rate", () => {
   });
 });
 
+// The cron billed the last term again, and issuing that bill moved the term on.
+describe("BillingPage: an unpaid renewal", () => {
+  const RENEWAL = invoice({ id: "renewal", amount: 6018, period_start: "2026-12-01", period_end: "2027-11-30", due_date: "2026-12-01", term_months: 12, discount_pct: 15 });
+  const TRAPPED = { plan_type: "fixed_rate", fixed_rate_term_months: 12, fixed_rate_term_ends_at: "2027-11-30", invoices: [RENEWAL] };
+
+  it("can be paid, or left for another term or plan", async () => {
+    await open(billing(TRAPPED));
+    expect(el("go-pay")).not.toBeNull();
+    expect(text()).not.toContain("payBillFirst");
+    expect(el("go-term")?.textContent).toContain("otherTerm");
+    expect(el("go-commission")).not.toBeNull();
+    expect(text()).toContain("replacesBill ฿6,018");
+  });
+
+  it("sells another term from the day the unpaid one began", async () => {
+    await open(billing(TRAPPED), {
+      "/api/host/billing": [{ body: billing(TRAPPED) }, { body: billing({ ...TRAPPED, fixed_rate_term_months: 1, fixed_rate_term_ends_at: "2026-12-31", invoices: [] }) }],
+      "/api/host/plan/switch": [{ status: 402, body: { ...QUOTE, amount: 590, period_start: "2026-12-01", period_end: "2026-12-31", term_months: 1 } }],
+      "/api/host/plan/activate": [{ body: { success: true } }],
+    });
+    await press(el("go-term"));
+    expect(text()).toContain("lapsedLead 1 Dec 2026");
+    expect(text()).toContain("replacesBill ฿6,018");
+    // A term other than the one on the bill is picked already.
+    await press("goPay ฿590");
+    await pickSlip();
+    await press("sendSlip");
+    expect(writes()).toEqual([
+      ["/api/host/plan/switch", { plan_type: "fixed_rate", term_months: 1 }],
+      ["/api/host/plan/activate", { term_months: "1" }],
+    ]);
+    expect(h.toast.success).toHaveBeenCalledWith("doneBill");
+  });
+
+  it("changes to Commission with no days to lose, naming the bill that goes", async () => {
+    await open(billing(TRAPPED), { "/api/host/billing": [{ body: billing(TRAPPED) }, { body: billing() }], "/api/host/plan/switch": [{ body: { success: true } }] });
+    await press(el("go-commission"));
+    expect(text()).toContain("replacesBill ฿6,018");
+    expect(text()).not.toContain("losesTerm");
+    await press("switchGo");
+    expect(writes()).toEqual([["/api/host/plan/switch", { plan_type: "commission", invoice_id: "renewal" }]]);
+    expect(h.toast.success).toHaveBeenCalledWith("doneCommission");
+  });
+
+  // Paid in another tab: the same button would now throw a year away.
+  it("shows the days to lose when the bill was paid in the meantime", async () => {
+    const paid = { ...TRAPPED, invoices: [{ ...RENEWAL, status: "paid", paid_at: "2026-12-25T10:00:00Z" }] };
+    await open(billing(TRAPPED), { "/api/host/billing": [{ body: billing(TRAPPED) }, { body: billing(paid) }], "/api/host/plan/switch": [{ status: 409, body: { error: "INVOICE_CHANGED" } }] });
+    await press(el("go-commission"));
+    await press("switchGo");
+    expect(h.toast.error).toHaveBeenCalledWith("billChanged");
+    expect(text()).toContain("losesTerm 30 Nov 2027 340");
+    expect(button("switchAndLose 340")).toBeDefined();
+  });
+
+  it.each([
+    ["an older bill is open too", [invoice({ id: "old", period_start: "2026-10-01", period_end: "2026-10-31", due_date: "2026-10-01" }), RENEWAL]],
+    ["it was marked paid once", [{ ...RENEWAL, paid_at: "2026-12-02T02:00:00Z" }]],
+  ])("is asked for first when %s", async (_label, invoices) => {
+    await open(billing({ ...TRAPPED, invoices }));
+    expect(text()).toContain("payBillFirst");
+    expect(el("go-term")).toBeNull();
+    expect(el("go-commission")).toBeNull();
+  });
+});
+
 describe("BillingPage: changing to Commission", () => {
   it("says which paid days are lost, on the button too, and then switches", async () => {
     await open(billing(HALF_YEAR), { "/api/host/billing": [{ body: billing(HALF_YEAR) }, { body: billing() }], "/api/host/plan/switch": [{ body: { success: true } }] });

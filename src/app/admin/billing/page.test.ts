@@ -112,6 +112,34 @@ describe("Admin billing: status shown", () => {
   });
 });
 
+describe("Admin billing: Cancel", () => {
+  const sentStatuses = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "PATCH").map(([url, init]) => [url, JSON.parse(String((init as RequestInit).body))]);
+
+  it("says what cancelling does before anything is sent, then cancels", async () => {
+    await render();
+    await act(async () => button("Cancel", container)!.click());
+    const dialog = document.body.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("฿1,500");
+    expect(dialog.textContent).toContain("bills them again");
+    expect(sentStatuses()).toEqual([]);
+
+    // Not "Cancel": beside "Cancel invoice" it could mean either.
+    expect(button("Keep it", dialog)).toBeTruthy();
+    await act(async () => button("Cancel invoice", dialog)!.click());
+    expect(sentStatuses()).toEqual([["/api/admin/invoices/inv-1/status", { status: "cancelled" }]]);
+  });
+
+  it("offers nothing on an invoice already cancelled, and can list those", async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ invoices: [{ ...invoice, status: "cancelled" }], total: 1 }) });
+    nav.search = "status=cancelled";
+    await render();
+    expect(listUrls()[0]).toContain("status=cancelled");
+    const row = container.querySelector("tbody tr")!;
+    expect(row.textContent).toContain("Cancelled");
+    expect(row.querySelectorAll("button")).toHaveLength(0);
+  });
+});
+
 describe("Admin billing: Mark Paid", () => {
   it("restates the amount, period and due date before anything is sent", async () => {
     await render();

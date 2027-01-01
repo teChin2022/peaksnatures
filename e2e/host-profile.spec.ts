@@ -146,6 +146,18 @@ test("profile: open bookings stop the account from being deleted", async ({ page
   expect(saves().map((w) => w.body)).toEqual([{ pin: PIN }]);
 });
 
+test("profile: money still owed stops the account from being deleted", async ({ page }) => {
+  await session!.stubWrite("DELETE", /\/api\/auth\/delete-account$/, () => ({ status: 409, body: { error: "OWES_MONEY", amount: 3250 } }));
+  await openProfile(page);
+  await row(page, "delete").click();
+  await page.locator("#profile-pin").fill(PIN);
+  await page.locator("#profile-word").fill(P.deleteConfirmWord);
+  await page.getByRole("button", { name: P.deleteButton, exact: true }).click();
+  await expect(heading(page, P.topicDelete)).toBeFocused();
+  await expect(page.getByText("฿3,250")).toBeVisible();
+  await expect(page).toHaveURL(/\/dashboard\/profile$/);
+});
+
 test("profile: a failed read offers another try, not a new sign-up", async ({ page }) => {
   await page.route(/\/api\/host\/profile$/, (route) => route.fulfill({ status: 500, json: {} }));
   await openProfile(page);

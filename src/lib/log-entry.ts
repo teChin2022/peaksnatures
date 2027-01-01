@@ -254,6 +254,7 @@ export function logSummary(entry: LogEntry): string {
       return baht(d.wallet_balance) && `Balance ${baht(d.wallet_balance)}`;
     case EventType.INVOICE_CREATED:
     case EventType.INVOICE_PAID:
+    case EventType.INVOICE_CANCELLED:
       return line(baht(d.amount), stay(d.period_start, d.period_end));
     case EventType.INVOICE_OVERDUE:
       return "";

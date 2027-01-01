@@ -1389,7 +1389,8 @@
     "deleteButton": "Delete my account",
     "deleted": "Account deleted",
     "deleteStoppedTitle": "Your account can’t be deleted yet",
-    "deleteStoppedText": "{count, plural, one {# booking hasn’t} other {# bookings haven’t}} ended. Cancel on the <link>Bookings page</link> first, then try again."
+    "deleteStoppedText": "{count, plural, one {# booking hasn’t} other {# bookings haven’t}} ended. Cancel on the <link>Bookings page</link> first, then try again.",
+    "deleteOwesText": "You still owe {amount}. Pay it on the <link>Wallet & Invoices page</link> first, then try again."
   },
   "hostStaff": {
     "intro": "Staff sign in to the dashboard with their own email and password, not yours.",
@@ -2712,6 +2713,9 @@
     "commissionOffer": "{guest}% when guests book on your website and {quick}% when you record a booking, from your prepaid wallet.",
     "samePlans": "Every plan has the same features. Only how you pay differs.",
     "payBillFirst": "Pay your open invoice first, then you can change plans.",
+    "otherTerm": "Another term",
+    "replacesBill": "Once you change, your unpaid {amount} invoice is cancelled and you don't have to pay it.",
+    "billChanged": "Your invoice was paid or cancelled a moment ago. Check again before you change.",
     "pendingSwitch": "Set to change to {plan} on {date}.",
     "pendingRenewal": "Set to renew for {months, plural, one {# month} other {# months}} on {date}.",
     "cancelPending": "Cancel this change",
@@ -2784,6 +2788,8 @@
     "slip_wallet_next": "<topup>Top it up</topup> to at least ฿0, then send this same slip within 1 hour of the transfer. Don't pay for the plan again.",
     "slip_invoice": "You still have an unpaid invoice",
     "slip_invoice_next": "Don't transfer again. Email the slip to <mail></mail> and the team will sort it out.",
+    "slip_cancelled": "This invoice was cancelled",
+    "slip_cancelled_next": "If you've already transferred, don't transfer again. Email the slip to <mail></mail> and the team will check it.",
     "slip_unsaved": "Your slip is fine, but we couldn't save the payment",
     "slip_unsaved_next": "Don't transfer again or resend this slip. The team has been told and will sort it out. To follow up, email the slip to <mail></mail>.",
     "slip_failed": "The slip couldn't be checked",

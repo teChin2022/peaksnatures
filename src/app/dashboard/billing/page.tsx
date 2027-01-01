@@ -6,8 +6,9 @@ import { toast } from "sonner";
 import { AskDialog } from "@/components/dashboard/edit-panel";
 import { ErrorView } from "@/components/error-view";
 import { Skeleton } from "@/components/ui/skeleton";
+import { beforeBill } from "@/lib/billing-calc";
 import { MyPlan, OtherPlans, PaidBills } from "./plan-cards";
-import { usualTerm } from "./plan-view";
+import { replaceableBill, usualTerm } from "./plan-view";
 import { readBilling, type Billing } from "./read-billing";
 import { billOf, ChooseTerm, PayStep, ToCommission, type Bill } from "./steps";
 import { STEP_SCREEN, usePaySteps } from "./use-pay-steps";
@@ -34,6 +35,9 @@ export default function DashboardBillingPage() {
 
   const readAgain = async () => show(await readBilling());
 
+  /** An unpaid renewal: another term or plan cancels it, and is priced as if it had not been issued. */
+  const replaced = billing && replaceableBill(billing.data);
+
   /** Asks the server for a plan. Fixed Rate is only priced here: paying for it is what starts it. */
   const switchTo = async (plan: "commission" | "fixed_rate") => {
     const asked = shown;
@@ -41,7 +45,7 @@ export default function DashboardBillingPage() {
     const res = await fetch("/api/host/plan/switch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(plan === "fixed_rate" ? { plan_type: plan, term_months: months } : { plan_type: plan }),
+      body: JSON.stringify(plan === "fixed_rate" ? { plan_type: plan, term_months: months } : { plan_type: plan, invoice_id: replaced?.id }),
     }).catch(() => null);
     const answer = await res?.json().catch(() => null);
     setBusy(false);
@@ -55,6 +59,10 @@ export default function DashboardBillingPage() {
       case "UNPAID_INVOICE":
         toast.error(t("payBillFirst"));
         return pay({ amount: answer.amount, invoiceId: answer.invoice_id });
+      // Paid or cancelled since the page was opened: the step now says what changing would lose.
+      case "INVOICE_CHANGED":
+        toast.error(t("billChanged"));
+        return readAgain();
       // Spent since the page was opened: the step now says what is missing.
       case "WALLET_LOW":
       case "WALLET_NEGATIVE":
@@ -71,7 +79,7 @@ export default function DashboardBillingPage() {
       : await sendSlip("/api/host/plan/activate", { term_months: String(bill.months) });
     if (!taken) return;
     const ahead = shown.choice === "term" && billing?.data.plan_type === "fixed_rate";
-    return settle(t(bill.invoiceId ? "doneBill" : ahead ? "doneAhead" : "doneFixedRate"), "plan-name", readAgain);
+    return settle(t(bill.invoiceId || replaced ? "doneBill" : ahead ? "doneAhead" : "doneFixedRate"), "plan-name", readAgain);
   };
 
   const cancelPending = async () => {
@@ -111,8 +119,9 @@ export default function DashboardBillingPage() {
   }
 
   const { data, walletClosed } = billing;
+  const beforeReplaced = beforeBill(data, replaced);
   const openTerm = () => {
-    setMonths(usualTerm(data));
+    setMonths((replaced && data.fixed_rate_term_tiers.find((tier) => tier.months !== replaced.term_months)?.months) ?? usualTerm(data));
     open({ choice: "term" }, "go-term");
   };
 
@@ -121,9 +130,9 @@ export default function DashboardBillingPage() {
       {shown?.bill ? (
         <PayStep bill={shown.bill} data={data} {...slip} onSend={send} />
       ) : shown?.choice === "term" ? (
-        <ChooseTerm data={data} months={months} busy={busy} onChange={setMonths} onBack={back} onNext={() => switchTo("fixed_rate")} />
+        <ChooseTerm data={beforeReplaced} replaced={replaced} months={months} busy={busy} onChange={setMonths} onBack={back} onNext={() => switchTo("fixed_rate")} />
       ) : shown ? (
-        <ToCommission data={data} busy={busy} onBack={back} onSwitch={() => switchTo("commission")} />
+        <ToCommission data={beforeReplaced} replaced={replaced} busy={busy} onBack={back} onSwitch={() => switchTo("commission")} />
       ) : (
         <>
           <h1 className="text-xl leading-[1.35] font-bold text-earth-900">{t("title")}</h1>

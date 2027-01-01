@@ -413,11 +413,20 @@ describe("ProfilePage: deleting the account", () => {
   });
 
   it("stays on the page when bookings are still open, and says how many", async () => {
-    answers["DELETE /api/auth/delete-account"] = { status: 409, body: { count: 2 } };
+    answers["DELETE /api/auth/delete-account"] = { status: 409, body: { error: "UPCOMING_BOOKINGS", count: 2 } };
     await render();
     await fill("ลบบัญชี", "1234");
     await press("deleteButton");
     expect(container.querySelector("[role=alert]")?.textContent).toContain("deleteStoppedText 2");
+    expect(h.push).not.toHaveBeenCalled();
+  });
+
+  it("stays on the page when money is owed, and says how much", async () => {
+    answers["DELETE /api/auth/delete-account"] = { status: 409, body: { error: "OWES_MONEY", amount: 3250 } };
+    await render();
+    await fill("ลบบัญชี", "1234");
+    await press("deleteButton");
+    expect(container.querySelector("[role=alert]")?.textContent).toContain("deleteOwesText ฿3,250");
     expect(h.push).not.toHaveBeenCalled();
   });
 

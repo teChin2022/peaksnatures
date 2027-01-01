@@ -13,7 +13,7 @@ or `fixed_rate` (monthly, always billed upfront). Plan changes apply at once.
   the slip with EasySlip, then `activate_fixed_rate_plan` writes the paid
   invoice and flips the plan in one transaction. An abandoned payment leaves
   nothing behind.
-- `activate_fixed_rate_plan` (070) is the **only** writer of a Fixed Rate term
+- `activate_fixed_rate_plan` (070, replaced by 091) is the **only** writer of a Fixed Rate term
   and its invoice: `paid` for activation, renewal and admin Set Plan; `pending`
   for the cron's lapsed-term billing and legacy renewals. Never write the two
   in separate calls; a failure between them leaves an unbilled term.
@@ -31,13 +31,25 @@ or `fixed_rate` (monthly, always billed upfront). Plan changes apply at once.
   on the 2nd), else five days out
   (`src/app/api/cron/billing/lapsed.ts`). A host still owing an invoice is
   skipped, so bills never stack.
+- **An unpaid renewal does not hold the host** (091, 2027-01-01). Issuing that
+  bill already moved the term on, so while it is the only open invoice, was
+  never marked paid and ends with the host's term (`unpaidRenewalBill`), the
+  host may pay for another term or move to Commission instead. They are priced
+  as if it had not been issued (`beforeBill`). `activate_fixed_rate_plan`
+  cancels it in the transaction that records the new payment, so a payment
+  given up on cancels nothing; the switch to Commission calls
+  `cancel_open_invoice`. Any other open invoice is a debt and comes first.
+- `invoices.status = 'cancelled'` is written only by `cancel_open_invoice` (091),
+  which also takes the term back to the day before the bill. Admins cancel from
+  `/admin/billing`; a host who then stays on Fixed Rate unpaid is billed again by
+  the next nightly run. Logged as `INVOICE_CANCELLED`.
 - Nothing writes `plan_pending_*` any more. The cron's apply-pending section
   only drains old rows; don't delete it until they have aged out.
 - To Commission: in place, wallet at least `LOW_WALLET_THRESHOLD` (฿300).
   Leaving Fixed Rate mid-term forfeits the rest, no refund (`forfeited_days` in
   the audit log). To Fixed Rate: wallet at least ฿0 (`WALLET_NEGATIVE`; Fixed
-  Rate never collects a wallet debt) and no open invoice (`UNPAID_INVOICE`),
-  from any plan: an admin can move a host who owes one to Commission or Free,
+  Rate never collects a wallet debt) and no open invoice (`UNPAID_INVOICE`)
+  other than an unpaid renewal, from any plan: an admin can move a host who owes one to Commission or Free,
   and it blocks them again the moment they are back on Fixed Rate.
 - `/plan/activate` prices off the Bangkok day of the transfer. In the hour after
   midnight it also takes the day before's price, which is what the host was
@@ -49,6 +61,20 @@ or `fixed_rate` (monthly, always billed upfront). Plan changes apply at once.
   settle by hand. When `/plan/activate` refuses before that call because the
   wallet or an invoice got in the way after the quote, it logs
   `PLATFORM_PAYMENT_STOPPED` instead: that slip still works, so never settle it.
+
+## Commission: charges that fail, and the wallet block
+
+- `deductCommission` and `refundCommission` answer `done`, `nothing` or
+  `failed`. Every failure is queued in the billing retry queue.
+- After the queue, the cron charges what was missed without a trace
+  (`src/app/api/cron/billing/missed-commissions.ts`): confirmed or completed
+  bookings changed in the last 14 days, charged before or made after the host
+  moved to Commission. Admins get the count on LINE.
+- A date change refunds and recharges only a booking that was charged before.
+- A negative wallet gets one message 2 days before bookings stop and one when
+  they do (`wallet-block.ts`). A host within their credit limit gets neither.
+- An account that owes money (wallet debt or open invoices) cannot be deleted
+  (409 `OWES_MONEY`).
 
 ## The billing calendar (Asia/Bangkok)
 

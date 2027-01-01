@@ -177,6 +177,25 @@ test("billing keeps its status filter in the URL", async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/billing$/);
 });
 
+test("billing: cancelling an invoice says what it does, and sends nothing until confirmed", async ({ page }) => {
+  await page.route(/\/api\/admin\/invoices\?/, (route) => route.fulfill({ json: {
+    invoices: [{ id: "inv-e2e", host_id: "host-e2e", amount: 9000, period_start: "2027-01-01", period_end: "2027-12-31", status: "pending", due_date: "2027-01-01", paid_at: null, slip_url: null, easyslip_verified: false, created_at: "2027-01-01T00:00:00Z", host: { name: "E2E host" } }],
+    total: 1,
+  } }));
+  await session!.stubWrite("PATCH", /\/api\/admin\/invoices\/inv-e2e\/status$/, () => ({ body: { success: true } }));
+  await openAdmin(page, "/admin/billing");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("the next nightly run bills them again");
+  await page.screenshot({ path: test.info().outputPath("cancel-invoice.png") });
+  await dialog.getByRole("button", { name: "Keep it" }).click();
+  expect(session!.writes).toEqual([]);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await dialog.getByRole("button", { name: "Cancel invoice" }).click();
+  await expect(page.getByText("Invoice cancelled")).toBeVisible();
+  expect(session!.writes).toEqual([{ key: "PATCH /api/admin/invoices/inv-e2e/status", body: { status: "cancelled" } }]);
+});
+
 test("the dashboard's blocked-hosts link opens the Blocked filter", async ({ page }) => {
   const listed = page.waitForRequest((r) => r.url().includes("/api/admin/hosts?") && r.url().includes("status=blocked"));
   await openAdmin(page, "/admin/hosts?status=blocked");

@@ -229,6 +229,15 @@ describe("POST /api/host/invoices/[id]/pay", () => {
       expect(h.callEasySlipV2).not.toHaveBeenCalled();
     });
 
+    // Cancelled in another tab, or by an admin, while the host was transferring.
+    it("refuses an invoice that was cancelled", async () => {
+      mockClient({ invoice: { ...INVOICE, status: "cancelled" } });
+      const { status, body } = await readJson(await post());
+      expect(status).toBe(400);
+      expect(body).toEqual({ error: "This invoice was cancelled" });
+      expect(h.callEasySlipV2).not.toHaveBeenCalled();
+    });
+
     it("refuses when the platform has no receiving account configured", async () => {
       h.getBillingConfig.mockResolvedValue({ promptpay_id: null, bank_account_number: null });
       await expect(readJson(await post())).resolves.toMatchObject({ status: 503 });

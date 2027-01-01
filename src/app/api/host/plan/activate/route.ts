@@ -15,11 +15,13 @@ import {
   MAX_SLIP_AGE_MS,
 } from "@/lib/easyslip";
 import {
+  beforeBill,
   billingToday,
   computeImmediateFixedRateInvoice,
   fixedRateStartDate,
   getBillingConfig,
   isValidTermMonths,
+  unpaidRenewalBill,
 } from "@/lib/billing";
 
 /**
@@ -75,7 +77,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Host not found" }, { status: 404 });
     }
 
-    const typedHost = host as {
+    const hostRow = host as {
       id: string;
       name: string;
       plan_type: string;
@@ -115,6 +117,22 @@ export async function POST(req: NextRequest) {
     const today = billingToday();
     const todayStr = today.toISOString().split("T")[0];
 
+    const { data: openRows, error: openError } = await sc
+      .from("invoices")
+      .select("id, amount, status, period_start, period_end, paid_at")
+      .eq("host_id", hostRow.id)
+      .in("status", ["pending", "overdue"]);
+    if (openError) {
+      console.error("[Plan Activate] open invoices error:", openError);
+      return NextResponse.json({ error: "Something went wrong" }, { status: 500 });
+    }
+    const openInvoices = (openRows ?? []) as { id: string; amount: number; status: string; period_start: string; period_end: string; paid_at: string | null }[];
+
+    // Priced as /plan/switch quoted it: as if the renewal nobody has paid for had
+    // not been issued. The RPC cancels it in the transaction that records this payment.
+    const unpaidRenewal = unpaidRenewalBill(hostRow, openInvoices);
+    const typedHost = beforeBill(hostRow, unpaidRenewal);
+
     // A host still mid-term is renewing. fixedRateStartDate starts the new term
     // the day after the paid one ends, so no day already paid for is charged
     // again, and the RPC's ALREADY_ACTIVE check still stops two slips buying
@@ -153,16 +171,9 @@ export async function POST(req: NextRequest) {
       return stop("wallet_below_zero", "Top up your wallet to at least ฿0 before switching to Fixed Rate.");
     }
 
-    // A host who still owes an invoice, whatever plan they are on now, would pay
-    // for a new term and be blocked by the old one. The daily cron puts a lapsed
-    // host back on monthly billing by itself once that invoice is paid.
-    const { data: openInvoices } = await sc
-      .from("invoices")
-      .select("id")
-      .eq("host_id", typedHost.id)
-      .in("status", ["pending", "overdue"])
-      .limit(1);
-    if ((openInvoices as unknown[] | null)?.length) {
+    // A host who still owes any other invoice, whatever plan they are on now,
+    // would pay for a new term and be blocked by the old one.
+    if (openInvoices.some((invoice) => invoice !== unpaidRenewal)) {
       return stop("unpaid_invoice", "Pay your open invoice before buying a new term.");
     }
 
@@ -331,6 +342,24 @@ export async function POST(req: NextRequest) {
     const previousPlan = typedHost.plan_type;
 
     after(async () => {
+      if (unpaidRenewal) {
+        await logEvent({
+          entityType: "billing",
+          entityId: unpaidRenewal.id,
+          eventType: EventType.INVOICE_CANCELLED,
+          actorType: "host",
+          actorId: user.id,
+          data: {
+            host_id: typedHost.id,
+            amount: unpaidRenewal.amount,
+            period_start: unpaidRenewal.period_start,
+            period_end: unpaidRenewal.period_end,
+            replaced_by: "fixed_rate",
+          },
+          req,
+        });
+      }
+
       await logEvent({
         entityType: "billing",
         entityId: invoiceId ?? typedHost.id,

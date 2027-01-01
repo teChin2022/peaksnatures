@@ -79,6 +79,7 @@ beforeEach(() => {
   h.afterCallbacks.length = 0;
   h.getHostBlockState.mockResolvedValue({ plan_type: "commission" });
   h.isHostBlocked.mockReturnValue(false);
+  h.refundCommission.mockResolvedValue("done");
 });
 
 describe("POST /api/bookings/change-dates/approve — commission", () => {
@@ -92,6 +93,13 @@ describe("POST /api/bookings/change-dates/approve — commission", () => {
     expect(h.refundCommission.mock.invocationCallOrder[0]).toBeLessThan(
       h.deductCommission.mock.invocationCallOrder[0],
     );
+  });
+
+  it("charges nothing for a booking that never paid commission", async () => {
+    h.refundCommission.mockResolvedValue("nothing");
+    mockClient("commission");
+    expect((await approve()).status).toBe(200);
+    expect(h.deductCommission).not.toHaveBeenCalled();
   });
 
   // deductCommission charges nothing off Commission, so this pair used to hand

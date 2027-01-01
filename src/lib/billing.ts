@@ -26,6 +26,8 @@ export {
   getEffectiveFixedRate,
   getFixedRateDiscount,
   isValidTermMonths,
+  beforeBill,
+  unpaidRenewalBill,
 } from "@/lib/billing-calc";
 
 type ServiceClient = ReturnType<typeof createServiceRoleClient>;
@@ -135,6 +137,9 @@ export async function hostBlockStateFrom(
   };
 }
 
+/** "done": charged by this call, or back with the host. "nothing": none owed, or none to give back. "failed": queued. */
+export type FeeOutcome = "done" | "nothing" | "failed";
+
 /**
  * Deduct commission from host wallet when a booking is confirmed.
  * Awaited before the response when a guest's verified slip confirms a booking
@@ -153,7 +158,7 @@ export async function hostBlockStateFrom(
 export async function deductCommission(
   bookingId: string,
   commissionBaseOverride?: number,
-): Promise<void> {
+): Promise<FeeOutcome> {
   const supabase = createServiceRoleClient();
 
   try {
@@ -193,31 +198,20 @@ export async function deductCommission(
         } | null;
       } | null;
     } | null;
-    if (bookingError || !booking) {
-      console.error("[Billing] Booking not found for commission:", bookingId);
-      return;
-    }
-
-    const homestay = booking.homestay;
-    if (!homestay) {
-      console.error("[Billing] Homestay not found for booking:", bookingId);
-      return;
-    }
-
-    const host = homestay.host;
-    if (!host) {
-      console.error("[Billing] Host not found for homestay:", homestay.host_id);
-      return;
+    const host = booking?.homestay?.host;
+    if (bookingError || !booking || !host) {
+      console.error("[Billing] Booking or its host not read for commission:", bookingId, bookingError);
+      return retryLater(bookingId, "deduct_commission", bookingError?.message ?? "Booking or host not found");
     }
 
     // Only deduct for commission plan hosts
     if (host.plan_type !== "commission") {
-      return;
+      return "nothing";
     }
 
     if (!config) {
       console.error("[Billing] Cannot deduct commission: billing config not found");
-      return;
+      return retryLater(bookingId, "deduct_commission", "Billing config not found");
     }
 
     // Read off the row, not passed in, so retries and date-change re-deductions
@@ -242,7 +236,7 @@ export async function deductCommission(
     const commissionAmount =
       rawCommission > 0 && rawCommission < 1 ? 1 : Math.round(rawCommission);
 
-    if (commissionAmount <= 0) return;
+    if (commissionAmount <= 0) return "nothing";
 
     // Idempotency: skip if commission already deducted (and not refunded)
     const [{ count: commissionCount }, { count: refundCount }] = await Promise.all([
@@ -259,7 +253,7 @@ export async function deductCommission(
     ]);
 
     if ((commissionCount ?? 0) > (refundCount ?? 0)) {
-      return;
+      return "nothing";
     }
 
     // Call the atomic deduction function
@@ -276,8 +270,7 @@ export async function deductCommission(
 
     if (deductError) {
       console.error("[Billing] Commission deduction failed:", deductError);
-      await enqueueBillingRetry(bookingId, "deduct_commission", deductError.message);
-      return;
+      return retryLater(bookingId, "deduct_commission", deductError.message);
     }
 
     const row = (result as { new_balance: number; transaction_id: string | null }[])?.[0];
@@ -285,7 +278,7 @@ export async function deductCommission(
     // charges nothing when a concurrent confirmation or a retry got there first.
     // Logging that, or alerting on its balance, would report a charge that
     // never happened.
-    if (!row?.transaction_id) return;
+    if (!row?.transaction_id) return "nothing";
     const newBalance = row.new_balance ?? 0;
 
     // The charge is done. The log and the alert (LINE/SMS with retries) need not
@@ -322,8 +315,10 @@ export async function deductCommission(
         console.error("[Billing] Commission log or alert failed:", error);
       }
     });
+    return "done";
   } catch (error) {
     console.error("[Billing] Unexpected error in deductCommission:", error);
+    return retryLater(bookingId, "deduct_commission", error instanceof Error ? error.message : String(error));
   }
 }
 
@@ -335,7 +330,7 @@ export async function deductCommission(
  * No-op if no commission was ever deducted for this booking.
  * Idempotent: skips if already fully refunded (commissionCount <= refundCount).
  */
-export async function refundCommission(bookingId: string): Promise<void> {
+export async function refundCommission(bookingId: string): Promise<FeeOutcome> {
   const supabase = createServiceRoleClient();
 
   try {
@@ -347,20 +342,29 @@ export async function refundCommission(bookingId: string): Promise<void> {
       .eq("type", "commission")
       .order("created_at", { ascending: false });
 
-    if (txnError || !commissionTxns || commissionTxns.length === 0) {
+    if (txnError) {
+      console.error("[Billing] Commission not read for refund:", bookingId, txnError);
+      return retryLater(bookingId, "refund_commission", txnError.message);
+    }
+    if (!commissionTxns || commissionTxns.length === 0) {
       // No commission was deducted — nothing to refund (e.g. pending booking)
-      return;
+      return "nothing";
     }
 
     // Check if already fully refunded
-    const { count: refundCount } = await supabase
+    const { count: refundCount, error: refundCountError } = await supabase
       .from("wallet_transactions")
       .select("id", { count: "exact", head: true })
       .eq("reference_id", bookingId)
       .eq("type", "refund");
 
+    // Unread is not zero: the RPC does not check again, so a refunded fee would be paid back twice.
+    if (refundCountError) {
+      console.error("[Billing] Refunds not read for booking:", bookingId, refundCountError);
+      return retryLater(bookingId, "refund_commission", refundCountError.message);
+    }
     if (commissionTxns.length <= (refundCount ?? 0)) {
-      return;
+      return "done";
     }
 
     // Use the most recent commission transaction for the refund amount
@@ -368,7 +372,7 @@ export async function refundCommission(bookingId: string): Promise<void> {
     const refundAmount = Math.abs(latestCommission.amount);
     const hostId = latestCommission.host_id;
 
-    if (refundAmount <= 0) return;
+    if (refundAmount <= 0) return "nothing";
 
     // Fetch booking for logging context
     const { data: bookingRow } = await supabase
@@ -393,8 +397,7 @@ export async function refundCommission(bookingId: string): Promise<void> {
 
     if (refundError) {
       console.error("[Billing] Commission refund failed:", refundError);
-      await enqueueBillingRetry(bookingId, "refund_commission", refundError.message);
-      return;
+      return retryLater(bookingId, "refund_commission", refundError.message);
     }
 
     const newBalance = (result as { new_balance: number }[])?.[0]?.new_balance ?? 0;
@@ -416,8 +419,10 @@ export async function refundCommission(bookingId: string): Promise<void> {
         },
       });
     }
+    return "done";
   } catch (error) {
     console.error("[Billing] Unexpected error in refundCommission:", error);
+    return retryLater(bookingId, "refund_commission", error instanceof Error ? error.message : String(error));
   }
 }
 
@@ -529,6 +534,18 @@ export async function enqueueBillingRetry(
   }
 }
 
+/** Leaves a failed fee to the nightly cron. Never throws: the booking behind it is already saved. */
+async function retryLater(
+  bookingId: string,
+  operation: "deduct_commission" | "refund_commission",
+  reason: string,
+): Promise<"failed"> {
+  await enqueueBillingRetry(bookingId, operation, reason).catch((error) =>
+    console.error("[Billing] Failed to enqueue retry:", error),
+  );
+  return "failed";
+}
+
 const MAX_RETRY_ATTEMPTS = 5;
 
 /**
@@ -564,33 +581,13 @@ export async function processBillingRetryQueue(): Promise<{
     const nextAttempts = row.attempts + 1;
 
     try {
-      if (row.operation === "deduct_commission") {
-        await deductCommission(row.booking_id);
-      } else {
-        await refundCommission(row.booking_id);
-      }
+      // Both are idempotent. A fee that turns out not to be owed (the host has left
+      // Commission, say) is settled too: retrying it would only raise a false alarm.
+      const outcome = row.operation === "deduct_commission"
+        ? await deductCommission(row.booking_id)
+        : await refundCommission(row.booking_id);
 
-      // Check whether the underlying operation succeeded by re-inspecting the
-      // ledger. The helpers above are idempotent, so if a matching txn exists
-      // the retry is resolved.
-      const type = row.operation === "deduct_commission" ? "commission" : "refund";
-      const { count: refundCount } = await supabase
-        .from("wallet_transactions")
-        .select("id", { count: "exact", head: true })
-        .eq("reference_id", row.booking_id)
-        .eq("type", "refund");
-      const { count: commissionCount } = await supabase
-        .from("wallet_transactions")
-        .select("id", { count: "exact", head: true })
-        .eq("reference_id", row.booking_id)
-        .eq("type", "commission");
-
-      const nowResolved =
-        type === "commission"
-          ? (commissionCount ?? 0) > (refundCount ?? 0)
-          : (refundCount ?? 0) >= (commissionCount ?? 0) && (commissionCount ?? 0) > 0;
-
-      if (nowResolved) {
+      if (outcome !== "failed") {
         await supabase
           .from("billing_retry_queue")
           .update({
