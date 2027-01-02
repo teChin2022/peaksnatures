@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  dispatchGroupHostNotification,
   dispatchHostNotification,
   notifyHostAlert,
   sendDateChangeSmsNotification,
@@ -7,14 +8,15 @@ import {
   sendHostSmsNotification,
   sendSms,
 } from "@/lib/notifications";
-import { makeBooking, makeHomestay, makeHost, makeRoom } from "../../test/fixtures/db";
+import { makeBooking, makeBookingGroup, makeHomestay, makeHost, makeRoom } from "../../test/fixtures/db";
 import type { Booking, Host } from "@/types/database";
 
-const { resendSend, alertAdmins } = vi.hoisted(() => ({
+const { resendSend, alertAdmins, alertHostUnreachable } = vi.hoisted(() => ({
   resendSend: vi.fn(),
   alertAdmins: vi.fn(() => Promise.resolve()),
+  alertHostUnreachable: vi.fn(() => Promise.resolve()),
 }));
-vi.mock("@/lib/admin-alert", () => ({ alertAdmins }));
+vi.mock("@/lib/admin-alert", () => ({ alertAdmins, alertHostUnreachable }));
 vi.mock("resend", () => ({
   Resend: class {
     emails = { send: resendSend };
@@ -49,6 +51,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   resendSend.mockResolvedValue({ id: "email-1" });
   alertAdmins.mockClear();
+  alertHostUnreachable.mockClear();
 });
 
 afterEach(() => {
@@ -324,6 +327,7 @@ describe("dispatchHostNotification", () => {
     expect(resendSend).toHaveBeenCalledWith(
       expect.objectContaining({ to: ["host@peaksnature.com"], subject: "New booking", text: "body text" }),
     );
+    expect(alertHostUnreachable).not.toHaveBeenCalled();
   });
 
   it("logs when even the email fallback fails", async () => {
@@ -349,6 +353,48 @@ describe("dispatchHostNotification", () => {
     await promise;
 
     expect(console.error).toHaveBeenCalledWith("[Notification] Email fallback also failed");
+  });
+
+  it.each([
+    ["Resend is down", () => resendSend.mockRejectedValue(new Error("resend down")), {}],
+    ["Resend refuses it", () => resendSend.mockResolvedValue({ data: null, error: { message: "domain not verified" } }), {}],
+    ["the host has no email", () => {}, { email: "" }],
+  ])("asks an admin to call the host when the email fails too: %s", async (_, arrange, host) => {
+    vi.useFakeTimers();
+    arrange();
+
+    const promise = run(host, vi.fn().mockResolvedValue({ success: false }), vi.fn());
+    await vi.advanceTimersByTimeAsync(2000);
+    await promise;
+
+    expect(alertHostUnreachable).toHaveBeenCalledTimes(1);
+    expect(alertHostUnreachable).toHaveBeenCalledWith({
+      host: makeHost(host),
+      about: "New booking",
+      bookingId: makeBooking().id,
+    });
+  });
+
+  it.each([
+    ["naming its first booking", ["b-1", "b-2"], "b-1"],
+    ["even when its bookings could not be read", [], undefined],
+  ])("asks an admin to call the host about a cart, %s", async (_, ids, bookingId) => {
+    vi.useFakeTimers();
+    resendSend.mockRejectedValue(new Error("resend down"));
+    const items = ids.map((id) => ({ booking: makeBooking({ id }), room: makeRoom() }));
+
+    const promise = dispatchGroupHostNotification(
+      { group: makeBookingGroup(), homestay: makeHomestay(), host: makeHost(), items },
+      vi.fn().mockResolvedValue({ success: false }),
+      vi.fn(),
+      "New cart",
+      () => "body",
+    );
+    await vi.advanceTimersByTimeAsync(2000);
+    await promise;
+
+    expect(alertHostUnreachable).toHaveBeenCalledTimes(1);
+    expect(alertHostUnreachable).toHaveBeenCalledWith({ host: makeHost(), about: "New cart", bookingId });
   });
 
   it("skips the email fallback when the host has no email or no API key", async () => {

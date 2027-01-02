@@ -6,7 +6,7 @@ import { cartMoney } from "@/lib/booking-carts";
 import { localizeStrings } from "@/lib/translation/localize-strings";
 import type { SupportedLocale } from "@/lib/translation/types";
 import { bookingCode, hostContactLink } from "@/lib/quick-booking";
-import { alertAdmins } from "@/lib/admin-alert";
+import { alertAdmins, alertHostUnreachable } from "@/lib/admin-alert";
 import { SITE_URL } from "@/lib/seo";
 
 /**
@@ -657,6 +657,7 @@ export async function dispatchHostNotification(
     const emailResult = await sendHostNotificationEmail(details, emailSubject, buildEmailBody());
     if (!emailResult.success) {
       console.error("[Notification] Email fallback also failed");
+      await alertHostUnreachable({ host: details.host, about: emailSubject, bookingId: details.booking.id });
     }
   }
 }
@@ -1772,6 +1773,7 @@ export async function dispatchGroupHostNotification(
     );
     if (!emailResult.success) {
       console.error("[Notification] Group email fallback also failed");
+      await alertHostUnreachable({ host: details.host, about: emailSubject, bookingId: details.items[0]?.booking.id });
     }
   }
 }
