@@ -338,6 +338,19 @@ describe("dispatchHostNotification", () => {
     expect(console.error).toHaveBeenCalledWith("[Notification] Email fallback also failed");
   });
 
+  // Resend answers a refusal instead of throwing, so this used to count as sent.
+  it("logs when Resend refuses the email fallback", async () => {
+    vi.useFakeTimers();
+    resendSend.mockResolvedValue({ data: null, error: { message: "domain not verified" } });
+    const sms = vi.fn().mockResolvedValue({ success: false });
+
+    const promise = run({}, sms, vi.fn());
+    await vi.advanceTimersByTimeAsync(2000);
+    await promise;
+
+    expect(console.error).toHaveBeenCalledWith("[Notification] Email fallback also failed");
+  });
+
   it("skips the email fallback when the host has no email or no API key", async () => {
     vi.useFakeTimers();
     const sms = vi.fn().mockResolvedValue({ success: false });
@@ -471,6 +484,15 @@ describe("notifyHostAlert", () => {
 
   it("gives up when the email send throws", async () => {
     resendSend.mockRejectedValue(new Error("resend down"));
+    await expect(notifyHostAlert(host({ phone: null }), "short", "Subject")).resolves.toEqual({
+      success: false,
+      channel: null,
+    });
+  });
+
+  // The billing cron marks a low-wallet warning as sent on success, so this decides whether it tries again.
+  it("does not count an email Resend refuses as sent", async () => {
+    resendSend.mockResolvedValue({ data: null, error: { message: "domain not verified" } });
     await expect(notifyHostAlert(host({ phone: null }), "short", "Subject")).resolves.toEqual({
       success: false,
       channel: null,

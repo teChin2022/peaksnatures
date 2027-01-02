@@ -18,6 +18,7 @@ import {
   sendHostLineNotification,
   sendHostRejectionEmail,
   sendRecommenderPromoUsedNotification,
+  sendStaffAccountEmail,
   type GroupBookingDetails,
 } from "@/lib/notifications";
 import {
@@ -155,6 +156,17 @@ describeGuestEmail(
   "sendHostRejectionEmail",
   () => sendHostRejectionEmail("new@host.com", "Somchai"),
   "new@host.com",
+);
+describeGuestEmail(
+  "sendStaffAccountEmail",
+  () =>
+    sendStaffAccountEmail("owner@host.com", {
+      ownerName: "Somchai",
+      staffName: "Nok",
+      staffEmail: "nok@host.com",
+      action: "added",
+    }),
+  "owner@host.com",
 );
 describeGuestEmail(
   "sendGroupBookingConfirmationEmail",
@@ -771,6 +783,17 @@ describe("notifyAdminsNewHostRegistration", () => {
 
     await notifyAdminsNewHostRegistration(info);
     expect(fetchMock.mock.calls.filter((c) => c[0] === LINE_ENDPOINT)).toHaveLength(0);
+  });
+
+  it("logs an email Resend refuses", async () => {
+    admins([{ email: "admin@peaksnature.com", line_user_id: null, line_channel_access_token: null }]);
+    resendSend.mockResolvedValue({ data: null, error: { message: "domain not verified" } });
+
+    await notifyAdminsNewHostRegistration(info);
+    expect(console.error).toHaveBeenCalledWith(
+      "[Admin Notify] Email refused for admin@peaksnature.com:",
+      expect.stringContaining("domain not verified"),
+    );
   });
 
   it("never throws when the lookup or a send fails", async () => {

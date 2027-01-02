@@ -621,12 +621,17 @@ async function sendHostNotificationEmail(
       ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
       : DEFAULT_FROM;
 
-    await resend.emails.send({
+    const { error } = await resend.emails.send({
       from: fromEmail,
       to: [hostEmail],
       subject,
       text: bodyText,
     });
+    // Resend reports a refusal here; it does not throw.
+    if (error) {
+      console.error("[Email] Fallback refused:", JSON.stringify(error));
+      return { success: false, error };
+    }
 
     return { success: true };
   } catch (error) {
@@ -722,13 +727,15 @@ export async function notifyHostAlert(
         const fromEmail = cleaned
           ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
           : "Peaksnature <onboarding@resend.dev>";
-        await resend.emails.send({
+        const { error } = await resend.emails.send({
           from: fromEmail,
           to: [host.email],
           subject: emailSubject,
           text: longText,
         });
-        return { success: true, channel: "email" };
+        // Resend reports a refusal here; it does not throw.
+        if (!error) return { success: true, channel: "email" };
+        console.error("[notifyHostAlert] Email fallback refused:", JSON.stringify(error));
       } catch (err) {
         console.error("[notifyHostAlert] Email fallback failed:", err);
       }
@@ -1137,12 +1144,14 @@ export async function notifyAdminsNewHostRegistration(info: NewHostInfo) {
         return;
       }
       try {
-        await resendInstance.emails.send({
+        const { error } = await resendInstance.emails.send({
           from: fromEmail,
           to: admin.email,
           subject: `New host registration – ${info.hostName}`,
           html: emailHtml,
         });
+        // Resend reports a refusal here; it does not throw.
+        if (error) console.error(`[Admin Notify] Email refused for ${admin.email}:`, JSON.stringify(error));
       } catch (err) {
         console.error(`[Admin Notify] Email failed for ${admin.email}:`, err);
       }
@@ -1260,7 +1269,7 @@ export async function sendStaffAccountEmail(
 
     const copy = STAFF_ACCOUNT_COPY[info.action];
 
-    await resend.emails.send({
+    const { error } = await resend.emails.send({
       from: fromEmail,
       to: ownerEmail,
       subject: copy.subject,
@@ -1279,6 +1288,11 @@ export async function sendStaffAccountEmail(
         </div>
       `,
     });
+    // Resend reports a refusal here; it does not throw.
+    if (error) {
+      console.error("[Email] Staff account email refused:", JSON.stringify(error));
+      return { success: false, error };
+    }
     return { success: true };
   } catch (error) {
     console.error("[Email] Staff account email error:", error);
