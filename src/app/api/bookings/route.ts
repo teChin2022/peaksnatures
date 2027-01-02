@@ -13,6 +13,7 @@ import { getDepositForMonth } from "@/lib/get-deposit";
 import { logEvent, EventType } from "@/lib/history-log";
 import { deductCommission, hostBlockStateFrom, HOST_BLOCK_COLUMNS, type HostBlockRow } from "@/lib/billing";
 import { isHostBlocked } from "@/lib/plan-expiry";
+import { holdsStays } from "@/lib/booking-holds";
 import { computeCommissionAmount, computePromoDiscount, evaluatePromoCode } from "@/lib/promo-codes";
 import { guardGuestBookingMode, quickBookingRateLimit } from "./guest-quick";
 import { claimVerifiedSlip, releaseVerifiedSlip } from "@/lib/verified-slips";
@@ -178,17 +179,18 @@ export async function POST(req: NextRequest) {
     // Only an admin-approved host takes bookings (audit F-14).
     if (!isHostApproved(homestayCtx?.hosts)) {
       return NextResponse.json(
-        { error: "This homestay is not available for bookings" },
+        { error: "This homestay is not available for bookings", code: "HOST_BLOCKED" },
         { status: 403 }
       );
     }
-    // Check if host is soft-blocked (free expired, overdue invoice, or overdrawn wallet)
+    // Check if host is soft-blocked (free expired, overdue invoice, or overdrawn wallet).
+    // A guest already at the QR when that happened may have paid: their live hold still books.
     const hostId = homestayCtx?.host_id;
     if (hostId && homestayCtx?.hosts) {
       const blockState = await hostBlockStateFrom(hostId, homestayCtx.hosts, supabase);
-      if (isHostBlocked(blockState)) {
+      if (isHostBlocked(blockState) && !(await holdsStays(supabase, data.session_id, [data]))) {
         return NextResponse.json(
-          { error: "This homestay is temporarily unavailable for new bookings" },
+          { error: "This homestay is temporarily unavailable for new bookings", code: "HOST_BLOCKED" },
           { status: 403 }
         );
       }
@@ -202,6 +204,8 @@ export async function POST(req: NextRequest) {
       quick,
       guestPhone: data.guest_phone,
       turnstileToken: data.turnstile_token,
+      sessionId: data.session_id,
+      stays: [data],
     });
     if (modeError) return modeError;
     if (quick) {
@@ -300,12 +304,13 @@ export async function POST(req: NextRequest) {
 
     // Resolve promo code (if supplied) and apply discount before price-mismatch check.
     // Promo state is stashed on `req` via locals — use a closure on the outer scope.
+    // The checkout checks the code again right before the QR, so the guest may have paid by now: never refuse
+    // for it. One that stopped working since keeps the price they paid. One that is gone, or that this guest
+    // has used, gives no discount. Either way the host checks the booking.
     let serverPrice = subtotal;
+    let forHost = guests.overLimit;
+    let discountLost = false;
     if (data.promo_code_id) {
-      if (!homestayCtx?.promo_codes_enabled) {
-        return NextResponse.json({ error: "Promo codes are not enabled for this homestay" }, { status: 400 });
-      }
-
       const { data: promoRow } = await supabase
         .from("promo_codes")
         .select("*")
@@ -313,16 +318,9 @@ export async function POST(req: NextRequest) {
         .eq("homestay_id", data.homestay_id)
         .maybeSingle();
       const promo = promoRow as unknown as PromoCode | null;
-      if (!promo) {
-        return NextResponse.json({ error: "Invalid promo code" }, { status: 400 });
-      }
 
-      const verdict = evaluatePromoCode(promo);
-      if (!verdict.ok) {
-        return NextResponse.json({ error: `Promo code rejected (${verdict.reason})` }, { status: 400 });
-      }
-
-      if (promo.one_use_per_guest) {
+      let used = false;
+      if (promo?.one_use_per_guest) {
         const phone = data.guest_phone.trim();
         const email = data.guest_email.trim().toLowerCase();
         const { data: existing } = await supabase
@@ -331,20 +329,22 @@ export async function POST(req: NextRequest) {
           .eq("promo_code_id", promo.id)
           .or(`guest_phone.eq.${phone},guest_email.eq.${email}`)
           .limit(1);
-        if (existing && existing.length > 0) {
-          return NextResponse.json({ error: "Promo code already used by this guest" }, { status: 400 });
-        }
+        used = !!existing && existing.length > 0;
       }
 
-      // Always attach _promo (even when discount = 0) so commission-only /
-      // pure-attribution codes still write a redemption row and tick times_used.
-      const discount = computePromoDiscount(promo, subtotal);
-      serverPrice = Math.max(0, subtotal - discount);
-      (data as typeof data & { _promo: { promo: PromoCode; discount: number; subtotal: number } })._promo = {
-        promo,
-        discount,
-        subtotal,
-      };
+      discountLost = !promo || used;
+      if (!promo || used || !homestayCtx?.promo_codes_enabled || !evaluatePromoCode(promo).ok) forHost = true;
+      if (promo && !used) {
+        // Always attach _promo (even when discount = 0) so commission-only /
+        // pure-attribution codes still write a redemption row and tick times_used.
+        const discount = computePromoDiscount(promo, subtotal);
+        serverPrice = Math.max(0, subtotal - discount);
+        (data as typeof data & { _promo: { promo: PromoCode; discount: number; subtotal: number } })._promo = {
+          promo,
+          discount,
+          subtotal,
+        };
+      }
     }
 
     if (data.total_price !== serverPrice) {
@@ -353,29 +353,33 @@ export async function POST(req: NextRequest) {
     }
 
     // Validate payment_type and amount_paid
+    const shown = data.amount_paid ?? 0;
+    const shownLess = shown > 0 && shown < data.total_price;
     if (data.payment_type === "deposit") {
       // Host deposit config came with the homestay read at the top.
       const hostData = homestayCtx?.hosts ?? null;
       const checkInDate = new Date(data.check_in);
       const hostDeposit = hostData ? getDepositForMonth(hostData, checkInDate) : 0;
-      if (hostDeposit <= 0) {
-        return NextResponse.json(
-          { error: "Deposit payment is not enabled for this homestay" },
-          { status: 400 }
-        );
+      if (hostDeposit > 0) {
+        // Server enforces the host's deposit amount for the check-in month
+        data.amount_paid = hostDeposit;
+      } else if (shownLess) {
+        // Switched off after the hold checked it: the guest may have paid what they were shown, so the host checks it.
+        forHost = true;
+      } else {
+        data.payment_type = "full";
+        data.amount_paid = data.total_price;
       }
-      // Server enforces the host's deposit amount for the check-in month
-      data.amount_paid = hostDeposit;
     } else {
-      // Full payment: amount_paid = total_price
-      data.amount_paid = data.total_price;
+      // Full payment: amount_paid = total_price, unless the QR asked for a discount lost above: the host sees the rest as owed.
+      data.amount_paid = discountLost && shownLess ? shown : data.total_price;
     }
 
     // Confirmed only when /api/verify-slip's record shows exactly the amount
     // charged above, paid to this host, and the slip is not used yet. Anything
     // else (a made-up hash, a wrong amount, another account) is created
     // pending for the host to check, as a failed verification always was. So is
-    // a party over the house's limit; its slip is still marked used.
+    // anything in `forHost`; its slip is still marked used.
     const slipHash = data.slip_hash;
     const paid =
       !!slipHash &&
@@ -385,7 +389,7 @@ export async function POST(req: NextRequest) {
         promptpayId: homestayCtx?.hosts?.promptpay_id ?? null,
         bankAccountNumber: homestayCtx?.hosts?.bank_account_number ?? null,
       }));
-    const verified = paid && !guests.overLimit;
+    const verified = paid && !forHost;
 
     // Atomic booking creation: checks overlap + blocked dates + inserts in one transaction
     const promoState = (data as typeof data & { _promo?: { promo: PromoCode; discount: number; subtotal: number } })._promo;
