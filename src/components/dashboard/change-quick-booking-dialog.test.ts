@@ -97,6 +97,8 @@ async function render(booking = BOOKING, props: { rooms?: typeof ROOMS; otherHou
 }
 
 beforeEach(() => {
+  // The stay lines leave out the current year, and past days are disabled: both follow today's date.
+  vi.useFakeTimers({ now: new Date("2026-12-28T05:00:00Z"), toFake: ["Date"] });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -111,6 +113,7 @@ afterEach(() => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("ChangeQuickBookingDialog", () => {
