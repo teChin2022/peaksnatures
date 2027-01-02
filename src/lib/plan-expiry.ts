@@ -23,6 +23,19 @@ import { billingToday, billingTodayStr } from "@/lib/billing-dates";
 
 export type PlanPhase = "active" | "grace" | "blocked";
 
+/** Months a newly approved host uses the platform free. The home page (`home.hosts` in messages/*.json) and the host manual say it too. */
+export const FREE_TRIAL_MONTHS = 3;
+
+/**
+ * plan_free_expires_at for a host approved now, as the approve route writes it and the admin page
+ * announces it. Counted from the Bangkok day; a day the last month lacks runs over (30 Nov gives 2 Mar).
+ */
+export function freeTrialEndsAt(now?: Date): string {
+  const day = billingToday(now);
+  day.setUTCMonth(day.getUTCMonth() + FREE_TRIAL_MONTHS);
+  return day.toISOString();
+}
+
 /** Whole days a host keeps after Day 0. `billing.graceDesc` in messages/*.json says "today", so it holds only while this is 1. */
 export const GRACE_PERIOD_DAYS = 1;
 

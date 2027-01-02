@@ -4,6 +4,7 @@ import {
   createServiceRoleClient,
 } from "@/lib/supabase/server";
 import { isAdmin } from "@/lib/admin";
+import { freeTrialEndsAt } from "@/lib/plan-expiry";
 import { sendHostApprovalEmail } from "@/lib/notifications";
 import { logEvent, EventType } from "@/lib/history-log";
 
@@ -50,16 +51,13 @@ export async function PATCH(
       return NextResponse.json({ error: "Host is already approved" }, { status: 400 });
     }
 
-    // Update status + set Free plan expiry to 1 month from now
-    const freeExpiresAt = new Date();
-    freeExpiresAt.setMonth(freeExpiresAt.getMonth() + 1);
-
+    // Approval starts the free trial
     const { error: updateError } = await sc
       .from("hosts")
       .update({
         status: "approved",
         plan_type: "free",
-        plan_free_expires_at: freeExpiresAt.toISOString(),
+        plan_free_expires_at: freeTrialEndsAt(),
         updated_by: adminName,
       } as never)
       .eq("id", id);

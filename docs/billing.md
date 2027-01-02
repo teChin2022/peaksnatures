@@ -7,6 +7,10 @@ Moved out of CLAUDE.md on 2026-12-18 to keep it short; the rules are unchanged. 
 `hosts.plan_type`: `free`, `commission` (per-booking cut from a prepaid wallet)
 or `fixed_rate` (monthly, always billed upfront). Plan changes apply at once.
 
+- **Free is a 3-month trial from approval** (2027-01-02; it was 1 month). `freeTrialEndsAt()` in
+  `src/lib/plan-expiry.ts` sets the last free day, for the approve route and the admin's question alike, from
+  the Bangkok day. Hosts approved before keep their date; an admin changes it with Set Plan. The home page
+  and the host manual name the length too; a test ties the home page to `FREE_TRIAL_MONTHS`.
 - **Fixed Rate is paid before it starts.** `POST /api/host/plan/switch` returns
   402 `PAYMENT_REQUIRED` with a quote and writes nothing.
   `POST /api/host/plan/activate` recomputes the amount server-side, verifies

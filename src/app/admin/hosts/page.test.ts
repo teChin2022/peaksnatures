@@ -175,6 +175,18 @@ describe("Admin hosts: approving and rejecting", () => {
     expect(writes()).toEqual([]);
   });
 
+  it("says when the 3 free months end before approving, by the Bangkok day", async () => {
+    // Only the clock: 01:00 on 1 March 2026 in Bangkok, still 28 February in UTC.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-02-28T18:00:00Z") });
+    try {
+      await render();
+      await click(button("Approve Orn"));
+      expect(document.body.textContent).toContain("They start on Free until Jun 1, 2026, and we email them.");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ["Approve Orn", "Approve", "PATCH /api/admin/hosts/host-9/approve", "Orn is approved"],
     ["Reject Orn", "Reject and delete", "DELETE /api/admin/hosts/host-9/reject", "Orn was rejected"],

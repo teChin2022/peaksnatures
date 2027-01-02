@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { bookingsStopOn, getPlanExpiryInfo, isHostBlocked } from "@/lib/plan-expiry";
+import { bookingsStopOn, freeTrialEndsAt, getPlanExpiryInfo, isHostBlocked } from "@/lib/plan-expiry";
 
 const NOW = new Date("2026-06-10T12:00:00Z");
 /** An expiry `days` before NOW, so daysSinceExpiry lands exactly on `days`. */
@@ -160,6 +160,18 @@ describe("isHostBlocked", () => {
 
   it("never blocks a host on an unrecognised plan", () => {
     expect(isHostBlocked({ plan_type: "enterprise", plan_free_expires_at: expiryDaysAgo(400) })).toBe(false);
+  });
+});
+
+describe("freeTrialEndsAt", () => {
+  it.each([
+    ["a plain day", "2026-06-15T05:00:00Z", "2026-09-15"],
+    // 01:00 on 1 March in Bangkok, still 28 February in UTC.
+    ["the first hours of a Bangkok day", "2026-02-28T18:00:00Z", "2026-06-01"],
+    ["across the year", "2026-12-20T05:00:00Z", "2027-03-20"],
+    ["a day the last month lacks: later, never earlier", "2026-11-30T05:00:00Z", "2027-03-02"],
+  ])("is 3 months after %s", (_, now, last) => {
+    expect(freeTrialEndsAt(new Date(now))).toBe(`${last}T00:00:00.000Z`);
   });
 });
 

@@ -15,6 +15,7 @@ import { PageHeader } from "@/components/admin/page-header";
 import { StandingLine } from "@/components/admin/standing-line";
 import { StatusBadge } from "@/components/admin/status-badge";
 import { TABLE_CARD } from "@/components/admin/table-classes";
+import { freeTrialEndsAt } from "@/lib/plan-expiry";
 import { cn } from "@/lib/utils";
 import type { PlatformBillingConfig } from "@/types/database";
 import { fullDay, dayOf, sinceWhen } from "../dates";
@@ -122,13 +123,6 @@ function HostLine({ host, config }: { host: HostRow; config: PlatformBillingConf
   );
 }
 
-/** One month from now, as the approve route sets it (in UTC on the server). */
-function freeUntil(): string {
-  const d = new Date();
-  d.setUTCMonth(d.getUTCMonth() + 1);
-  return fullDay(dayOf(d.toISOString()));
-}
-
 export default function AdminHostsPage() {
   const { filter, q, page, go } = useListParams("/admin/hosts", "status", FILTERS);
   const { data, last, loading, failed, reload, retry } = useLoaded(
@@ -172,7 +166,7 @@ export default function AdminHostsPage() {
       what === "approve"
         ? {
             title: `Approve ${host.name}?`,
-            body: `They can set up their homestay and take bookings. They start on Free until ${freeUntil()}, and we email them.`,
+            body: `They can set up their homestay and take bookings. They start on Free until ${fullDay(dayOf(freeTrialEndsAt()))}, and we email them.`,
             action: "Approve",
             run: () => decide("approve", host),
           }

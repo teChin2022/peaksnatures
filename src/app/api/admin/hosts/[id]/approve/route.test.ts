@@ -56,7 +56,7 @@ afterEach(() => {
 });
 
 describe("PATCH /api/admin/hosts/[id]/approve", () => {
-  it("approves the host onto a free plan expiring in a month", async () => {
+  it("approves the host onto a free plan expiring in 3 months", async () => {
     const sc = withHost([{ data: pending }, {}]);
 
     await expect(readJson(await patch())).resolves.toEqual({
@@ -66,9 +66,20 @@ describe("PATCH /api/admin/hosts/[id]/approve", () => {
     expect(sc.builderFor("hosts", 1).update).toHaveBeenCalledWith({
       status: "approved",
       plan_type: "free",
-      plan_free_expires_at: new Date("2026-07-15T00:00:00Z").toISOString(),
+      plan_free_expires_at: new Date("2026-09-15T00:00:00Z").toISOString(),
       updated_by: "Root",
     });
+  });
+
+  // 01:00 on 1 March in Thailand is still 28 February in UTC, which would end on 28 May.
+  it("counts the 3 months from the Bangkok day of the approval", async () => {
+    vi.setSystemTime(new Date("2026-02-28T18:00:00Z"));
+    const sc = withHost([{ data: pending }, {}]);
+
+    expect((await patch()).status).toBe(200);
+    expect(sc.builderFor("hosts", 1).update).toHaveBeenCalledWith(
+      expect.objectContaining({ plan_free_expires_at: "2026-06-01T00:00:00.000Z" }),
+    );
   });
 
   // Sent outside after(), the server could stop once it had answered, with the
