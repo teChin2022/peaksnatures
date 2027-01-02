@@ -50,7 +50,6 @@ async function notify(req: NextRequest, owner: StaffOwner, row: StaffRow, action
   });
   after(async () => {
     await sendStaffAccountEmail(owner.email, {
-      ownerName: owner.host.name,
       staffName: row.name,
       staffEmail: row.email,
       action,

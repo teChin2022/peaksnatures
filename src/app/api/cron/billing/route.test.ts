@@ -41,8 +41,8 @@ describe("GET /api/cron/billing: the one-day alerts", () => {
     const { supabase, status } = await run([free("stopped", "2027-01-10"), free("choose", "2027-01-11"), free("last-day", "2027-01-12"), free("soon", "2027-01-15")], []);
 
     expect(status).toBe(200);
-    expect(h.notifyHostAlert.mock.calls.map(([host, , subject]) => [host.id, subject])).toEqual([
-      ["stopped", "การจองถูกระงับ"], ["last-day", "แพลนฟรีหมดวันนี้"], ["soon", "แพลนฟรีใกล้หมดอายุ"],
+    expect(h.notifyHostAlert.mock.calls.map(([host, , subject, action]) => [host.id, subject, action])).toEqual([
+      ["stopped", "การจองถูกระงับ", "choosePlan"], ["last-day", "แพลนฟรีหมดวันนี้", "choosePlan"], ["soon", "แพลนฟรีใกล้หมดอายุ", "choosePlan"],
     ]);
     const logged = h.logEvent.mock.calls.map(([event]) => event).filter((event) => event.entityType === "host");
     expect(logged.map((event) => [event.eventType, event.entityId])).toEqual([["PLAN_EXPIRED", "last-day"]]);
@@ -58,9 +58,9 @@ describe("GET /api/cron/billing: the one-day alerts", () => {
     const wallet = (id: string, since: string) => ({ id, name: id, wallet_balance: 0, wallet_credit_limit: 0, wallet_negative_since: since });
     const { supabase, body } = await run([], [wallet("today", "2027-01-11T17:00:30Z"), wallet("last-day", "2027-01-11T03:00:00Z"), wallet("stopped", "2027-01-10T03:00:00Z"), wallet("long", "2027-01-02T03:00:00Z")]);
 
-    expect(h.notifyHostAlert.mock.calls.map(([host, sms]) => [host.id, sms])).toEqual([
-      ["last-day", "กระเป๋าเงินเหลือ ฿0 การจองจะหยุด 13 ม.ค. กรุณาเติมเงิน"],
-      ["stopped", "การจองใหม่ถูกระงับแล้ว กระเป๋าเงินเหลือ ฿0 กรุณาเติมเงิน"],
+    expect(h.notifyHostAlert.mock.calls.map(([host, sms, , action]) => [host.id, sms, action])).toEqual([
+      ["last-day", "กระเป๋าเงินเหลือ ฿0 การจองจะหยุด 13 ม.ค. กรุณาเติมเงิน", "topUp"],
+      ["stopped", "การจองใหม่ถูกระงับแล้ว กระเป๋าเงินเหลือ ฿0 กรุณาเติมเงิน", "topUp"],
     ]);
     expect(body).toMatchObject({ results: { wallet_block_notifications: 2 } });
     expect(supabase.builderFor("hosts", 3).gt).toHaveBeenCalledWith("wallet_balance", 0);

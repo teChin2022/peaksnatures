@@ -60,6 +60,7 @@ vi.mock("@/lib/notifications", () => ({
   sendHostSmsNotification: h.sendHostSmsNotification,
   dispatchHostNotification: h.dispatchHostNotification,
   buildNewBookingMessage: h.buildNewBookingMessage,
+  buildNewBookingEmail: vi.fn(() => "<p>email</p>"),
   sendRecommenderPromoUsedNotification: h.sendRecommenderPromoUsedNotification,
 }));
 
@@ -1241,6 +1242,7 @@ describe("POST /api/bookings", () => {
           expect.any(Function),
           expect.any(Function),
           expect.stringContaining("จองด่วน"),
+          expect.any(Function),
           expect.any(Function),
         );
       });

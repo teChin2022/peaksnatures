@@ -105,7 +105,6 @@ export async function POST(req: NextRequest) {
         req,
       });
       await sendStaffAccountEmail(owner.email, {
-        ownerName: owner.host.name,
         staffName: name,
         staffEmail: email,
         action: "added",

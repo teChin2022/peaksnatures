@@ -5,9 +5,31 @@ import { getProvinceLabel } from "@/lib/provinces";
 import { cartMoney } from "@/lib/booking-carts";
 import { localizeStrings } from "@/lib/translation/localize-strings";
 import type { SupportedLocale } from "@/lib/translation/types";
-import { bookingCode, hostContactLink } from "@/lib/quick-booking";
+import { bookingCode } from "@/lib/quick-booking";
 import { alertAdmins, alertHostUnreachable } from "@/lib/admin-alert";
-import { SITE_URL } from "@/lib/seo";
+import { escapeHtml, type EmailHouse, type EmailOption } from "@/lib/email-layout";
+import {
+  cancelledEmail,
+  checkingEmail,
+  confirmedEmail,
+  movedEmail,
+  notMovedEmail,
+  quickEmail,
+  type GuestEmailStay,
+} from "@/lib/guest-emails";
+import {
+  cancelledHostEmail,
+  dateChangeHostEmail,
+  hostApprovedEmail,
+  hostDeclinedEmail,
+  newBookingHostEmail,
+  noticeHostEmail,
+  staffAccountEmail,
+  type HostEmailBooking,
+  type HostEmailMove,
+  type HostNoticeAction,
+  type StaffAccountAction,
+} from "@/lib/host-emails";
 
 /**
  * What a new-booking host notification says about payment: `confirmed` (slip
@@ -34,59 +56,6 @@ function formatBookingDate(dateStr: string, locale: string): string {
   return format(date, "MMM d, yyyy", { locale: enLocale });
 }
 
-type SelectedOptionForEmail = {
-  id?: string;
-  name: string;
-  price: number;
-  unit_price?: number;
-  pricing_type?: "per_night" | "per_time";
-};
-
-function renderSelectedOptionsHtmlList(opts: SelectedOptionForEmail[], nights: number, isTh: boolean): string {
-  return opts.map((o, i) => {
-    let detail: string;
-    if (o.pricing_type === "per_time") {
-      detail = `฿${o.price.toLocaleString()} ${isTh ? "ต่อการเข้าพัก" : "per stay"}`;
-    } else if (o.pricing_type === "per_night" && o.unit_price !== undefined) {
-      detail = `฿${o.unit_price.toLocaleString()}${isTh ? "/คืน" : "/night"} × ${nights} = +฿${o.price.toLocaleString()}`;
-    } else {
-      detail = `+฿${o.price.toLocaleString()}`;
-    }
-    const marginTop = i === 0 ? "0" : "8px";
-    return `<div style="margin-top: ${marginTop};"><div style="color: #111827; font-size: 14px;">${escapeHtml(o.name)}</div><div style="color: #6b7280; font-size: 12px; margin-top: 2px;">${detail}</div></div>`;
-  }).join("");
-}
-
-/** "2 ท่าน" / "2 guests" / "1 guest": a guest count always carries its unit. */
-function guestsText(n: number, isTh: boolean): string {
-  return isTh ? `${n} ท่าน` : `${n} ${n === 1 ? "guest" : "guests"}`;
-}
-
-/**
- * A page of the homestay's own booking site. A plain URL with nothing about the
- * booking in it: those pages ask the guest for phone and email themselves and
- * keep them out of URLs on purpose (api/bookings/search).
- */
-function homestayLink(homestay: Pick<Homestay, "slug">, path = ""): string {
-  return escapeHtml(`${SITE_URL}/${encodeURIComponent(homestay.slug)}${path}`);
-}
-
-const ACTION_BUTTON_STYLE =
-  "display: inline-block; background: #2F5D50; color: #ffffff; padding: 12px 20px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 14px;";
-
-/** Under a confirmation: change the booking (the button) and check in (a link). Words from messages/*.json `bookingMenu`. */
-function confirmedActionsHtml(homestay: Pick<Homestay, "slug">, isTh: boolean): string {
-  return `<div style="margin-bottom: 24px;">
-              <p style="margin: 0 0 12px;"><a href="${homestayLink(homestay, "/change-booking")}" style="${ACTION_BUTTON_STYLE}">${isTh ? "เปลี่ยนบ้านพัก / วันที่" : "Change House / Date"}</a></p>
-              <p style="margin: 0; font-size: 14px;"><a href="${homestayLink(homestay, "/check-in-out")}" style="color: #2F5D50; text-decoration: underline;">${isTh ? "เช็คอิน / เช็คเอาท์" : "Check-in / Check-out"}</a></p>
-            </div>`;
-}
-
-/** Under a cancellation: the way back to booking again. Words from messages/*.json `finalCta.button`. */
-function bookAgainActionHtml(homestay: Pick<Homestay, "slug">, isTh: boolean, margin = "16px 0 0"): string {
-  return `<p style="margin: ${margin};"><a href="${homestayLink(homestay)}" style="${ACTION_BUTTON_STYLE}">${isTh ? "จองที่พักเลย" : "Book your stay"}</a></p>`;
-}
-
 function bookingNights(checkIn: string, checkOut: string): number {
   return Math.max(
     1,
@@ -98,13 +67,13 @@ interface LocalizedGuestEmailContent {
   homestayName: string;
   homestayLocation: string;
   roomName: string | null;
-  selectedOptions: SelectedOptionForEmail[];
+  selectedOptions: EmailOption[];
 }
 
 async function localizeGuestEmailContent(
   homestay: Homestay,
   roomName: string | null,
-  selectedOptions: SelectedOptionForEmail[],
+  selectedOptions: EmailOption[],
   locale: string,
 ): Promise<LocalizedGuestEmailContent> {
   if (locale !== "en") {
@@ -145,161 +114,98 @@ async function localizeGuestEmailContent(
 // ============================================================
 // EMAIL NOTIFICATION (Resend)
 // ============================================================
-export async function sendBookingConfirmationEmail(details: BookingDetails, locale: string = "th", type: "confirmed" | "pending" = "confirmed") {
+
+/** Resend key and From address, or null when email is not configured (demo mode). */
+function emailConfig(): { apiKey: string; fromEmail: string } | null {
   const apiKey = (process.env.RESEND_API_KEY || "").replace(/["']/g, "").trim();
-  if (!apiKey) {
-    return { success: true, demo: true };
-  }
+  if (!apiKey) return null;
+  const cleaned = (process.env.RESEND_FROM_EMAIL || "").replace(/["'\r\n]/g, "").trim();
+  const fromEmail = cleaned
+    ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
+    : "Peaksnature <onboarding@resend.dev>";
+  return { apiKey, fromEmail };
+}
+
+/** Builds and sends one email. Never throws: `label` names it in the log when it fails. */
+async function sendEmail(
+  label: string,
+  to: string | string[],
+  build: () => Promise<{ subject: string; html: string; text?: string }>,
+): Promise<{ success: boolean; demo?: true; data?: unknown; error?: unknown }> {
+  const config = emailConfig();
+  if (!config) return { success: true, demo: true };
 
   try {
+    const email = await build();
     const { Resend } = await import("resend");
-    const resend = new Resend(apiKey);
-
-    const { booking, homestay, room } = details;
-
-    const DEFAULT_FROM = "Peaksnature <onboarding@resend.dev>";
-    const cleaned = (process.env.RESEND_FROM_EMAIL || "").replace(/["'\r\n]/g, "").trim();
-    const fromEmail = cleaned
-      ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
-      : DEFAULT_FROM;
-    const checkInFmt = formatBookingDate(booking.check_in, locale);
-    const checkOutFmt = formatBookingDate(booking.check_out, locale);
-    const isTh = locale === "th";
-    const nights = bookingNights(booking.check_in, booking.check_out);
-
-    const localized = await localizeGuestEmailContent(
-      homestay,
-      room?.name ?? null,
-      Array.isArray(booking.selected_options) ? (booking.selected_options as SelectedOptionForEmail[]) : [],
-      locale,
-    );
-
-    const subject = type === "confirmed"
-      ? (isTh ? `การจองของคุณได้รับการยืนยันแล้ว – ${localized.homestayName}` : `Your Booking Has Been Confirmed – ${localized.homestayName}`)
-      : (isTh ? `ได้รับการจองแล้ว — รอการตรวจสอบ — ${localized.homestayName}` : `Booking Received — Pending Review — ${localized.homestayName}`);
-
-    const discountAmount = (booking as Record<string, unknown>).discount_amount as number | null | undefined;
-    const discountRow = discountAmount && discountAmount > 0 ? `
-                <tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "ยอดก่อนหักส่วนลด" : "Subtotal"}</td><td style="padding: 10px 0; color: #111827; font-size: 14px;">฿${(booking.total_price + discountAmount).toLocaleString()}</td></tr>
-                <tr><td style="padding: 10px 12px 10px 0; color: #047857; font-size: 13px; vertical-align: top;">${isTh ? "ส่วนลด" : "Discount"}</td><td style="padding: 10px 0; color: #047857; font-size: 14px; font-weight: 600;">−฿${discountAmount.toLocaleString()}</td></tr>` : "";
-    const discountRowSimple = discountAmount && discountAmount > 0 ? `
-              <tr><td style="padding: 10px 12px 10px 0; color: #047857; font-size: 13px; vertical-align: top;">${isTh ? "ส่วนลด" : "Discount"}</td><td style="padding: 10px 0; color: #047857; font-size: 14px; font-weight: 600; vertical-align: top;">−฿${discountAmount.toLocaleString()}</td></tr>` : "";
-
-    let html: string;
-
-    if (type === "confirmed") {
-      const labelStyle = `padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap; line-height: 1.4;`;
-      const valueStyle = `padding: 10px 0; color: #111827; font-size: 14px; vertical-align: top; line-height: 1.5;`;
-      const totalLabelStyle = `padding: 16px 12px 8px 0; color: #6b7280; font-size: 14px; vertical-align: middle; white-space: nowrap; border-top: 1px solid #e5e7eb;`;
-      const totalValueStyle = `padding: 16px 0 8px; color: #111827; font-size: 18px; font-weight: 700; vertical-align: middle; border-top: 1px solid #e5e7eb; text-align: right;`;
-      const depositRows = (booking as Record<string, unknown>).payment_type === "deposit" ? `
-                <tr><td style="${labelStyle}">${isTh ? "ยอดที่ชำระ" : "Amount Paid"}</td><td style="${valueStyle} font-weight: 600;">฿${((booking as Record<string, unknown>).amount_paid as number || 0).toLocaleString()}</td></tr>
-                <tr><td style="${labelStyle}">${isTh ? "ยอดค้างชำระ" : "Balance Due"}</td><td style="${valueStyle} font-weight: 600;">฿${(booking.total_price - ((booking as Record<string, unknown>).amount_paid as number || 0)).toLocaleString()} <span style="color: #6b7280; font-size: 12px;">(${isTh ? "ชำระเมื่อเข้าพัก" : "pay on arrival"})</span></td></tr>` : "";
-
-      html = `
-        <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
-          <div style="background: #f9fafb; padding: 32px 24px; border-bottom: 1px solid #e5e7eb;">
-            <h1 style="color: #111827; margin: 0; font-size: 22px; font-weight: 700;">${isTh ? "การจองของคุณได้รับการยืนยันแล้ว" : "Your Booking Has Been Confirmed"}</h1>
-          </div>
-          <div style="padding: 32px 24px;">
-            <p style="font-size: 16px; color: #111827; margin: 0 0 16px;">${isTh ? `เรียน คุณ${escapeHtml(booking.guest_name)}` : `Dear ${escapeHtml(booking.guest_name)}`},</p>
-            <p style="font-size: 14px; color: #374151; margin: 0 0 8px; line-height: 1.6;">${isTh ? "ขอขอบพระคุณที่เลือกจองที่พักผ่าน Peaksnature" : "Thank you for booking your stay through Peaksnature."}</p>
-            <p style="font-size: 14px; color: #374151; margin: 0 0 24px; line-height: 1.6;">${isTh ? `การจองของคุณสำหรับ ${escapeHtml(localized.homestayName)} ได้รับการยืนยันเรียบร้อยแล้ว โดยมีรายละเอียดดังต่อไปนี้` : `Your booking at ${escapeHtml(localized.homestayName)} has been confirmed. Here are the details:`}</p>
-            <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 20px 16px; margin-bottom: 24px;">
-              <h2 style="color: #111827; font-size: 16px; font-weight: 700; margin: 0 0 16px;">${isTh ? "รายละเอียดการจอง" : "Booking Details"}</h2>
-              <table style="width: 100%; border-collapse: collapse;">
-                <tr><td style="${labelStyle}">${isTh ? "รหัสการจอง" : "Booking ID"}</td><td style="${valueStyle} font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; color: #374151;">${bookingCode(booking.id)}</td></tr>
-                <tr><td style="${labelStyle}">${isTh ? "ผู้เข้าพัก" : "Guest"}</td><td style="${valueStyle}">${escapeHtml(booking.guest_name)}</td></tr>
-                <tr><td style="${labelStyle}">${isTh ? "บ้านพัก" : "House"}</td><td style="${valueStyle}">${escapeHtml(localized.roomName || "Standard")}</td></tr>
-                <tr><td style="${labelStyle}">${isTh ? "วันเช็คอิน" : "Check-in"}</td><td style="${valueStyle}">${checkInFmt}${homestay.check_in_time ? `<div style="color: #6b7280; font-size: 12px; margin-top: 2px;">${isTh ? "เช็คอินได้ตั้งแต่" : "from"} ${escapeHtml(homestay.check_in_time)}${isTh ? " น." : ""}</div>` : ""}</td></tr>
-                <tr><td style="${labelStyle}">${isTh ? "วันเช็คเอาท์" : "Check-out"}</td><td style="${valueStyle}">${checkOutFmt}${homestay.check_out_time ? `<div style="color: #6b7280; font-size: 12px; margin-top: 2px;">${isTh ? "เช็คเอาท์ก่อน" : "before"} ${escapeHtml(homestay.check_out_time)}${isTh ? " น." : ""}</div>` : ""}</td></tr>
-                <tr><td style="${labelStyle}">${isTh ? "จำนวนผู้เข้าพัก" : "Guests"}</td><td style="${valueStyle}">${guestsText(booking.num_guests, isTh)}${booking.guest_pricing_label ? ` (${escapeHtml(booking.guest_pricing_label)})` : ""}</td></tr>
-                ${localized.selectedOptions.length > 0 ? `<tr><td style="${labelStyle}">${isTh ? "บริการเพิ่มเติม" : "Services"}</td><td style="${valueStyle}">${renderSelectedOptionsHtmlList(localized.selectedOptions, nights, isTh)}</td></tr>` : ""}
-                ${discountRow}
-                <tr><td style="${totalLabelStyle}">${isTh ? "ยอดรวม" : "Total"}</td><td style="${totalValueStyle}">฿${booking.total_price.toLocaleString()}</td></tr>
-                ${depositRows}
-              </table>
-            </div>
-            <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 20px 16px; margin-bottom: 24px;">
-              <h2 style="color: #111827; font-size: 16px; font-weight: 700; margin: 0 0 8px;">${isTh ? "สถานที่เข้าพัก" : "Property"}</h2>
-              <p style="color: #111827; font-size: 14px; margin: 0 0 4px; font-weight: 600;">${escapeHtml(localized.homestayName)}</p>
-              <p style="color: #6b7280; font-size: 14px; margin: 0;">${escapeHtml(localized.homestayLocation)}</p>
-            </div>
-            ${confirmedActionsHtml(homestay, isTh)}
-            <div style="border-top: 1px solid #e5e7eb; padding-top: 24px;">
-              <p style="font-size: 14px; color: #374151; margin: 0 0 16px;">${isTh ? "การชำระเงินของคุณได้รับการยืนยันเรียบร้อยแล้ว" : "Your payment has been confirmed."}</p>
-              <p style="font-size: 14px; color: #374151; margin: 0 0 16px;">${isTh ? "หากท่านมีข้อสงสัยเพิ่มเติม หรือต้องการความช่วยเหลือเกี่ยวกับการเข้าพัก สามารถติดต่อเจ้าของที่พักหรือทีมงานของเราได้ทุกเมื่อ" : "If you have any questions or need assistance with your stay, feel free to contact the property host or our team at any time."}</p>
-              <p style="font-size: 14px; color: #374151; margin: 0 0 16px;">${isTh ? "ขอขอบพระคุณอีกครั้งสำหรับความไว้วางใจ" : "Thank you again for your trust."}</p>
-              <p style="font-size: 14px; color: #374151; margin: 0 0 24px;">${isTh ? `${escapeHtml(localized.homestayName)} หวังเป็นอย่างยิ่งว่าจะได้เป็นส่วนหนึ่งของประสบการณ์การพักผ่อนท่ามกลางธรรมชาติของคุณ` : `${escapeHtml(localized.homestayName)} hopes to be part of your nature retreat experience.`}</p>
-              <p style="font-size: 14px; color: #374151; margin: 0;">${isTh ? "ด้วยความเคารพ" : "Best regards,"}</p>
-              <p style="font-size: 14px; color: #111827; font-weight: 700; margin: 4px 0 0;">${escapeHtml(localized.homestayName)}</p>
-              <p style="font-size: 12px; color: #6b7280; margin: 4px 0 0;">Nature Places in Thailand</p>
-            </div>
-          </div>
-        </div>`;
-    } else {
-      html = `
-        <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
-          <div style="background: #fffbeb; border: 1px solid #fcd34d; padding: 24px; border-radius: 12px 12px 0 0;">
-            <h1 style="color: #92400e; margin: 0; font-size: 24px;">${isTh ? "ได้รับการจองแล้ว — รอการตรวจสอบ" : "Booking Received — Pending Review"}</h1>
-          </div>
-          <div style="padding: 24px; border: 1px solid #e5e7eb; border-top: 0; border-radius: 0 0 12px 12px;">
-            <p style="font-size: 16px; margin-top: 0;">${isTh ? `เรียน คุณ${escapeHtml(booking.guest_name)}` : `Dear ${escapeHtml(booking.guest_name)}`},</p>
-            <h2 style="margin-top: 0;">${escapeHtml(localized.homestayName)}</h2>
-            <table style="width: 100%; border-collapse: collapse;">
-              <tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "รหัสการจอง" : "Booking ID"}</td><td style="padding: 10px 0; font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; color: #374151; vertical-align: top;">${bookingCode(booking.id)}</td></tr>
-              <tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "ผู้เข้าพัก" : "Guest"}</td><td style="padding: 10px 0; font-size: 14px; vertical-align: top;">${escapeHtml(booking.guest_name)}</td></tr>
-              <tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "บ้านพัก" : "House"}</td><td style="padding: 10px 0; font-size: 14px; vertical-align: top;">${escapeHtml(localized.roomName || "Standard")}</td></tr>
-              <tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "เช็คอิน" : "Check-in"}</td><td style="padding: 10px 0; font-size: 14px; vertical-align: top;">${checkInFmt}${homestay.check_in_time ? `<div style="color: #6b7280; font-size: 12px; margin-top: 2px;">${isTh ? "หลัง" : "after"} ${escapeHtml(homestay.check_in_time)} ${isTh ? "น." : ""}</div>` : ""}</td></tr>
-              <tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "เช็คเอาท์" : "Check-out"}</td><td style="padding: 10px 0; font-size: 14px; vertical-align: top;">${checkOutFmt}${homestay.check_out_time ? `<div style="color: #6b7280; font-size: 12px; margin-top: 2px;">${isTh ? "ก่อน" : "before"} ${escapeHtml(homestay.check_out_time)} ${isTh ? "น." : ""}</div>` : ""}</td></tr>
-              <tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "จำนวนผู้เข้าพัก" : "Guests"}</td><td style="padding: 10px 0; font-size: 14px; vertical-align: top;">${guestsText(booking.num_guests, isTh)}${booking.guest_pricing_label ? ` (${escapeHtml(booking.guest_pricing_label)})` : ""}</td></tr>
-              ${localized.selectedOptions.length > 0 ? `<tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "บริการเพิ่มเติม" : "Services"}</td><td style="padding: 10px 0; font-size: 14px; vertical-align: top;">${renderSelectedOptionsHtmlList(localized.selectedOptions, nights, isTh)}</td></tr>` : ""}
-              ${discountRowSimple}
-              <tr><td style="padding: 16px 12px 8px 0; color: #6b7280; font-size: 14px; vertical-align: middle; white-space: nowrap; border-top: 1px solid #e5e7eb;">${isTh ? "ยอดรวม" : "Total"}</td><td style="padding: 16px 0 8px; font-size: 18px; font-weight: 700; color: ${escapeHtml(homestay.theme_color)}; vertical-align: middle; border-top: 1px solid #e5e7eb; text-align: right;">฿${booking.total_price.toLocaleString()}</td></tr>
-              ${(booking as Record<string, unknown>).payment_type === "deposit" ? `
-              <tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "ยอดที่ชำระ" : "Amount Paid"}</td><td style="padding: 10px 0; font-weight: 600; color: ${escapeHtml(homestay.theme_color)}; font-size: 14px;">฿${((booking as Record<string, unknown>).amount_paid as number || 0).toLocaleString()}</td></tr>
-              <tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "ยอดค้างชำระ" : "Balance Due"}</td><td style="padding: 10px 0; font-weight: 600; color: #b45309; font-size: 14px;">฿${(booking.total_price - ((booking as Record<string, unknown>).amount_paid as number || 0)).toLocaleString()} <span style="color: #6b7280; font-size: 12px; font-weight: 400;">(${isTh ? "ชำระเมื่อเข้าพัก" : "pay on arrival"})</span></td></tr>
-              ` : ""}
-            </table>
-            <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 16px 0;" />
-            <p style="color: #6b7280; font-size: 14px;">${escapeHtml(localized.homestayLocation)}</p>
-            <p style="color: #6b7280; font-size: 14px;">${isTh ? "สลิปการชำระเงินไม่สามารถตรวจสอบอัตโนมัติได้ เจ้าของที่พักจะตรวจสอบและยืนยันให้ในเร็วๆ นี้" : "Your payment slip could not be auto-verified. The host will review and confirm your booking shortly."}</p>
-            <p style="color: #6b7280; font-size: 12px; margin-top: 24px;">Peaksnature — Nature Places in Thailand</p>
-          </div>
-        </div>`;
-    }
-
-    const { data, error } = await resend.emails.send({
-      from: fromEmail,
-      to: booking.guest_email,
-      subject,
-      html,
-    });
-
+    const { data, error } = await new Resend(config.apiKey).emails.send({ from: config.fromEmail, to, ...email });
+    // Resend reports a refusal here; it does not throw.
     if (error) {
-      console.error("[Email] Resend API error:", JSON.stringify(error));
+      console.error(`[Email] ${label} refused:`, JSON.stringify(error));
       return { success: false, error };
     }
-
     return { success: true, data };
   } catch (error) {
-    console.error("[Email] Exception:", error);
+    console.error(`[Email] ${label} failed:`, error);
     return { success: false, error };
   }
+}
+
+/** One booked house for an email. `name` and `options` are already in the reader's language. */
+function emailHouse(booking: Booking, name: string | null | undefined, options: EmailOption[]): EmailHouse {
+  return {
+    name: name || "Standard",
+    checkIn: booking.check_in,
+    checkOut: booking.check_out,
+    nights: bookingNights(booking.check_in, booking.check_out),
+    guests: booking.num_guests,
+    guestsLabel: booking.guest_pricing_label,
+    options,
+    price: booking.total_price + (booking.discount_amount ?? 0),
+  };
+}
+
+const optionsOf = (booking: Booking) =>
+  Array.isArray(booking.selected_options) ? (booking.selected_options as unknown as EmailOption[]) : [];
+
+async function guestStay(
+  { booking, homestay, host, room }: Omit<BookingDetails, "room"> & { room?: Pick<Room, "name"> },
+  locale: string,
+): Promise<GuestEmailStay> {
+  const localized = await localizeGuestEmailContent(homestay, room?.name ?? null, optionsOf(booking), locale);
+  return {
+    isTh: locale === "th",
+    homestay,
+    name: localized.homestayName,
+    location: localized.homestayLocation,
+    hostPhone: host.phone,
+    guestName: booking.guest_name,
+    code: bookingCode(booking.id),
+    houses: [emailHouse(booking, localized.roomName, localized.selectedOptions)],
+    total: booking.total_price,
+    discount: booking.discount_amount ?? 0,
+    paid: booking.amount_paid || 0,
+  };
+}
+
+export async function sendBookingConfirmationEmail(details: BookingDetails, locale: string = "th", type: "confirmed" | "pending" = "confirmed") {
+  return sendEmail("Booking confirmation", details.booking.guest_email, async () => {
+    const stay = await guestStay(details, locale);
+    return type === "confirmed"
+      ? {
+          subject: stay.isTh ? `การจองของคุณได้รับการยืนยันแล้ว – ${stay.name}` : `Your Booking Has Been Confirmed – ${stay.name}`,
+          html: confirmedEmail(stay),
+        }
+      : {
+          subject: stay.isTh ? `ได้รับการจองแล้ว — รอการตรวจสอบ — ${stay.name}` : `Booking Received — Pending Review — ${stay.name}`,
+          html: checkingEmail(stay),
+        };
+  });
 }
 
 // ============================================================
 // BOOKING STATUS UPDATE EMAIL (sent to guest after host review)
 // ============================================================
-
-/**
- * For anything a guest or host typed (names, notes, add-ons, reasons) placed
- * inside email HTML. Subjects and LINE/SMS text are plain and stay unescaped.
- * Null-safe: an absent value renders as nothing.
- */
-function escapeHtml(text: string | null | undefined): string {
-  return (text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-}
 
 export async function sendBookingStatusUpdateEmail(
   details: BookingDetails,
@@ -313,83 +219,13 @@ export async function sendBookingStatusUpdateEmail(
     return sendBookingConfirmationEmail(details, locale, "confirmed");
   }
 
-  const apiKey = (process.env.RESEND_API_KEY || "").replace(/["']/g, "").trim();
-  if (!apiKey) {
-    return { success: true, demo: true };
-  }
-
-  try {
-    const { Resend } = await import("resend");
-    const resend = new Resend(apiKey);
-
-    const { booking, homestay, room } = details;
-
-    const DEFAULT_FROM = "Peaksnature <onboarding@resend.dev>";
-    const cleaned = (process.env.RESEND_FROM_EMAIL || "").replace(/["'\r\n]/g, "").trim();
-    const fromEmail = cleaned
-      ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
-      : DEFAULT_FROM;
-    const checkInFmt = formatBookingDate(booking.check_in, locale);
-    const checkOutFmt = formatBookingDate(booking.check_out, locale);
-    const isTh = locale === "th";
-    const localized = await localizeGuestEmailContent(
-      homestay,
-      room?.name ?? null,
-      [],
-      locale,
-    );
-
-    const subject = isTh ? `อัปเดตการจอง — ${localized.homestayName}` : `Booking Update — ${localized.homestayName}`;
-
-    const reasonHtml = reason
-      ? `<div style="margin: 16px 0; padding: 12px 16px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px;">
-           <p style="margin: 0; font-size: 14px; color: #991b1b; font-weight: 600;">${isTh ? "เหตุผล" : "Reason"}:</p>
-           <p style="margin: 4px 0 0; font-size: 14px; color: #7f1d1d;">${escapeHtml(reason)}</p>
-         </div>`
-      : "";
-
-    const statusHtml = `
-      <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
-        <div style="background: #fef2f2; border: 1px solid #fecaca; padding: 24px; border-radius: 12px 12px 0 0;">
-          <h1 style="color: #991b1b; margin: 0; font-size: 24px;">${isTh ? "การจองถูกยกเลิก" : "Booking Cancelled"}</h1>
-        </div>
-        <div style="padding: 24px; border: 1px solid #e5e7eb; border-top: 0; border-radius: 0 0 12px 12px;">
-          <p style="font-size: 16px; margin-top: 0;">${isTh ? `เรียน คุณ${escapeHtml(booking.guest_name)}` : `Dear ${escapeHtml(booking.guest_name)}`},</p>
-          <p style="color: #374151; font-size: 14px;">${isTh ? "ขออภัย การจองของคุณไม่สามารถยืนยันได้" : "Unfortunately, your booking could not be confirmed."}</p>
-          ${reasonHtml}
-          <h2 style="margin-top: 16px;">${escapeHtml(localized.homestayName)}</h2>
-          <table style="width: 100%; border-collapse: collapse;">
-            <tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "รหัสการจอง" : "Booking ID"}</td><td style="padding: 10px 0; font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; color: #374151; vertical-align: top;">${bookingCode(booking.id)}</td></tr>
-            <tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "บ้านพัก" : "House"}</td><td style="padding: 10px 0; color: #111827; font-size: 14px; vertical-align: top;">${escapeHtml(localized.roomName || "Standard")}</td></tr>
-            <tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "เช็คอิน" : "Check-in"}</td><td style="padding: 10px 0; color: #111827; font-size: 14px; vertical-align: top;">${checkInFmt}</td></tr>
-            <tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "เช็คเอาท์" : "Check-out"}</td><td style="padding: 10px 0; color: #111827; font-size: 14px; vertical-align: top;">${checkOutFmt}</td></tr>
-            <tr><td style="padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap;">${isTh ? "ยอดรวม" : "Total"}</td><td style="padding: 10px 0; color: #111827; font-size: 14px; vertical-align: top; font-weight: 700;">฿${booking.total_price.toLocaleString()}</td></tr>
-          </table>
-          ${bookAgainActionHtml(homestay, isTh)}
-          <hr style="border: 0; border-top: 1px solid #e5e7eb; margin: 16px 0;" />
-          <p style="color: #6b7280; font-size: 14px;">${escapeHtml(localized.homestayLocation)}</p>
-          <p style="color: #6b7280; font-size: 14px;">${isTh ? "หากมีข้อสงสัย กรุณาติดต่อเจ้าของที่พักโดยตรง" : "If you have any questions, please contact the host directly."}</p>
-          <p style="color: #6b7280; font-size: 12px; margin-top: 24px;">Peaksnature — Nature Places in Thailand</p>
-        </div>
-      </div>`;
-
-    const { data, error } = await resend.emails.send({
-      from: fromEmail,
-      to: booking.guest_email,
-      subject,
-      html: statusHtml,
-    });
-
-    if (error) {
-      console.error("[Email] Status update send error:", JSON.stringify(error));
-      return { success: false, error };
-    }
-
-    return { success: true, data };
-  } catch (error) {
-    console.error("[Email] Status update exception:", error);
-    return { success: false, error };
-  }
+  return sendEmail("Booking cancellation", details.booking.guest_email, async () => {
+    const stay = await guestStay(details, locale);
+    return {
+      subject: stay.isTh ? `การจองถูกยกเลิก – ${stay.name}` : `Booking Cancelled – ${stay.name}`,
+      html: cancelledEmail(stay, reason),
+    };
+  });
 }
 
 // ============================================================
@@ -597,47 +433,20 @@ export async function sendDateChangeSmsNotification(
   return sendSms(phone, message);
 }
 
-async function sendHostNotificationEmail(
-  details: BookingDetails,
+/**
+ * The email a host gets when SMS or LINE failed. Unlike a guest email, no key or
+ * no address is a failure here. Takes builders, so one that throws is a failure
+ * too and the admins still hear about it.
+ */
+async function sendHostFallbackEmail(
+  hostEmail: string | null,
   subject: string,
-  bodyText: string,
+  buildText: () => string,
+  buildHtml: () => string,
 ): Promise<{ success: boolean; error?: unknown }> {
-  const apiKey = (process.env.RESEND_API_KEY || "").replace(/["']/g, "").trim();
-  if (!apiKey) {
-    return { success: false, error: "RESEND_API_KEY not configured" };
-  }
-
-  const hostEmail = details.host.email;
-  if (!hostEmail) {
-    return { success: false, error: "Host email not set" };
-  }
-
-  try {
-    const { Resend } = await import("resend");
-    const resend = new Resend(apiKey);
-    const DEFAULT_FROM = "Peaksnature <onboarding@resend.dev>";
-    const cleaned = (process.env.RESEND_FROM_EMAIL || "").replace(/["'\r\n]/g, "").trim();
-    const fromEmail = cleaned
-      ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
-      : DEFAULT_FROM;
-
-    const { error } = await resend.emails.send({
-      from: fromEmail,
-      to: [hostEmail],
-      subject,
-      text: bodyText,
-    });
-    // Resend reports a refusal here; it does not throw.
-    if (error) {
-      console.error("[Email] Fallback refused:", JSON.stringify(error));
-      return { success: false, error };
-    }
-
-    return { success: true };
-  } catch (error) {
-    console.error("[Email] Fallback failed:", error);
-    return { success: false, error };
-  }
+  if (!hostEmail) return { success: false, error: "Host email not set" };
+  if (!emailConfig()) return { success: false, error: "RESEND_API_KEY not configured" };
+  return sendEmail("Host fallback", [hostEmail], async () => ({ subject, text: buildText(), html: buildHtml() }));
 }
 
 export async function dispatchHostNotification(
@@ -645,7 +454,8 @@ export async function dispatchHostNotification(
   sendSmsFn: () => Promise<{ success: boolean; error?: unknown }>,
   sendLineFn: () => Promise<{ success: boolean; error?: unknown }>,
   emailSubject: string,
-  buildEmailBody: () => string,
+  buildEmailText: () => string,
+  buildEmailHtml: () => string,
 ): Promise<void> {
   const preference = details.host.notification_preference || "sms";
 
@@ -654,7 +464,7 @@ export async function dispatchHostNotification(
   const result = await withRetry(primaryFn, 3);
 
   if (!result.success) {
-    const emailResult = await sendHostNotificationEmail(details, emailSubject, buildEmailBody());
+    const emailResult = await sendHostFallbackEmail(details.host.email, emailSubject, buildEmailText, buildEmailHtml);
     if (!emailResult.success) {
       console.error("[Notification] Email fallback also failed");
       await alertHostUnreachable({ host: details.host, about: emailSubject, bookingId: details.booking.id });
@@ -681,6 +491,8 @@ export async function notifyHostAlert(
   },
   smsText: string,
   emailSubject: string,
+  /** The email's button. */
+  action: HostNoticeAction,
   fullText?: string,
 ): Promise<{ success: boolean; channel: "line" | "sms" | "email" | null }> {
   const preference = host.notification_preference || "sms";
@@ -715,33 +527,14 @@ export async function notifyHostAlert(
     console.error("[notifyHostAlert] SMS failed, falling back to email");
   }
 
-  // Email fallback via Resend.
-  if (host.email) {
-    const apiKey = (process.env.RESEND_API_KEY || "").replace(/["']/g, "").trim();
-    if (!apiKey) {
-      console.warn("[notifyHostAlert] Email fallback skipped — RESEND_API_KEY not configured");
-    } else {
-      try {
-        const { Resend } = await import("resend");
-        const resend = new Resend(apiKey);
-        const cleaned = (process.env.RESEND_FROM_EMAIL || "").replace(/["'\r\n]/g, "").trim();
-        const fromEmail = cleaned
-          ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
-          : "Peaksnature <onboarding@resend.dev>";
-        const { error } = await resend.emails.send({
-          from: fromEmail,
-          to: [host.email],
-          subject: emailSubject,
-          text: longText,
-        });
-        // Resend reports a refusal here; it does not throw.
-        if (!error) return { success: true, channel: "email" };
-        console.error("[notifyHostAlert] Email fallback refused:", JSON.stringify(error));
-      } catch (err) {
-        console.error("[notifyHostAlert] Email fallback failed:", err);
-      }
-    }
-  }
+  const emailResult = await sendHostFallbackEmail(
+    host.email,
+    emailSubject,
+    () => longText,
+    () => noticeHostEmail(emailSubject, longText, action),
+  );
+  if (emailResult.success) return { success: true, channel: "email" };
+  console.warn("[notifyHostAlert] No channel reached the host:", emailResult.error);
 
   return { success: false, channel: null };
 }
@@ -949,6 +742,48 @@ export function buildDateChangeMessage(
     `━━━━━━━━━━━━━━━━`,
     `กรุณาอนุมัติหรือปฏิเสธใน Dashboard`,
   ].join("\n");
+}
+
+/** A booking as the host emails show it. In Thai, like the texts above. */
+function hostBooking({ booking, room }: BookingDetails): HostEmailBooking {
+  return {
+    bookingId: booking.id,
+    code: bookingCode(booking.id),
+    guestName: booking.guest_name,
+    guestPhone: booking.guest_phone,
+    guestEmail: booking.guest_email,
+    houses: [emailHouse(booking, room?.name, optionsOf(booking))],
+    total: booking.total_price,
+    discount: booking.discount_amount ?? 0,
+    paid: booking.amount_paid || 0,
+    isDeposit: booking.payment_type === "deposit",
+  };
+}
+
+export const buildNewBookingEmail = (details: BookingDetails, type: HostNotificationType = "confirmed") =>
+  newBookingHostEmail(hostBooking(details), type);
+
+export const buildCancellationEmail = (details: BookingDetails, reason?: string) => cancelledHostEmail(hostBooking(details), reason);
+
+export const buildDateChangeEmail = (details: BookingDetails, move: HostEmailMove) => dateChangeHostEmail(hostBooking(details), move);
+
+export function buildGroupBookingEmail({ group, items }: GroupBookingDetails, type: HostNotificationType = "confirmed"): string {
+  const money = cartMoney(items.map((it) => it.booking));
+  return newBookingHostEmail(
+    {
+      bookingId: items[0]?.booking.id,
+      code: bookingCode(group.id),
+      guestName: group.guest_name,
+      guestPhone: group.guest_phone,
+      guestEmail: group.guest_email,
+      houses: items.map((it) => emailHouse(it.booking, it.room?.name, optionsOf(it.booking))),
+      total: money.total,
+      discount: money.discount,
+      paid: money.paid,
+      isDeposit: money.deposit,
+    },
+    type,
+  );
 }
 
 // ============================================================
@@ -1173,76 +1008,23 @@ export async function notifyAdminsNewHostRegistration(info: NewHostInfo) {
 // ============================================================
 
 export async function sendHostApprovalEmail(hostEmail: string, hostName: string) {
-  const apiKey = (process.env.RESEND_API_KEY || "").replace(/["']/g, "").trim();
-  if (!apiKey) {
-    return { success: true, demo: true };
-  }
-
-  try {
-    const { Resend } = await import("resend");
-    const resend = new Resend(apiKey);
-
-    const DEFAULT_FROM = "Peaksnature <onboarding@resend.dev>";
-    const cleaned = (process.env.RESEND_FROM_EMAIL || "").replace(/["'\r\n]/g, "").trim();
-    const fromEmail = cleaned
-      ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
-      : DEFAULT_FROM;
-
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || "";
-
-    const { error } = await resend.emails.send({
-      from: fromEmail,
-      to: hostEmail,
-      subject: "บัญชีโฮสต์ของคุณได้รับการอนุมัติแล้ว – Peaksnature",
-      html: `
-        <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
-          <div style="background: #f9fafb; padding: 32px 24px; border-bottom: 1px solid #e5e7eb;">
-            <h1 style="color: #111827; margin: 0; font-size: 22px; font-weight: 700;">บัญชีได้รับการอนุมัติแล้ว</h1>
-          </div>
-          <div style="padding: 32px 24px;">
-            <p style="font-size: 16px; color: #111827; margin: 0 0 16px;">เรียน คุณ${escapeHtml(hostName)},</p>
-            <p style="font-size: 14px; color: #374151; margin: 0 0 16px;">บัญชีโฮสต์ของคุณบน Peaksnature ได้รับการอนุมัติเรียบร้อยแล้ว คุณสามารถเข้าสู่ระบบและเริ่มจัดการโฮมสเตย์ของคุณได้ทันที</p>
-            <p style="font-size: 14px; color: #6b7280; margin: 0 0 24px;">Your host account on Peaksnature has been approved! You can now log in and start managing your homestay.</p>
-            ${appUrl ? `<a href="${appUrl}/login" style="display: inline-block; background: #2F5D50; color: white; padding: 12px 24px; border-radius: 8px; text-decoration: none; font-weight: 600;">เข้าสู่ระบบ / Log In</a>` : ""}
-            <div style="border-top: 1px solid #e5e7eb; padding-top: 24px; margin-top: 24px;">
-              <p style="font-size: 14px; color: #374151; margin: 0;">ด้วยความเคารพ</p>
-              <p style="font-size: 14px; color: #111827; font-weight: 700; margin: 4px 0 0;">Peaksnature</p>
-              <p style="font-size: 12px; color: #6b7280; margin: 4px 0 0;">Nature Places in Thailand</p>
-            </div>
-          </div>
-        </div>
-      `,
-    });
-    // Resend reports a refusal here; it does not throw.
-    if (error) {
-      console.error("[Email] Approval email refused:", JSON.stringify(error));
-      return { success: false, error };
-    }
-    return { success: true };
-  } catch (error) {
-    console.error("[Email] Approval email error:", error);
-    return { success: false, error };
-  }
+  return sendEmail("Host approval", hostEmail, async () => ({
+    subject: "บัญชีโฮสต์ของคุณได้รับการอนุมัติแล้ว – Peaksnature",
+    html: hostApprovedEmail(hostName),
+  }));
 }
 
-export type StaffAccountAction = "added" | "password_reset" | "removed";
+export async function sendHostRejectionEmail(hostEmail: string, hostName: string) {
+  return sendEmail("Host rejection", hostEmail, async () => ({
+    subject: "แจ้งผลการสมัครบัญชีโฮสต์ – Peaksnature",
+    html: hostDeclinedEmail(hostName),
+  }));
+}
 
-const STAFF_ACCOUNT_COPY: Record<StaffAccountAction, { subject: string; th: string; en: string }> = {
-  added: {
-    subject: "มีการเพิ่มบัญชีทีมงาน – Peaksnature",
-    th: "มีการเพิ่มบัญชีทีมงานที่เข้าแดชบอร์ดของคุณได้",
-    en: "A staff login that can use your dashboard was added",
-  },
-  password_reset: {
-    subject: "มีการเปลี่ยนรหัสผ่านบัญชีทีมงาน – Peaksnature",
-    th: "มีการตั้งรหัสผ่านใหม่ให้บัญชีทีมงาน",
-    en: "A staff login's password was reset",
-  },
-  removed: {
-    subject: "มีการลบบัญชีทีมงาน – Peaksnature",
-    th: "มีการลบบัญชีทีมงาน บัญชีนี้เข้าแดชบอร์ดของคุณไม่ได้แล้ว",
-    en: "A staff login was removed and can no longer use your dashboard",
-  },
+const STAFF_ACCOUNT_SUBJECT: Record<StaffAccountAction, string> = {
+  added: "มีการเพิ่มบัญชีทีมงาน – Peaksnature",
+  password_reset: "มีการเปลี่ยนรหัสผ่านบัญชีทีมงาน – Peaksnature",
+  removed: "มีการลบบัญชีทีมงาน – Peaksnature",
 };
 
 /**
@@ -1251,54 +1033,12 @@ const STAFF_ACCOUNT_COPY: Record<StaffAccountAction, { subject: string; th: stri
  */
 export async function sendStaffAccountEmail(
   ownerEmail: string,
-  info: { ownerName: string; staffName: string; staffEmail: string; action: StaffAccountAction },
+  info: { staffName: string; staffEmail: string; action: StaffAccountAction },
 ) {
-  const apiKey = (process.env.RESEND_API_KEY || "").replace(/["']/g, "").trim();
-  if (!apiKey) {
-    return { success: true, demo: true };
-  }
-
-  try {
-    const { Resend } = await import("resend");
-    const resend = new Resend(apiKey);
-
-    const DEFAULT_FROM = "Peaksnature <onboarding@resend.dev>";
-    const cleaned = (process.env.RESEND_FROM_EMAIL || "").replace(/["'\r\n]/g, "").trim();
-    const fromEmail = cleaned
-      ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
-      : DEFAULT_FROM;
-
-    const copy = STAFF_ACCOUNT_COPY[info.action];
-
-    const { error } = await resend.emails.send({
-      from: fromEmail,
-      to: ownerEmail,
-      subject: copy.subject,
-      html: `
-        <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
-          <div style="background: #f9fafb; padding: 32px 24px; border-bottom: 1px solid #e5e7eb;">
-            <h1 style="color: #111827; margin: 0; font-size: 22px; font-weight: 700;">${copy.th}</h1>
-          </div>
-          <div style="padding: 32px 24px;">
-            <p style="font-size: 16px; color: #111827; margin: 0 0 16px;">เรียน คุณ${escapeHtml(info.ownerName)},</p>
-            <p style="font-size: 14px; color: #374151; margin: 0 0 8px;">${copy.th}: <strong>${escapeHtml(info.staffName)}</strong> (${escapeHtml(info.staffEmail)})</p>
-            <p style="font-size: 14px; color: #6b7280; margin: 0 0 16px;">${copy.en}: ${escapeHtml(info.staffName)} (${escapeHtml(info.staffEmail)})</p>
-            <p style="font-size: 14px; color: #374151; margin: 0 0 8px;">ถ้าคุณไม่ได้ทำรายการนี้ ให้เปลี่ยนรหัสผ่านและลบบัญชีทีมงานที่ไม่รู้จักในหน้าโปรไฟล์ทันที</p>
-            <p style="font-size: 14px; color: #6b7280; margin: 0;">If this wasn't you, change your password and remove any staff login you don't recognise on your profile page.</p>
-          </div>
-        </div>
-      `,
-    });
-    // Resend reports a refusal here; it does not throw.
-    if (error) {
-      console.error("[Email] Staff account email refused:", JSON.stringify(error));
-      return { success: false, error };
-    }
-    return { success: true };
-  } catch (error) {
-    console.error("[Email] Staff account email error:", error);
-    return { success: false, error };
-  }
+  return sendEmail("Staff account", ownerEmail, async () => ({
+    subject: STAFF_ACCOUNT_SUBJECT[info.action],
+    html: staffAccountEmail(info),
+  }));
 }
 
 // ============================================================
@@ -1386,185 +1126,57 @@ export async function sendDateChangeEmailToGuest(
     remainingBalance: number;
   },
 ) {
-  const apiKey = (process.env.RESEND_API_KEY || "").replace(/["']/g, "").trim();
-  if (!apiKey) {
-    return { success: true, demo: true };
-  }
+  return sendEmail("Date change", details.booking.guest_email, async () => {
+    const stay = await guestStay({ ...details, room: roomName ? { name: roomName } : details.room }, locale);
+    const [house] = stay.houses;
 
-  try {
-    const { Resend } = await import("resend");
-    const resend = new Resend(apiKey);
+    if (status === "rejected") {
+      const kept = { ...stay, houses: [{ ...house, checkIn: oldCheckIn, checkOut: oldCheckOut, nights: bookingNights(oldCheckIn, oldCheckOut) }] };
+      return {
+        subject: stay.isTh ? `ปฏิเสธการเปลี่ยนวันเข้าพัก – ${stay.name}` : `Date Change Rejected – ${stay.name}`,
+        html: notMovedEmail(kept, { checkIn: newCheckIn, checkOut: newCheckOut }, rejectReason),
+      };
+    }
 
-    const { booking, homestay } = details;
-    const isTh = locale === "th";
-
-    const DEFAULT_FROM = "Peaksnature <onboarding@resend.dev>";
-    const cleaned = (process.env.RESEND_FROM_EMAIL || "").replace(/["'\r\n]/g, "").trim();
-    const fromEmail = cleaned
-      ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
-      : DEFAULT_FROM;
-
-    const localized = await localizeGuestEmailContent(homestay, roomName ?? null, [], locale);
-
-    let oldRoomNameOut = roomChangeInfo?.oldRoomName ?? "";
-    let newRoomNameOut = roomChangeInfo?.newRoomName ?? "";
+    let houses = roomChangeInfo;
     if (locale === "en" && roomChangeInfo) {
       const extra = await localizeStrings(
-        `email:room-change:${homestay.id}`,
+        `email:room-change:${details.homestay.id}`,
         { oldRoom: roomChangeInfo.oldRoomName, newRoom: roomChangeInfo.newRoomName },
         "en" as SupportedLocale,
       );
-      oldRoomNameOut = extra.oldRoom ?? roomChangeInfo.oldRoomName;
-      newRoomNameOut = extra.newRoom ?? roomChangeInfo.newRoomName;
+      houses = {
+        oldRoomName: extra.oldRoom ?? roomChangeInfo.oldRoomName,
+        newRoomName: extra.newRoom ?? roomChangeInfo.newRoomName,
+      };
     }
-
-    const isApproved = status === "approved";
-    const subject = isApproved
-      ? (isTh ? `อนุมัติเปลี่ยนวันเข้าพักแล้ว – ${localized.homestayName}` : `Date Change Approved – ${localized.homestayName}`)
-      : (isTh ? `ปฏิเสธการเปลี่ยนวันเข้าพัก – ${localized.homestayName}` : `Date Change Rejected – ${localized.homestayName}`);
-
-    let dcHtml: string;
-
-    if (isApproved) {
-      dcHtml = `
-        <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
-          <div style="background: #f9fafb; padding: 32px 24px; border-bottom: 1px solid #e5e7eb;">
-            <h1 style="color: #111827; margin: 0; font-size: 22px; font-weight: 700;">${isTh ? "อนุมัติเปลี่ยนวันเข้าพักแล้ว" : "Date Change Approved"}</h1>
-          </div>
-          <div style="padding: 32px 24px;">
-            <p style="font-size: 16px; color: #111827; margin: 0 0 16px;">${isTh ? `เรียน คุณ${escapeHtml(booking.guest_name)}` : `Dear ${escapeHtml(booking.guest_name)}`},</p>
-            <p style="font-size: 14px; color: #374151; margin: 0 0 24px;">${isTh ? `คำขอเปลี่ยนวันเข้าพักของคุณที่ ${escapeHtml(localized.homestayName)} ได้รับการอนุมัติแล้ว` : `Your date change request at ${escapeHtml(localized.homestayName)} has been approved.`}</p>
-            <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
-              <h2 style="color: #111827; font-size: 16px; font-weight: 700; margin: 0 0 16px;">${isTh ? "รายละเอียด" : "Details"}</h2>
-              <table style="width: 100%; border-collapse: collapse;">
-                <tr><td style="padding: 8px 0; color: #6b7280; font-size: 14px; vertical-align: top; white-space: nowrap;">${isTh ? "รหัสการจอง" : "Booking ID"}</td><td style="padding: 8px 0; color: #111827; font-size: 14px; font-weight: 600;">${bookingCode(booking.id)}</td></tr>
-                <tr><td style="padding: 8px 0; color: #6b7280; font-size: 14px; vertical-align: top; white-space: nowrap;">${isTh ? "วันเดิม" : "Original Dates"}</td><td style="padding: 8px 0; color: #6b7280; font-size: 14px; text-decoration: line-through;">${formatBookingDate(oldCheckIn, locale)} - ${formatBookingDate(oldCheckOut, locale)}</td></tr>
-                <tr><td style="padding: 8px 0; color: #6b7280; font-size: 14px; vertical-align: top; white-space: nowrap;">${isTh ? "วันใหม่" : "New Dates"}</td><td style="padding: 8px 0; color: #111827; font-size: 14px; font-weight: 600;">${formatBookingDate(newCheckIn, locale)} - ${formatBookingDate(newCheckOut, locale)}</td></tr>
-                ${roomChangeInfo ? `<tr><td style="padding: 8px 0; color: #6b7280; font-size: 14px; vertical-align: top; white-space: nowrap;">${isTh ? "บ้านพักเดิม" : "Original House"}</td><td style="padding: 8px 0; color: #6b7280; font-size: 14px; text-decoration: line-through;">${escapeHtml(oldRoomNameOut)}</td></tr>
-                <tr><td style="padding: 8px 0; color: #6b7280; font-size: 14px; vertical-align: top; white-space: nowrap;">${isTh ? "บ้านพักใหม่" : "New House"}</td><td style="padding: 8px 0; color: #111827; font-size: 14px; font-weight: 600;">${escapeHtml(newRoomNameOut)}</td></tr>` : localized.roomName ? `<tr><td style="padding: 8px 0; color: #6b7280; font-size: 14px; vertical-align: top; white-space: nowrap;">${isTh ? "บ้านพัก" : "House"}</td><td style="padding: 8px 0; color: #111827; font-size: 14px; font-weight: 600;">${escapeHtml(localized.roomName)}</td></tr>` : ""}
-                <tr><td style="padding: 8px 0; color: #6b7280; font-size: 14px; vertical-align: top; white-space: nowrap;">${isTh ? "ยอดรวมใหม่" : "New Total"}</td><td style="padding: 8px 0; color: #111827; font-size: 14px; font-weight: 700;">฿${newTotalPrice.toLocaleString()}</td></tr>
-              </table>
-            </div>
-            ${paymentInfo ? `
-            <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
-              <h2 style="color: #111827; font-size: 16px; font-weight: 700; margin: 0 0 16px;">${isTh ? "สรุปการชำระเงิน" : "Payment Summary"}</h2>
-              <table style="width: 100%; border-collapse: collapse;">
-                ${paymentInfo.priceDifference !== 0 ? `<tr><td style="padding: 6px 0; color: #6b7280; font-size: 14px;">${isTh ? "ราคาเดิม" : "Original Price"}</td><td style="padding: 6px 0; color: #6b7280; font-size: 14px; text-decoration: line-through;">฿${paymentInfo.oldTotalPrice.toLocaleString()}</td></tr>
-                <tr><td style="padding: 6px 0; color: #6b7280; font-size: 14px;">${isTh ? "ราคาใหม่" : "New Price"}</td><td style="padding: 6px 0; color: #111827; font-size: 14px; font-weight: 600;">฿${newTotalPrice.toLocaleString()}</td></tr>
-                <tr><td style="padding: 6px 0; color: #6b7280; font-size: 14px;">${isTh ? "ส่วนต่าง" : "Difference"}</td><td style="padding: 6px 0; color: ${paymentInfo.priceDifference > 0 ? "#dc2626" : "#15803d"}; font-size: 14px; font-weight: 600;">${paymentInfo.priceDifference > 0 ? "+" : ""}฿${paymentInfo.priceDifference.toLocaleString()}</td></tr>` : ""}
-                <tr style="border-top: 1px solid #d1fae5;"><td style="padding: 8px 0; color: #6b7280; font-size: 14px;">${isTh ? "ยอดที่ชำระแล้วก่อนหน้า" : "Previously Paid"}</td><td style="padding: 8px 0; color: #111827; font-size: 14px;">฿${paymentInfo.amountPaid.toLocaleString()}</td></tr>
-                ${paymentInfo.additionalPayment > 0 ? `<tr><td style="padding: 6px 0; color: #6b7280; font-size: 14px;">${isTh ? "ชำระเพิ่มครั้งนี้" : "Additional Payment"}</td><td style="padding: 6px 0; color: #15803d; font-size: 14px; font-weight: 600;">฿${paymentInfo.additionalPayment.toLocaleString()} ✓</td></tr>` : ""}
-                <tr style="border-top: 1px solid #d1fae5;"><td style="padding: 8px 0; color: #111827; font-size: 14px; font-weight: 700;">${isTh ? "ยอดชำระแล้วทั้งหมด" : "Total Paid"}</td><td style="padding: 8px 0; color: #111827; font-size: 14px; font-weight: 700;">฿${paymentInfo.newAmountPaid.toLocaleString()}</td></tr>
-                ${paymentInfo.remainingBalance > 0 ? `<tr><td style="padding: 6px 0; color: #b45309; font-size: 14px; font-weight: 600;">${isTh ? "ยอดคงเหลือ (ชำระวันเข้าพัก)" : "Remaining Balance (pay at check-in)"}</td><td style="padding: 6px 0; color: #b45309; font-size: 14px; font-weight: 600;">฿${paymentInfo.remainingBalance.toLocaleString()}</td></tr>` : ""}
-              </table>
-            </div>` : ""}
-            <div style="border-top: 1px solid #e5e7eb; padding-top: 24px;">
-              <p style="font-size: 14px; color: #374151; margin: 0 0 16px;">${isTh ? "วันเข้าพักของคุณได้รับการอัปเดตเรียบร้อยแล้ว" : "Your booking dates have been updated successfully."}</p>
-              <p style="font-size: 14px; color: #374151; margin: 0 0 16px;">${isTh ? "หากท่านมีข้อสงสัยเพิ่มเติม สามารถติดต่อเจ้าของที่พักหรือทีมงานของเราได้ทุกเมื่อ" : "If you have any questions, feel free to contact the property host or our team at any time."}</p>
-              <p style="font-size: 14px; color: #374151; margin: 0;">${isTh ? "ด้วยความเคารพ" : "Best regards,"}</p>
-              <p style="font-size: 14px; color: #111827; font-weight: 700; margin: 4px 0 0;">${escapeHtml(localized.homestayName)}</p>
-              <p style="font-size: 12px; color: #6b7280; margin: 4px 0 0;">Nature Places in Thailand</p>
-            </div>
-          </div>
-        </div>`;
-    } else {
-      dcHtml = `
-        <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
-          <div style="background: #f9fafb; padding: 32px 24px; border-bottom: 1px solid #e5e7eb;">
-            <h1 style="color: #111827; margin: 0; font-size: 22px; font-weight: 700;">${isTh ? "ปฏิเสธการเปลี่ยนวันเข้าพัก" : "Date Change Rejected"}</h1>
-          </div>
-          <div style="padding: 32px 24px;">
-            <p style="font-size: 16px; color: #111827; margin: 0 0 16px;">${isTh ? `เรียน คุณ${escapeHtml(booking.guest_name)}` : `Dear ${escapeHtml(booking.guest_name)}`},</p>
-            <p style="font-size: 14px; color: #374151; margin: 0 0 24px;">${isTh ? `คำขอเปลี่ยนวันเข้าพักของคุณที่ ${escapeHtml(localized.homestayName)} ไม่ได้รับการอนุมัติ` : `Your date change request at ${escapeHtml(localized.homestayName)} has been rejected.`}</p>
-            <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 20px; margin-bottom: 24px;">
-              <h2 style="color: #111827; font-size: 16px; font-weight: 700; margin: 0 0 16px;">${isTh ? "รายละเอียด" : "Details"}</h2>
-              <table style="width: 100%; border-collapse: collapse;">
-                <tr><td style="padding: 8px 0; color: #6b7280; font-size: 14px; vertical-align: top; white-space: nowrap;">${isTh ? "รหัสการจอง" : "Booking ID"}</td><td style="padding: 8px 0; color: #111827; font-size: 14px; font-weight: 600;">${bookingCode(booking.id)}</td></tr>
-                <tr><td style="padding: 8px 0; color: #6b7280; font-size: 14px; vertical-align: top; white-space: nowrap;">${isTh ? "วันที่ขอเปลี่ยน" : "Requested Dates"}</td><td style="padding: 8px 0; color: #6b7280; font-size: 14px;">${formatBookingDate(newCheckIn, locale)} - ${formatBookingDate(newCheckOut, locale)}</td></tr>
-              </table>
-            </div>
-            ${rejectReason ? `
-            <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 16px; margin-bottom: 24px;">
-              <p style="margin: 0 0 4px; font-weight: 600; color: #111827; font-size: 14px;">${isTh ? "เหตุผล" : "Reason"}:</p>
-              <p style="margin: 0; color: #374151; font-size: 14px;">${escapeHtml(rejectReason)}</p>
-            </div>` : ""}
-            <div style="border-top: 1px solid #e5e7eb; padding-top: 24px;">
-              <p style="font-size: 14px; color: #374151; margin: 0 0 16px;">${isTh ? "วันเข้าพักเดิมของคุณยังคงเดิม" : "Your original dates remain unchanged."}</p>
-              <p style="font-size: 14px; color: #374151; margin: 0 0 16px;">${isTh ? "หากท่านมีข้อสงสัยเพิ่มเติม สามารถติดต่อเจ้าของที่พักหรือทีมงานของเราได้ทุกเมื่อ" : "If you have any questions, feel free to contact the property host or our team at any time."}</p>
-              <p style="font-size: 14px; color: #374151; margin: 0;">${isTh ? "ด้วยความเคารพ" : "Best regards,"}</p>
-              <p style="font-size: 14px; color: #111827; font-weight: 700; margin: 4px 0 0;">${escapeHtml(localized.homestayName)}</p>
-              <p style="font-size: 12px; color: #6b7280; margin: 4px 0 0;">Nature Places in Thailand</p>
-            </div>
-          </div>
-        </div>`;
-    }
-
-    const { data, error } = await resend.emails.send({
-      from: fromEmail,
-      to: booking.guest_email,
-      subject,
-      html: dcHtml,
-    });
-
-    if (error) {
-      console.error("[Email] Date change email error:", JSON.stringify(error));
-      return { success: false, error };
-    }
-    return { success: true, data };
-  } catch (error) {
-    console.error("[Email] Date change email exception:", error);
-    return { success: false, error };
-  }
-}
-
-export async function sendHostRejectionEmail(hostEmail: string, hostName: string) {
-  const apiKey = (process.env.RESEND_API_KEY || "").replace(/["']/g, "").trim();
-  if (!apiKey) {
-    return { success: true, demo: true };
-  }
-
-  try {
-    const { Resend } = await import("resend");
-    const resend = new Resend(apiKey);
-
-    const DEFAULT_FROM = "Peaksnature <onboarding@resend.dev>";
-    const cleaned = (process.env.RESEND_FROM_EMAIL || "").replace(/["'\r\n]/g, "").trim();
-    const fromEmail = cleaned
-      ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
-      : DEFAULT_FROM;
-
-    const { error } = await resend.emails.send({
-      from: fromEmail,
-      to: hostEmail,
-      subject: "แจ้งผลการสมัครบัญชีโฮสต์ – Peaksnature",
-      html: `
-        <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
-          <div style="background: #f9fafb; padding: 32px 24px; border-bottom: 1px solid #e5e7eb;">
-            <h1 style="color: #111827; margin: 0; font-size: 22px; font-weight: 700;">แจ้งผลการสมัคร</h1>
-          </div>
-          <div style="padding: 32px 24px;">
-            <p style="font-size: 16px; color: #111827; margin: 0 0 16px;">เรียน คุณ${escapeHtml(hostName)},</p>
-            <p style="font-size: 14px; color: #374151; margin: 0 0 16px;">ขออภัย บัญชีโฮสต์ของคุณไม่ผ่านการอนุมัติในครั้งนี้ หากมีข้อสงสัย กรุณาติดต่อทีมงาน</p>
-            <p style="font-size: 14px; color: #6b7280; margin: 0 0 24px;">Unfortunately, your host application was not approved at this time. If you have questions, please contact our team.</p>
-            <div style="border-top: 1px solid #e5e7eb; padding-top: 24px;">
-              <p style="font-size: 14px; color: #374151; margin: 0;">ด้วยความเคารพ</p>
-              <p style="font-size: 14px; color: #111827; font-weight: 700; margin: 4px 0 0;">Peaksnature</p>
-              <p style="font-size: 12px; color: #6b7280; margin: 4px 0 0;">Nature Places in Thailand</p>
-            </div>
-          </div>
-        </div>
-      `,
-    });
-    // Resend reports a refusal here; it does not throw.
-    if (error) {
-      console.error("[Email] Rejection email refused:", JSON.stringify(error));
-      return { success: false, error };
-    }
-    return { success: true };
-  } catch (error) {
-    console.error("[Email] Rejection email error:", error);
-    return { success: false, error };
-  }
+    const moved: GuestEmailStay = {
+      ...stay,
+      houses: [
+        {
+          ...house,
+          name: houses?.newRoomName ?? house.name,
+          checkIn: newCheckIn,
+          checkOut: newCheckOut,
+          nights: bookingNights(newCheckIn, newCheckOut),
+        },
+      ],
+      total: newTotalPrice,
+      // newAmountPaid is capped at the new total: a guest who moved to cheaper dates has still paid what they paid.
+      paid: Math.max(paymentInfo?.newAmountPaid ?? 0, paymentInfo?.amountPaid ?? 0),
+    };
+    return {
+      subject: stay.isTh ? `อนุมัติเปลี่ยนวันเข้าพักแล้ว – ${stay.name}` : `Date Change Approved – ${stay.name}`,
+      html: movedEmail(moved, {
+        oldCheckIn,
+        oldCheckOut,
+        oldHouse: houses?.oldRoomName,
+        oldTotal: paymentInfo?.oldTotalPrice,
+        extraPaid: Math.max(0, (paymentInfo?.newAmountPaid ?? 0) - (paymentInfo?.amountPaid ?? 0)),
+        hasPayment: !!paymentInfo,
+      }),
+    };
+  });
 }
 
 // ============================================================
@@ -1752,25 +1364,21 @@ export async function sendGroupHostLineNotification(
 
 /**
  * Dispatch a combined host notification for a cart (SMS/LINE preferred, email fallback).
- * Mirrors dispatchHostNotification but typed for GroupBookingDetails — the email
- * fallback only needs details.host, so we pass a host-only shim.
+ * Mirrors dispatchHostNotification but typed for GroupBookingDetails.
  */
 export async function dispatchGroupHostNotification(
   details: GroupBookingDetails,
   sendSmsFn: () => Promise<{ success: boolean; error?: unknown }>,
   sendLineFn: () => Promise<{ success: boolean; error?: unknown }>,
   emailSubject: string,
-  buildEmailBody: () => string,
+  buildEmailText: () => string,
+  buildEmailHtml: () => string,
 ): Promise<void> {
   const preference = details.host.notification_preference || "sms";
   const primaryFn = preference === "line" ? sendLineFn : sendSmsFn;
   const result = await withRetry(primaryFn, 3);
   if (!result.success) {
-    const emailResult = await sendHostNotificationEmail(
-      { host: details.host } as BookingDetails,
-      emailSubject,
-      buildEmailBody(),
-    );
+    const emailResult = await sendHostFallbackEmail(details.host.email, emailSubject, buildEmailText, buildEmailHtml);
     if (!emailResult.success) {
       console.error("[Notification] Group email fallback also failed");
       await alertHostUnreachable({ host: details.host, about: emailSubject, bookingId: details.items[0]?.booking.id });
@@ -1780,7 +1388,7 @@ export async function dispatchGroupHostNotification(
 
 interface LocalizedGroupRoom {
   name: string | null;
-  options: SelectedOptionForEmail[];
+  options: EmailOption[];
 }
 
 async function localizeGroupEmailContent(
@@ -1790,9 +1398,7 @@ async function localizeGroupEmailContent(
 ): Promise<{ homestayName: string; homestayLocation: string; rooms: LocalizedGroupRoom[] }> {
   const rawRooms: LocalizedGroupRoom[] = items.map((it) => ({
     name: it.room?.name ?? null,
-    options: Array.isArray(it.booking.selected_options)
-      ? (it.booking.selected_options as SelectedOptionForEmail[])
-      : [],
+    options: optionsOf(it.booking),
   }));
 
   if (locale !== "en") {
@@ -1822,8 +1428,28 @@ async function localizeGroupEmailContent(
   };
 }
 
+async function guestCart({ group, homestay, host, items }: GroupBookingDetails, locale: string): Promise<GuestEmailStay> {
+  // From the house rows, not the group row: pay-balance settles one house and
+  // never updates booking_groups, so a later cancel email would show old amounts.
+  const money = cartMoney(items.map((it) => it.booking));
+  const localized = await localizeGroupEmailContent(homestay, items, locale);
+  return {
+    isTh: locale === "th",
+    homestay,
+    name: localized.homestayName,
+    location: localized.homestayLocation,
+    hostPhone: host.phone,
+    guestName: group.guest_name,
+    code: bookingCode(group.id),
+    houses: items.map((it, i) => emailHouse(it.booking, localized.rooms[i].name, localized.rooms[i].options)),
+    total: money.total,
+    discount: money.discount,
+    paid: money.paid,
+  };
+}
+
 /**
- * Guest email for a cart — per-room block + one combined total. Sent pending or
+ * Guest email for a cart: a line per house and one combined total. Sent pending or
  * confirmed at checkout, and confirmed or cancelled when the host reviews it.
  */
 export async function sendGroupBookingConfirmationEmail(
@@ -1832,154 +1458,26 @@ export async function sendGroupBookingConfirmationEmail(
   type: "confirmed" | "pending" | "cancelled" = "confirmed",
   reason?: string,
 ) {
-  const apiKey = (process.env.RESEND_API_KEY || "").replace(/["']/g, "").trim();
-  if (!apiKey) {
-    return { success: true, demo: true };
-  }
-
-  try {
-    const { Resend } = await import("resend");
-    const resend = new Resend(apiKey);
-
-    const { group, homestay, items } = details;
-    // From the house rows, not the group row: pay-balance settles one house and
-    // never updates booking_groups, so a later cancel email would show old amounts.
-    const money = cartMoney(items.map((it) => it.booking));
-    const DEFAULT_FROM = "Peaksnature <onboarding@resend.dev>";
-    const cleaned = (process.env.RESEND_FROM_EMAIL || "").replace(/["'\r\n]/g, "").trim();
-    const fromEmail = cleaned
-      ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
-      : DEFAULT_FROM;
-    const isTh = locale === "th";
-    const isConfirmed = type === "confirmed";
-    const isCancelled = type === "cancelled";
-
-    const localized = await localizeGroupEmailContent(homestay, items, locale);
-
-    const subject = isConfirmed
-      ? (isTh ? `การจองของคุณได้รับการยืนยันแล้ว (${items.length} หลัง) – ${localized.homestayName}` : `Your Booking Has Been Confirmed (${items.length} houses) – ${localized.homestayName}`)
-      : isCancelled
-        ? (isTh ? `การจองถูกยกเลิก (${items.length} หลัง) – ${localized.homestayName}` : `Booking Cancelled (${items.length} houses) – ${localized.homestayName}`)
-        : (isTh ? `ได้รับการจองแล้ว — รอการตรวจสอบ — ${localized.homestayName}` : `Booking Received — Pending Review — ${localized.homestayName}`);
-
-    const labelStyle = `padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap; line-height: 1.4;`;
-    const valueStyle = `padding: 10px 0; color: #111827; font-size: 14px; vertical-align: top; line-height: 1.5;`;
-    const accent = isConfirmed ? "#111827" : isCancelled ? "#b91c1c" : "#b45309";
-
-    const roomRows = items
-      .map((it, i) => {
-        const b = it.booking;
-        const nights = bookingNights(b.check_in, b.check_out);
-        const r = localized.rooms[i];
-        const ci = formatBookingDate(b.check_in, locale);
-        const co = formatBookingDate(b.check_out, locale);
-        const optionsHtml = r.options.length > 0
-          ? `<div style="margin-top: 6px;">${renderSelectedOptionsHtmlList(r.options, nights, isTh)}</div>`
-          : "";
-        const guestsLabel = `${guestsText(b.num_guests, isTh)}${b.guest_pricing_label ? ` (${b.guest_pricing_label})` : ""}`;
-        return `
-          <tr>
-            <td style="${valueStyle}">
-              <div style="font-weight: 600; color: #111827;">${escapeHtml(r.name || "Standard")}</div>
-              <div style="color: #6b7280; font-size: 12px; margin-top: 2px;">${ci} → ${co} · ${nights} ${isTh ? "คืน" : "nights"} · ${escapeHtml(guestsLabel)}</div>
-              ${optionsHtml}
-            </td>
-            <td style="${valueStyle} text-align: right; font-weight: 600;">฿${(b.total_price + b.discount_amount).toLocaleString()}</td>
-          </tr>`;
-      })
-      .join("");
-
-    const discountRow = money.discount > 0
-      ? `<tr><td style="${labelStyle}">${isTh ? "ยอดก่อนหักส่วนลด" : "Subtotal"}</td><td style="${valueStyle} text-align: right;">฿${(money.total + money.discount).toLocaleString()}</td></tr>
-         <tr><td style="${labelStyle} color: #047857;">${isTh ? "ส่วนลด" : "Discount"}</td><td style="${valueStyle} text-align: right; color: #047857; font-weight: 600;">−฿${money.discount.toLocaleString()}</td></tr>`
-      : "";
-
-    // A cancelled cart is not paid on arrival, so it gets no balance block.
-    const depositRows = !isCancelled && money.deposit && money.paid < money.total
-      ? `<tr><td style="${labelStyle}">${isTh ? "ยอดที่ชำระ" : "Amount Paid"}</td><td style="${valueStyle} text-align: right; font-weight: 600;">฿${money.paid.toLocaleString()}</td></tr>
-         <tr><td style="${labelStyle}">${isTh ? "ยอดค้างชำระ" : "Balance Due"}</td><td style="${valueStyle} text-align: right; font-weight: 600;">฿${(money.total - money.paid).toLocaleString()} <span style="color: #6b7280; font-size: 12px;">(${isTh ? "ชำระเมื่อเข้าพัก" : "pay on arrival"})</span></td></tr>`
-      : "";
-
-    const headerText = isConfirmed
-      ? (isTh ? `การจองของคุณได้รับการยืนยันแล้ว` : `Your Booking Has Been Confirmed`)
-      : isCancelled
-        ? (isTh ? `การจองถูกยกเลิก` : `Booking Cancelled`)
-        : (isTh ? `ได้รับการจองแล้ว — รอการตรวจสอบ` : `Booking Received — Pending Review`);
-    const headerBg = isConfirmed ? "#f9fafb" : isCancelled ? "#fef2f2" : "#fffbeb";
-    const headerColor = isConfirmed ? "#111827" : isCancelled ? "#991b1b" : "#92400e";
-
-    const closingText = isConfirmed
-      ? (isTh ? "การชำระเงินของคุณได้รับการยืนยันเรียบร้อยแล้ว" : "Your payment has been confirmed.")
-      : isCancelled
-        ? (isTh ? "ขออภัย การจองของคุณไม่สามารถยืนยันได้ หากมีข้อสงสัย กรุณาติดต่อเจ้าของที่พักโดยตรง" : "Unfortunately, your booking could not be confirmed. If you have any questions, please contact the host directly.")
-        : (isTh ? "สลิปการชำระเงินไม่สามารถตรวจสอบอัตโนมัติได้ เจ้าของที่พักจะตรวจสอบและยืนยันให้ในเร็วๆ นี้" : "Your payment slip could not be auto-verified. The host will review and confirm your booking shortly.");
-
-    const actionsHtml = isConfirmed
-      ? confirmedActionsHtml(homestay, isTh)
-      : isCancelled
-        ? `<div style="margin-bottom: 24px;">${bookAgainActionHtml(homestay, isTh, "0")}</div>`
-        : "";
-
-    const reasonHtml = isCancelled && reason
-      ? `<div style="margin: 0 0 24px; padding: 12px 16px; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px;">
-           <p style="margin: 0; font-size: 14px; color: #991b1b; font-weight: 600;">${isTh ? "เหตุผล" : "Reason"}:</p>
-           <p style="margin: 4px 0 0; font-size: 14px; color: #7f1d1d;">${escapeHtml(reason)}</p>
-         </div>`
-      : "";
-
-    const html = `
-      <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
-        <div style="background: ${headerBg}; padding: 32px 24px; border-bottom: 1px solid #e5e7eb;">
-          <h1 style="color: ${headerColor}; margin: 0; font-size: 22px; font-weight: 700;">${headerText}</h1>
-        </div>
-        <div style="padding: 32px 24px;">
-          <p style="font-size: 16px; color: #111827; margin: 0 0 16px;">${isTh ? `เรียน คุณ${escapeHtml(group.guest_name)}` : `Dear ${escapeHtml(group.guest_name)}`},</p>
-          <p style="font-size: 14px; color: #374151; margin: 0 0 24px; line-height: 1.6;">${isTh ? `รายละเอียดการจอง ${items.length} หลังของคุณที่ ${escapeHtml(localized.homestayName)} มีดังนี้` : `Here are the details of your ${items.length}-house booking at ${escapeHtml(localized.homestayName)}:`}</p>
-          ${reasonHtml}
-          <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 20px 16px; margin-bottom: 24px;">
-            <h2 style="color: #111827; font-size: 16px; font-weight: 700; margin: 0 0 8px;">${isTh ? "รายละเอียดการจอง" : "Booking Details"}</h2>
-            <table style="width: 100%; border-collapse: collapse;">
-              <tr><td style="${labelStyle}">${isTh ? "รหัสกลุ่มการจอง" : "Booking Group ID"}</td><td style="${valueStyle} font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; text-align: right;">${bookingCode(group.id)}</td></tr>
-              <tr><td style="${labelStyle}">${isTh ? "ผู้เข้าพัก" : "Guest"}</td><td style="${valueStyle} text-align: right;">${escapeHtml(group.guest_name)}</td></tr>
-            </table>
-            <h3 style="color: #111827; font-size: 14px; font-weight: 700; margin: 16px 0 4px;">${isTh ? `บ้านพัก (${items.length})` : `Houses (${items.length})`}</h3>
-            <table style="width: 100%; border-collapse: collapse;">
-              ${roomRows}
-              ${discountRow}
-              <tr><td style="padding: 16px 12px 8px 0; color: #6b7280; font-size: 14px; white-space: nowrap; border-top: 1px solid #e5e7eb;">${isTh ? "ยอดรวม" : "Total"}</td><td style="padding: 16px 0 8px; color: ${accent}; font-size: 18px; font-weight: 700; border-top: 1px solid #e5e7eb; text-align: right;">฿${money.total.toLocaleString()}</td></tr>
-              ${depositRows}
-            </table>
-          </div>
-          <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 20px 16px; margin-bottom: 24px;">
-            <h2 style="color: #111827; font-size: 16px; font-weight: 700; margin: 0 0 8px;">${isTh ? "สถานที่เข้าพัก" : "Property"}</h2>
-            <p style="color: #111827; font-size: 14px; margin: 0 0 4px; font-weight: 600;">${escapeHtml(localized.homestayName)}</p>
-            <p style="color: #6b7280; font-size: 14px; margin: 0;">${escapeHtml(localized.homestayLocation)}</p>
-          </div>
-          ${actionsHtml}
-          <div style="border-top: 1px solid #e5e7eb; padding-top: 24px;">
-            <p style="font-size: 14px; color: #374151; margin: 0 0 16px;">${closingText}</p>
-            <p style="font-size: 14px; color: #111827; font-weight: 700; margin: 4px 0 0;">${escapeHtml(localized.homestayName)}</p>
-            <p style="font-size: 12px; color: #6b7280; margin: 4px 0 0;">Peaksnature — Nature Places in Thailand</p>
-          </div>
-        </div>
-      </div>`;
-
-    const { data, error } = await resend.emails.send({
-      from: fromEmail,
-      to: group.guest_email,
-      subject,
-      html,
-    });
-
-    if (error) {
-      console.error("[Email] Resend API error (group):", JSON.stringify(error));
-      return { success: false, error };
+  return sendEmail("Cart", details.group.guest_email, async () => {
+    const stay = await guestCart(details, locale);
+    const n = details.items.length;
+    if (type === "confirmed") {
+      return {
+        subject: stay.isTh ? `การจองของคุณได้รับการยืนยันแล้ว (${n} หลัง) – ${stay.name}` : `Your Booking Has Been Confirmed (${n} houses) – ${stay.name}`,
+        html: confirmedEmail(stay),
+      };
     }
-    return { success: true, data };
-  } catch (error) {
-    console.error("[Email] Group exception:", error);
-    return { success: false, error };
-  }
+    if (type === "cancelled") {
+      return {
+        subject: stay.isTh ? `การจองถูกยกเลิก (${n} หลัง) – ${stay.name}` : `Booking Cancelled (${n} houses) – ${stay.name}`,
+        html: cancelledEmail(stay, reason),
+      };
+    }
+    return {
+      subject: stay.isTh ? `ได้รับการจองแล้ว — รอการตรวจสอบ — ${stay.name}` : `Booking Received — Pending Review — ${stay.name}`,
+      html: checkingEmail(stay),
+    };
+  });
 }
 
 // ============================================================
@@ -1987,256 +1485,25 @@ export async function sendGroupBookingConfirmationEmail(
 // ============================================================
 //
 // Sent instead of the confirmed/pending emails when a guest quick booking is
-// created (lib/quick-booking.ts). Nothing has been paid or verified, so it says
-// what the guest still has to do: transfer, then send the slip to the host in
-// chat quoting the booking code. One template serves a single house and a cart.
+// created (lib/quick-booking.ts).
 
-interface QuickEmailHouse {
-  name: string;
-  /** "12 ม.ค. 2569 → 14 ม.ค. 2569 · 2 คืน · 2 ท่าน" */
-  stay: string;
-  extrasHtml: string;
-  /** Before any promo discount, so the rows add up to the subtotal. */
-  price: number;
-}
-
-interface QuickEmailInput {
-  isTh: boolean;
-  homestayName: string;
-  homestayLocation: string;
-  guestName: string;
-  code: string;
-  houses: QuickEmailHouse[];
-  discount: number;
-  total: number;
-  toTransfer: number;
-  balanceDue: number;
-  facebookUrl: string | null;
-  hostPhone: string | null;
-}
-
-function buildQuickBookingEmail(i: QuickEmailInput): { subject: string; html: string } {
-  const { isTh } = i;
-  const name = escapeHtml(i.homestayName);
-  const baht = (n: number) => `฿${n.toLocaleString()}`;
-  const labelStyle = `padding: 10px 12px 10px 0; color: #6b7280; font-size: 13px; vertical-align: top; white-space: nowrap; line-height: 1.4;`;
-  const valueStyle = `padding: 10px 0; color: #111827; font-size: 14px; vertical-align: top; line-height: 1.5;`;
-
-  const subject = isTh
-    ? `ได้รับการจองแล้ว — รอเจ้าของที่พักยืนยัน — ${i.homestayName}`
-    : `Booking Received — Awaiting Host Confirmation — ${i.homestayName}`;
-
-  const contact = hostContactLink(i.facebookUrl);
-  const phone = i.hostPhone?.trim() || null;
-  const contactLabel = !contact
-    ? ""
-    : contact.kind === "messenger"
-      ? (isTh ? "ส่งสลิปทาง Messenger" : "Send your slip on Messenger")
-      : (isTh ? "เปิดเพจ Facebook ของเจ้าของที่พัก" : "Open the host's Facebook page");
-  const contactHtml = [
-    contact
-      ? `<p style="margin: 0 0 12px;"><a href="${escapeHtml(contact.href)}" style="display: inline-block; background: #2F5D50; color: #ffffff; padding: 12px 20px; border-radius: 8px; text-decoration: none; font-weight: 600; font-size: 14px;">${contactLabel}</a></p>`
-      : "",
-    phone
-      ? `<p style="margin: 0 0 12px; font-size: 14px; color: #374151;">${isTh ? "หรือโทรหาเจ้าของที่พัก" : "Or call the host"}: <strong>${escapeHtml(phone)}</strong></p>`
-      : "",
-    !contact && !phone
-      ? `<p style="margin: 0 0 12px; font-size: 14px; color: #374151;">${isTh ? "เจ้าของที่พักจะติดต่อกลับทางเบอร์โทรที่คุณให้ไว้" : "The host will contact you on the phone number you gave."}</p>`
-      : "",
-  ].join("");
-
-  const houseRows = i.houses
-    .map(
-      (h) => `
-          <tr>
-            <td style="${valueStyle}">
-              <div style="font-weight: 600; color: #111827;">${escapeHtml(h.name)}</div>
-              <div style="color: #6b7280; font-size: 12px; margin-top: 2px;">${h.stay}</div>
-              ${h.extrasHtml ? `<div style="margin-top: 6px;">${h.extrasHtml}</div>` : ""}
-            </td>
-            <td style="${valueStyle} text-align: right; font-weight: 600;">${baht(h.price)}</td>
-          </tr>`,
-    )
-    .join("");
-
-  const discountRow = i.discount > 0
-    ? `<tr><td style="${labelStyle} color: #047857;">${isTh ? "ส่วนลด" : "Discount"}</td><td style="${valueStyle} text-align: right; color: #047857; font-weight: 600;">−${baht(i.discount)}</td></tr>`
-    : "";
-  const balanceRow = i.balanceDue > 0
-    ? `<tr><td style="${labelStyle}">${isTh ? "ยอดค้างชำระ" : "Balance Due"}</td><td style="${valueStyle} text-align: right; font-weight: 600;">${baht(i.balanceDue)} <span style="color: #6b7280; font-size: 12px;">(${isTh ? "ชำระเมื่อเข้าพัก" : "pay on arrival"})</span></td></tr>`
-    : "";
-
-  const steps = isTh
-    ? [
-        "โอนเงินตามยอดที่ระบุด้านบน (หากยังไม่ได้โอน)",
-        `ส่งสลิปการโอนให้เจ้าของที่พักทางแชท พร้อมแจ้งรหัสจอง <strong>${escapeHtml(i.code)}</strong> และชื่อของคุณ`,
-        "เจ้าของที่พักตรวจสอบแล้วจะยืนยันการจองให้ และคุณจะได้รับอีเมลยืนยันอีกครั้ง",
-      ]
-    : [
-        "Transfer the amount shown above (if you have not already).",
-        `Send your transfer slip to the host in chat, quoting booking code <strong>${escapeHtml(i.code)}</strong> and your name.`,
-        "Once the host has checked the transfer they will confirm your booking, and you will get another email.",
-      ];
-
-  const html = `
-    <div style="font-family: 'Helvetica Neue', Arial, sans-serif; max-width: 600px; margin: 0 auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 8px; overflow: hidden;">
-      <div style="background: #fffbeb; border-bottom: 1px solid #fcd34d; padding: 32px 24px;">
-        <h1 style="color: #92400e; margin: 0; font-size: 22px; font-weight: 700;">${isTh ? "ได้รับการจองแล้ว — รอเจ้าของที่พักยืนยัน" : "Booking Received — Awaiting Host Confirmation"}</h1>
-      </div>
-      <div style="padding: 32px 24px;">
-        <p style="font-size: 16px; color: #111827; margin: 0 0 16px;">${isTh ? `เรียน คุณ${escapeHtml(i.guestName)}` : `Dear ${escapeHtml(i.guestName)}`},</p>
-        <p style="font-size: 14px; color: #374151; margin: 0 0 24px; line-height: 1.6;">${isTh ? `เราได้รับการจองของคุณที่ ${name} แล้ว การจองจะได้รับการยืนยันเมื่อเจ้าของที่พักตรวจสอบการโอนเงินของคุณเรียบร้อย` : `We have received your booking at ${name}. It is confirmed once the host has checked your transfer.`}</p>
-        <div style="background: #fffbeb; border: 1px solid #fcd34d; border-radius: 8px; padding: 16px 24px; margin-bottom: 24px; text-align: center;">
-          <div style="color: #92400e; font-size: 13px;">${isTh ? "รหัสจอง" : "Booking code"}</div>
-          <div style="font-family: 'SF Mono', Menlo, Consolas, monospace; font-size: 28px; font-weight: 700; letter-spacing: 2px; color: #111827; margin-top: 4px;">${escapeHtml(i.code)}</div>
-        </div>
-        <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 20px 16px; margin-bottom: 24px;">
-          <h2 style="color: #111827; font-size: 16px; font-weight: 700; margin: 0 0 8px;">${isTh ? `บ้านพัก (${i.houses.length})` : `Houses (${i.houses.length})`}</h2>
-          <table style="width: 100%; border-collapse: collapse;">
-            ${houseRows}
-            ${discountRow}
-            <tr><td style="padding: 16px 12px 8px 0; color: #6b7280; font-size: 14px; white-space: nowrap; border-top: 1px solid #e5e7eb;">${isTh ? "ยอดรวม" : "Total"}</td><td style="padding: 16px 0 8px; color: #111827; font-size: 18px; font-weight: 700; text-align: right; border-top: 1px solid #e5e7eb;">${baht(i.total)}</td></tr>
-            <tr><td style="${labelStyle}">${isTh ? "ยอดที่ต้องโอน" : "Amount to transfer"}</td><td style="${valueStyle} text-align: right; font-weight: 700;">${baht(i.toTransfer)}</td></tr>
-            ${balanceRow}
-          </table>
-        </div>
-        <h2 style="color: #111827; font-size: 16px; font-weight: 700; margin: 0 0 8px;">${isTh ? "สิ่งที่ต้องทำต่อไป" : "What to do next"}</h2>
-        <ol style="margin: 0 0 24px; padding-left: 20px; font-size: 14px; color: #374151; line-height: 1.7;">
-          ${steps.map((s) => `<li>${s}</li>`).join("")}
-        </ol>
-        ${contactHtml}
-        <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; padding: 20px 16px; margin: 24px 0;">
-          <p style="color: #111827; font-size: 14px; margin: 0 0 4px; font-weight: 600;">${name}</p>
-          <p style="color: #6b7280; font-size: 14px; margin: 0;">${escapeHtml(i.homestayLocation)}</p>
-        </div>
-        <p style="font-size: 12px; color: #6b7280; margin: 4px 0 0;">Peaksnature — Nature Places in Thailand</p>
-      </div>
-    </div>`;
-
-  return { subject, html };
-}
-
-/** Resend key and From address, or null when email is not configured (demo mode). */
-function guestEmailConfig(): { apiKey: string; fromEmail: string } | null {
-  const apiKey = (process.env.RESEND_API_KEY || "").replace(/["']/g, "").trim();
-  if (!apiKey) return null;
-  const cleaned = (process.env.RESEND_FROM_EMAIL || "").replace(/["'\r\n]/g, "").trim();
-  const fromEmail = cleaned
-    ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
-    : "Peaksnature <onboarding@resend.dev>";
-  return { apiKey, fromEmail };
-}
-
-async function sendQuickEmail(
-  config: { apiKey: string; fromEmail: string },
-  to: string,
-  email: { subject: string; html: string },
-) {
-  const { Resend } = await import("resend");
-  const { data, error } = await new Resend(config.apiKey).emails.send({
-    from: config.fromEmail,
-    to,
-    subject: email.subject,
-    html: email.html,
-  });
-  if (error) {
-    console.error("[Email] Resend API error (quick booking):", JSON.stringify(error));
-    return { success: false, error };
-  }
-  return { success: true, data };
-}
+const quickSubject = (stay: GuestEmailStay) =>
+  stay.isTh ? `ได้รับการจองแล้ว — รอเจ้าของที่พักยืนยัน — ${stay.name}` : `Booking Received — Awaiting Host Confirmation — ${stay.name}`;
 
 /** Guest email for a one-house quick booking. */
 export async function sendQuickBookingEmail(details: BookingDetails, locale: string = "th") {
-  const config = guestEmailConfig();
-  if (!config) return { success: true, demo: true };
-
-  try {
-    const { booking, homestay, room, host } = details;
-    const isTh = locale === "th";
-    const nights = bookingNights(booking.check_in, booking.check_out);
-    const options = Array.isArray(booking.selected_options) ? (booking.selected_options as SelectedOptionForEmail[]) : [];
-    const localized = await localizeGuestEmailContent(homestay, room?.name ?? null, options, locale);
-
-    const discount = booking.discount_amount ?? 0;
-    const toTransfer = booking.payment_type === "deposit" ? booking.amount_paid || 0 : booking.total_price;
-    const guestsLabel = `${guestsText(booking.num_guests, isTh)}${booking.guest_pricing_label ? ` (${booking.guest_pricing_label})` : ""}`;
-
-    return await sendQuickEmail(
-      config,
-      booking.guest_email,
-      buildQuickBookingEmail({
-        isTh,
-        homestayName: localized.homestayName,
-        homestayLocation: localized.homestayLocation,
-        guestName: booking.guest_name,
-        code: bookingCode(booking.id),
-        houses: [
-          {
-            name: localized.roomName || "Standard",
-            stay: `${formatBookingDate(booking.check_in, locale)} → ${formatBookingDate(booking.check_out, locale)} · ${nights} ${isTh ? "คืน" : "nights"} · ${escapeHtml(guestsLabel)}`,
-            extrasHtml: localized.selectedOptions.length > 0 ? renderSelectedOptionsHtmlList(localized.selectedOptions, nights, isTh) : "",
-            price: booking.total_price + discount,
-          },
-        ],
-        discount,
-        total: booking.total_price,
-        toTransfer,
-        balanceDue: Math.max(0, booking.total_price - toTransfer),
-        facebookUrl: homestay.facebook_url,
-        hostPhone: host.phone,
-      }),
-    );
-  } catch (error) {
-    console.error("[Email] Quick booking exception:", error);
-    return { success: false, error };
-  }
+  return sendEmail("Quick booking", details.booking.guest_email, async () => {
+    const stay = await guestStay(details, locale);
+    const toTransfer = details.booking.payment_type === "deposit" ? stay.paid : stay.total;
+    return { subject: quickSubject(stay), html: quickEmail(stay, toTransfer) };
+  });
 }
 
 /** Guest email for a quick booking of several houses at once. */
 export async function sendGroupQuickBookingEmail(details: GroupBookingDetails, locale: string = "th") {
-  const config = guestEmailConfig();
-  if (!config) return { success: true, demo: true };
-
-  try {
-    const { group, homestay, host, items } = details;
-    const isTh = locale === "th";
-    const money = cartMoney(items.map((it) => it.booking));
-    const localized = await localizeGroupEmailContent(homestay, items, locale);
-    // From the house rows, like the other cart emails: the group row can go stale.
-    const toTransfer = money.deposit ? money.paid : money.total;
-
-    return await sendQuickEmail(
-      config,
-      group.guest_email,
-      buildQuickBookingEmail({
-        isTh,
-        homestayName: localized.homestayName,
-        homestayLocation: localized.homestayLocation,
-        guestName: group.guest_name,
-        code: bookingCode(group.id),
-        houses: items.map((it, i) => {
-          const b = it.booking;
-          const nights = bookingNights(b.check_in, b.check_out);
-          const guestsLabel = `${guestsText(b.num_guests, isTh)}${b.guest_pricing_label ? ` (${b.guest_pricing_label})` : ""}`;
-          const r = localized.rooms[i];
-          return {
-            name: r.name || "Standard",
-            stay: `${formatBookingDate(b.check_in, locale)} → ${formatBookingDate(b.check_out, locale)} · ${nights} ${isTh ? "คืน" : "nights"} · ${escapeHtml(guestsLabel)}`,
-            extrasHtml: r.options.length > 0 ? renderSelectedOptionsHtmlList(r.options, nights, isTh) : "",
-            price: b.total_price + (b.discount_amount ?? 0),
-          };
-        }),
-        discount: money.discount,
-        total: money.total,
-        toTransfer,
-        balanceDue: Math.max(0, money.total - toTransfer),
-        facebookUrl: homestay.facebook_url,
-        hostPhone: host.phone,
-      }),
-    );
-  } catch (error) {
-    console.error("[Email] Group quick booking exception:", error);
-    return { success: false, error };
-  }
+  return sendEmail("Quick cart", details.group.guest_email, async () => {
+    const stay = await guestCart(details, locale);
+    const { deposit } = cartMoney(details.items.map((it) => it.booking));
+    return { subject: quickSubject(stay), html: quickEmail(stay, deposit ? stay.paid : stay.total) };
+  });
 }

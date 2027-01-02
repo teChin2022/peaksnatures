@@ -126,7 +126,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       }
       if (action && hostRow) {
         try {
-          await notifyHostAlert(hostRow, HOST_MESSAGE[action].text, HOST_MESSAGE[action].subject);
+          await notifyHostAlert(hostRow, HOST_MESSAGE[action].text, HOST_MESSAGE[action].subject, "openAi");
         } catch (err) {
           console.error("[Admin Host AI] notify failed:", err);
         }

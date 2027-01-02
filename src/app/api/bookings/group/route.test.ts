@@ -64,6 +64,7 @@ vi.mock("@/lib/notifications", () => ({
   sendGroupHostSmsNotification: h.sendGroupHostSmsNotification,
   dispatchGroupHostNotification: h.dispatchGroupHostNotification,
   buildGroupBookingMessage: h.buildGroupBookingMessage,
+  buildGroupBookingEmail: vi.fn(() => "<p>email</p>"),
   sendRecommenderPromoUsedNotification: vi.fn(),
 }));
 vi.mock("@/lib/rate-limit", () => ({ createRateLimiter: () => ({ check: h.rateLimitCheck }) }));
@@ -647,6 +648,7 @@ describe("POST /api/bookings/group", () => {
         expect.any(Function),
         expect.any(Function),
         expect.stringContaining("จองด่วน"),
+        expect.any(Function),
         expect.any(Function),
       );
     });

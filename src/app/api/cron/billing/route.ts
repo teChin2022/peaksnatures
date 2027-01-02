@@ -142,7 +142,7 @@ export async function GET(req: NextRequest) {
         const message = freePlanMessage(host.plan_free_expires_at, dates);
         if (!message) return;
         try {
-          const result = await notifyHostAlert(host, message.sms, message.subject, message.text);
+          const result = await notifyHostAlert(host, message.sms, message.subject, "choosePlan", message.text);
           if (result.success) freePlanNotifications++;
         } catch (err) {
           console.error("[Cron] Free plan alert error for host:", host.id, err);
@@ -183,6 +183,7 @@ export async function GET(req: NextRequest) {
             host,
             termExpiryMessage(dates),
             "แพลน Fixed Rate ใกล้หมดอายุ",
+            "choosePlan",
           );
           if (result.success) termExpiryPreNotifications++;
         } catch (err) {
@@ -213,6 +214,7 @@ export async function GET(req: NextRequest) {
             host,
             `แพลน Fixed Rate หมดอายุแล้ว ระบบจะออกใบแจ้งหนี้ต่ออายุให้อัตโนมัติ`,
             "แพลน Fixed Rate หมดอายุแล้ว",
+            "choosePlan",
           );
           if (result.success) termExpiryNotifications++;
         } catch (err) {
@@ -251,6 +253,7 @@ export async function GET(req: NextRequest) {
               host,
               `ใบแจ้งหนี้ครบกำหนดชำระใน 2 วัน (${fmtDateStr(dueWarnDay, "d MMM", "th")}) หากเกินกำหนด การจองใหม่จะถูกระงับ`,
               "ใบแจ้งหนี้ใกล้ครบกำหนด",
+              "payInvoice",
             );
             if (result.success) frDueSoonNotifications++;
           } catch (err) {
@@ -315,6 +318,7 @@ export async function GET(req: NextRequest) {
               host,
               `ใบแจ้งหนี้เกินกำหนด การจองใหม่ถูกระงับแล้ว กรุณาชำระเงินเพื่อเปิดรับการจองอีกครั้ง`,
               "การจองถูกระงับ",
+              "payInvoice",
             );
             if (result.success) frBlockedNotifications++;
           } catch (err) {
@@ -351,6 +355,7 @@ export async function GET(req: NextRequest) {
             host,
             `ยอดเงินในกระเป๋าเหลือ ฿${host.wallet_balance.toLocaleString()} กรุณาเติมเงินเพื่อไม่ให้การจองสะดุด`,
             "ยอดเงินเหลือน้อย",
+            "topUp",
           );
           // Only stamp on a successful send, so a failed delivery retries tomorrow.
           if (!result.success) return;
@@ -405,7 +410,7 @@ export async function GET(req: NextRequest) {
       async (host) => {
         const notice = walletBlockNotice(host, dates);
         if (!notice) return;
-        const result = await notifyHostAlert(host, notice.sms, notice.subject, notice.text);
+        const result = await notifyHostAlert(host, notice.sms, notice.subject, "topUp", notice.text);
         if (result.success) walletBlockNotifications++;
       },
     );

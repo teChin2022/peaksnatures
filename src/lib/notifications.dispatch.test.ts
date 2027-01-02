@@ -269,7 +269,7 @@ describe("host booking SMS", () => {
 
 describe("dispatchHostNotification", () => {
   const run = (host: Partial<Host>, sms: () => Promise<{ success: boolean }>, line: () => Promise<{ success: boolean }>) =>
-    dispatchHostNotification(details({}, host), sms, line, "New booking", () => "body text");
+    dispatchHostNotification(details({}, host), sms, line, "New booking", () => "body text", () => "<p>body</p>");
 
   it("uses SMS by default", async () => {
     const sms = vi.fn().mockResolvedValue({ success: true });
@@ -325,7 +325,7 @@ describe("dispatchHostNotification", () => {
     await promise;
 
     expect(resendSend).toHaveBeenCalledWith(
-      expect.objectContaining({ to: ["host@peaksnature.com"], subject: "New booking", text: "body text" }),
+      expect.objectContaining({ to: ["host@peaksnature.com"], subject: "New booking", text: "body text", html: "<p>body</p>" }),
     );
     expect(alertHostUnreachable).not.toHaveBeenCalled();
   });
@@ -389,12 +389,28 @@ describe("dispatchHostNotification", () => {
       vi.fn(),
       "New cart",
       () => "body",
+      () => "<p>body</p>",
     );
     await vi.advanceTimersByTimeAsync(2000);
     await promise;
 
     expect(alertHostUnreachable).toHaveBeenCalledTimes(1);
     expect(alertHostUnreachable).toHaveBeenCalledWith({ host: makeHost(), about: "New cart", bookingId });
+  });
+
+  // The email is built after SMS and LINE have failed: a booking it cannot draw must still reach an admin.
+  it("asks an admin to call the host when the email cannot be built", async () => {
+    vi.useFakeTimers();
+    const fail = vi.fn().mockResolvedValue({ success: false });
+
+    const promise = dispatchHostNotification(details(), fail, fail, "New booking", () => "body", () => {
+      throw new RangeError("Invalid time value");
+    });
+    await vi.advanceTimersByTimeAsync(2000);
+    await promise;
+
+    expect(resendSend).not.toHaveBeenCalled();
+    expect(alertHostUnreachable).toHaveBeenCalledTimes(1);
   });
 
   it("skips the email fallback when the host has no email or no API key", async () => {
@@ -442,7 +458,7 @@ describe("notifyHostAlert", () => {
     host({ notification_preference: "line", line_channel_access_token: "line-token", line_user_id: "U123" });
 
   it("pushes to LINE when the host prefers it and it is configured", async () => {
-    const result = await notifyHostAlert(lineHost(), "short", "Subject", "the full text");
+    const result = await notifyHostAlert(lineHost(), "short", "Subject", "topUp", "the full text");
 
     expect(result).toEqual({ success: true, channel: "line" });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
@@ -455,14 +471,14 @@ describe("notifyHostAlert", () => {
   });
 
   it("sends the SMS text over LINE when no long form is supplied", async () => {
-    await notifyHostAlert(lineHost(), "short", "Subject");
+    await notifyHostAlert(lineHost(), "short", "Subject", "topUp");
     expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).messages[0].text).toBe("short");
   });
 
   it("falls back to SMS when the LINE push is rejected", async () => {
     fetchMock.mockResolvedValueOnce(errResponse(401)).mockResolvedValue(okResponse());
 
-    await expect(notifyHostAlert(lineHost(), "short", "Subject")).resolves.toEqual({
+    await expect(notifyHostAlert(lineHost(), "short", "Subject", "topUp")).resolves.toEqual({
       success: true,
       channel: "sms",
     });
@@ -472,7 +488,7 @@ describe("notifyHostAlert", () => {
   it("falls back to SMS when the LINE push throws", async () => {
     fetchMock.mockRejectedValueOnce(new TypeError("fetch failed")).mockResolvedValue(okResponse());
 
-    await expect(notifyHostAlert(lineHost(), "short", "Subject")).resolves.toEqual({
+    await expect(notifyHostAlert(lineHost(), "short", "Subject", "topUp")).resolves.toEqual({
       success: true,
       channel: "sms",
     });
@@ -481,7 +497,7 @@ describe("notifyHostAlert", () => {
   it("skips LINE when the host prefers it but has not connected it", async () => {
     const partial = host({ notification_preference: "line", line_channel_access_token: "token", line_user_id: null });
 
-    await expect(notifyHostAlert(partial, "short", "Subject")).resolves.toEqual({
+    await expect(notifyHostAlert(partial, "short", "Subject", "topUp")).resolves.toEqual({
       success: true,
       channel: "sms",
     });
@@ -489,14 +505,14 @@ describe("notifyHostAlert", () => {
   });
 
   it("truncates the SMS so the gateway cannot silently drop it", async () => {
-    await notifyHostAlert(host(), "x".repeat(200), "Subject");
+    await notifyHostAlert(host(), "x".repeat(200), "Subject", "topUp");
     expect(JSON.parse(fetchMock.mock.calls[0][1].body as string).message).toHaveLength(70);
   });
 
   it("falls back to email when the SMS fails", async () => {
     fetchMock.mockResolvedValue(errResponse(402));
 
-    await expect(notifyHostAlert(host(), "short", "Subject", "long text")).resolves.toEqual({
+    await expect(notifyHostAlert(host(), "short", "Subject", "topUp", "long text")).resolves.toEqual({
       success: true,
       channel: "email",
     });
@@ -506,7 +522,7 @@ describe("notifyHostAlert", () => {
   });
 
   it("goes straight to email when the host has no phone", async () => {
-    await expect(notifyHostAlert(host({ phone: null }), "short", "Subject")).resolves.toEqual({
+    await expect(notifyHostAlert(host({ phone: null }), "short", "Subject", "topUp")).resolves.toEqual({
       success: true,
       channel: "email",
     });
@@ -515,13 +531,13 @@ describe("notifyHostAlert", () => {
 
   it("gives up when there is no channel left to try", async () => {
     await expect(
-      notifyHostAlert(host({ phone: null, email: null }), "short", "Subject"),
+      notifyHostAlert(host({ phone: null, email: null }), "short", "Subject", "topUp"),
     ).resolves.toEqual({ success: false, channel: null });
   });
 
   it("gives up when email is the only option but Resend is not configured", async () => {
     vi.stubEnv("RESEND_API_KEY", "");
-    await expect(notifyHostAlert(host({ phone: null }), "short", "Subject")).resolves.toEqual({
+    await expect(notifyHostAlert(host({ phone: null }), "short", "Subject", "topUp")).resolves.toEqual({
       success: false,
       channel: null,
     });
@@ -530,7 +546,7 @@ describe("notifyHostAlert", () => {
 
   it("gives up when the email send throws", async () => {
     resendSend.mockRejectedValue(new Error("resend down"));
-    await expect(notifyHostAlert(host({ phone: null }), "short", "Subject")).resolves.toEqual({
+    await expect(notifyHostAlert(host({ phone: null }), "short", "Subject", "topUp")).resolves.toEqual({
       success: false,
       channel: null,
     });
@@ -539,7 +555,7 @@ describe("notifyHostAlert", () => {
   // The billing cron marks a low-wallet warning as sent on success, so this decides whether it tries again.
   it("does not count an email Resend refuses as sent", async () => {
     resendSend.mockResolvedValue({ data: null, error: { message: "domain not verified" } });
-    await expect(notifyHostAlert(host({ phone: null }), "short", "Subject")).resolves.toEqual({
+    await expect(notifyHostAlert(host({ phone: null }), "short", "Subject", "topUp")).resolves.toEqual({
       success: false,
       channel: null,
     });
@@ -547,7 +563,7 @@ describe("notifyHostAlert", () => {
 
   it("uses a configured from-address for the alert email", async () => {
     vi.stubEnv("RESEND_FROM_EMAIL", "Alerts <alerts@peaksnature.com>");
-    await notifyHostAlert(host({ phone: null }), "short", "Subject");
+    await notifyHostAlert(host({ phone: null }), "short", "Subject", "topUp");
     expect(resendSend).toHaveBeenCalledWith(
       expect.objectContaining({ from: "Alerts <alerts@peaksnature.com>" }),
     );

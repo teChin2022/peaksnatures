@@ -4,7 +4,7 @@ import { revalidateTag } from "next/cache";
 import { z } from "zod";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { deleteBookingDraft } from "@/lib/booking-draft-server";
-import { sendBookingConfirmationEmail, sendQuickBookingEmail, sendHostLineNotification, sendHostSmsNotification, dispatchHostNotification, buildNewBookingMessage, sendRecommenderPromoUsedNotification, type HostNotificationType } from "@/lib/notifications";
+import { sendBookingConfirmationEmail, sendQuickBookingEmail, sendHostLineNotification, sendHostSmsNotification, dispatchHostNotification, buildNewBookingMessage, buildNewBookingEmail, sendRecommenderPromoUsedNotification, type HostNotificationType } from "@/lib/notifications";
 import type { Booking, Homestay, Host, PromoCode, Room, RoomSeasonalPrice, RoomSpecialPrice } from "@/types/database";
 import { calculateTotalPrice } from "@/lib/calculate-price";
 import { computeCompositionSurcharge, type TierPricingInput } from "@/lib/guest-pricing";
@@ -117,6 +117,7 @@ async function sendNotifications(bookingId: string, supabase: ReturnType<typeof 
       () => sendHostLineNotification(details, hostNotifType),
       `การจองใหม่ — ${statusLabel}`,
       () => buildNewBookingMessage(details, hostNotifType),
+      () => buildNewBookingEmail(details, hostNotifType),
     );
   } catch (error) {
     console.error("Notification error (non-blocking):", error);

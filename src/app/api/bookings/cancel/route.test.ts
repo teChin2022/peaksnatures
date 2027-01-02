@@ -37,6 +37,7 @@ vi.mock("@/lib/notifications", () => ({
   sendHostCancellationSmsNotification: h.sendHostCancellationSmsNotification,
   sendHostCancellationLineNotification: h.sendHostCancellationLineNotification,
   buildCancellationMessage: h.buildCancellationMessage,
+  buildCancellationEmail: vi.fn(() => "<p>email</p>"),
 }));
 
 const BOOKING_ID = "booking-1";
@@ -338,7 +339,7 @@ describe("POST /api/bookings/cancel", () => {
 
       expect(h.dispatchHostNotification).toHaveBeenCalledWith(
         expect.objectContaining({ room: undefined }),
-        expect.anything(), expect.anything(), expect.anything(), expect.anything(),
+        expect.anything(), expect.anything(), expect.anything(), expect.anything(), expect.anything(),
       );
     });
 

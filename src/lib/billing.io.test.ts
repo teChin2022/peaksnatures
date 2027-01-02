@@ -573,6 +573,7 @@ describe("deductCommission", () => {
         expect.objectContaining({ phone: "0812345678", email: "host@peaksnature.com", notification_preference: "sms" }),
         `${wallet} การจองจะหยุด 12 ม.ค. กรุณาเติมเงิน`,
         expect.any(String),
+        "topUp",
         expect.stringContaining("12 ม.ค."),
       );
       expect(supabase.builderFor("bookings").select).toHaveBeenCalledWith(expect.stringContaining("wallet_negative_since"));

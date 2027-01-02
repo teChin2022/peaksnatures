@@ -315,7 +315,7 @@ export async function deductCommission(
             wallet_negative_since: host.wallet_negative_since ?? new Date().toISOString(),
           });
           const { notifyHostAlert } = await import("@/lib/notifications");
-          await notifyHostAlert(host, message.sms, message.subject, message.text);
+          await notifyHostAlert(host, message.sms, message.subject, "topUp", message.text);
         }
       } catch (error) {
         console.error("[Billing] Commission log or alert failed:", error);

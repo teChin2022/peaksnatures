@@ -133,12 +133,13 @@ describe("POST /api/auth/send-otp: the code email's language", () => {
     expect(sent().subject).toBe("รหัสเข้าสู่ระบบ Peaksnature");
     expect(sent().html).toContain("5 นาที");
     expect(sent().html).toMatch(/>\d{6}</);
-    expect(sent().html).not.toContain("verification code");
+    expect(sent().html).toContain("อย่าบอกรหัสนี้กับใคร");
+    expect(sent().html).not.toContain("login code");
   });
 
   it("uses the brand Forest for its header, not Tailwind green", async () => {
     await sendWithCookie();
-    expect(sent().html).toContain("background: #2F5D50");
+    expect(sent().html).toContain("background:#2F5D50");
     expect(sent().html).not.toContain("#166534");
   });
 

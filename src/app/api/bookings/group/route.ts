@@ -11,6 +11,7 @@ import {
   sendGroupHostSmsNotification,
   dispatchGroupHostNotification,
   buildGroupBookingMessage,
+  buildGroupBookingEmail,
   sendRecommenderPromoUsedNotification,
   type HostNotificationType,
 } from "@/lib/notifications";
@@ -113,6 +114,7 @@ async function sendGroupNotifications(
       () => sendGroupHostLineNotification(details, hostNotifType),
       `การจองใหม่ (${items.length} หลัง) — ${statusLabel}`,
       () => buildGroupBookingMessage(details, hostNotifType),
+      () => buildGroupBookingEmail(details, hostNotifType),
     );
   } catch (error) {
     console.error("Group notification error (non-blocking):", error);

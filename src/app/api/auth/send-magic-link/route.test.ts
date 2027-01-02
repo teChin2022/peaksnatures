@@ -82,6 +82,19 @@ describe("POST /api/auth/send-magic-link: unknown emails", () => {
     expect(h.send).not.toHaveBeenCalled();
   });
 
+  // The link signs in whoever holds it.
+  it("says how long the link lasts and not to forward it, in the visitor's language", async () => {
+    await send();
+    await send({ cookie: "locale=en" });
+    const [th, en] = h.send.mock.calls.map(([m]) => m as { subject: string; html: string });
+    expect(th.subject).toBe("ลิงก์เข้าสู่ระบบ Peaksnature");
+    expect(th.html).toContain("24 ชั่วโมง");
+    expect(th.html).toContain("อย่าส่งต่อให้ใคร");
+    expect(en.subject).toBe("Your Peaksnature Login Link");
+    expect(en.html).toContain("24 hours");
+    expect(en.html).toContain("Don't forward it to anyone.");
+  });
+
   // White on #16a34a was 3.3:1 for the 16px button text and grey #9ca3af was 2.5:1.
   it("uses no low-contrast colour", async () => {
     await send();
@@ -93,6 +106,6 @@ describe("POST /api/auth/send-magic-link: unknown emails", () => {
     await send();
     const html = h.send.mock.calls[0][0].html as string;
     expect(html).not.toContain("#166534");
-    expect(html.match(/#2F5D50/g)).toHaveLength(2);
+    expect(html.match(/<td[^>]*background:#2F5D50/g)).toHaveLength(2);
   });
 });

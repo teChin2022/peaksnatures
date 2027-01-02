@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
 import { z } from "zod";
 import { createServiceRoleClient } from "@/lib/supabase/server";
-import { sendDateChangeLineNotification, sendDateChangeSmsNotification, dispatchHostNotification, buildDateChangeMessage } from "@/lib/notifications";
+import { sendDateChangeLineNotification, sendDateChangeSmsNotification, dispatchHostNotification, buildDateChangeMessage, buildDateChangeEmail } from "@/lib/notifications";
 import type { Booking, Homestay, Host, Room, RoomSeasonalPrice, RoomSpecialPrice } from "@/types/database";
 import { calculateTotalPrice } from "@/lib/calculate-price";
 import { computeCompositionSurcharge } from "@/lib/guest-pricing";
@@ -457,6 +457,14 @@ export async function POST(req: NextRequest) {
               paymentType: booking.payment_type,
             },
           ),
+          () => buildDateChangeEmail(details, {
+            checkIn: data.new_check_in,
+            checkOut: data.new_check_out,
+            newHouse: roomChanged ? newRoom?.name : undefined,
+            newTotal: newTotalPrice,
+            extraPaid: additionalPayment,
+            extraVerified: slipVerified,
+          }),
         );
       } catch (error) {
         console.error("[ChangeDates] Notification error (non-blocking):", error);
