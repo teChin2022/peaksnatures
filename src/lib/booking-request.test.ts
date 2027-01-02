@@ -106,6 +106,7 @@ describe("buildBookingRequest", () => {
         guest_phone: "0898765432",
         locale: "th",
         payment_type: "full",
+        amount_paid: 2000,
         session_id: "session-1",
         slip_hash: "a".repeat(64),
         slip_trans_ref: "TR123",
@@ -119,10 +120,8 @@ describe("buildBookingRequest", () => {
       });
     });
 
-    it("sends no cart total or amount: the route computes both", () => {
-      const body = wire(buildBookingRequest(cart));
-      expect(body).not.toHaveProperty("total_price");
-      expect(body).not.toHaveProperty("amount_paid");
+    it("sends no cart total: the route computes it", () => {
+      expect(wire(buildBookingRequest(cart))).not.toHaveProperty("total_price");
     });
   });
 

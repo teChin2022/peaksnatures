@@ -14,6 +14,8 @@ import {
 import { recordVerifiedSlip } from "@/lib/verified-slips";
 import { hostBlockStateFrom, HOST_BLOCK_COLUMNS, type HostBlockRow } from "@/lib/billing";
 import { isHostBlocked } from "@/lib/plan-expiry";
+import { isHostApproved } from "@/lib/public-host";
+import { allowsNormal, guestBookingModeOf } from "@/lib/quick-booking";
 
 /**
  * Must exceed EASYSLIP_TOTAL_BUDGET_MS (45s) in src/lib/easyslip.ts. With no
@@ -100,7 +102,7 @@ export async function POST(req: NextRequest) {
     // Cross-table duplicate slip check, and whether the homestay is still taking bookings
     const [{ data: homestayRow }, bk, grp, dc, inv, wtx] = await Promise.all([
       homestayId.success
-        ? supabase.from("homestays").select(`host_id, hosts(${HOST_BLOCK_COLUMNS})`).eq("id", homestayId.data).single()
+        ? supabase.from("homestays").select(`host_id, hosts(${HOST_BLOCK_COLUMNS}, status, guest_booking_mode)`).eq("id", homestayId.data).single()
         : Promise.resolve({ data: null }),
       supabase.from("bookings").select("id").eq("payment_slip_hash", slipHash).limit(1),
       supabase.from("booking_groups").select("id").eq("payment_slip_hash", slipHash).limit(1),
@@ -141,19 +143,31 @@ export async function POST(req: NextRequest) {
       if (holdError) console.error("[Verify Slip] keeping the hold failed (non-fatal):", holdError);
     }
 
-    // Bookings stopped and no live hold: the booking routes will refuse this guest (holdsStays), and
-    // EasySlip calls any slip it has checked a duplicate forever. Refuse while the slip is still unused.
-    const homestay = homestayRow as unknown as { host_id: string; hosts: HostBlockRow | null } | null;
-    if (homestay?.hosts && isHostBlocked(await hostBlockStateFrom(homestay.host_id, homestay.hosts, supabase))) {
+    // Bookings stopped, or quick bookings only, and no live hold: the booking routes will refuse this guest
+    // (holdsStays), and a host who is not approved takes no booking at all. EasySlip calls any slip it has
+    // checked a duplicate forever, so refuse while the slip is still unused.
+    const homestay = homestayRow as unknown as {
+      host_id: string;
+      hosts: (HostBlockRow & { status: string | null; guest_booking_mode: string | null }) | null;
+    } | null;
+    const host = homestay?.hosts;
+    const approved = !host || isHostApproved(host);
+    const refusal =
+      host && (!approved || isHostBlocked(await hostBlockStateFrom(homestay.host_id, host, supabase)))
+        ? "HOST_BLOCKED"
+        : host && !allowsNormal(guestBookingModeOf(host))
+          ? "NORMAL_NOT_ENABLED"
+          : null;
+    if (refusal) {
       const { data: liveHolds, error: liveError } = await supabase
         .from("booking_holds")
         .select("id")
         .eq("session_id", typeof sessionId === "string" ? sessionId : "")
         .gt("expires_at", new Date().toISOString())
         .limit(1);
-      if (!liveError && !(liveHolds as unknown[] | null)?.length) {
+      if (!approved || (!liveError && !(liveHolds as unknown[] | null)?.length)) {
         return NextResponse.json(
-          { error: "This homestay is not taking new bookings.", reason: "HOST_BLOCKED" },
+          { error: "This homestay is not taking new bookings.", reason: refusal },
           { status: 403 }
         );
       }

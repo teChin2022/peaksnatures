@@ -70,22 +70,25 @@ describe("POST /api/bookings/hold", () => {
     expect(supabase.rpc).toHaveBeenCalledWith("acquire_booking_hold", expect.objectContaining({ p_guest_phone: null }));
   });
 
-  // 2027-01-01: nothing checked this before the QR, so a page opened before the stop could still take a payment.
-  describe("a host whose bookings are stopped", () => {
-    const roomOf = (host: object) => ({
-      tables: {
-        rooms: {
-          data: {
-            homestays: {
-              host_id: "host-1",
-              hosts: { plan_type: "free", plan_free_expires_at: null, wallet_balance: 0, wallet_credit_limit: null, wallet_negative_since: null, ...host },
+  const roomOf = (host: object) => ({
+    tables: {
+      rooms: {
+        data: {
+          homestays: {
+            host_id: "host-1",
+            hosts: {
+              plan_type: "free", plan_free_expires_at: null, wallet_balance: 0, wallet_credit_limit: null, wallet_negative_since: null,
+              status: "approved", guest_booking_mode: "normal", deposit_amount: 500, deposit_by_month: null, ...host,
             },
           },
         },
       },
-      rpc: { acquire_booking_hold: { data: HOLD_ID } },
-    });
+    },
+    rpc: { acquire_booking_hold: { data: HOLD_ID } },
+  });
 
+  // 2027-01-01: nothing checked this before the QR, so a page opened before the stop could still take a payment.
+  describe("a host whose bookings are stopped", () => {
     it("is refused before anything is held", async () => {
       const supabase = mockClient(roomOf({ plan_free_expires_at: "2020-01-01" }));
       await expect(readJson(await acquire(body()))).resolves.toEqual({
@@ -110,8 +113,40 @@ describe("POST /api/bookings/hold", () => {
     });
   });
 
+  // 2027-01-02: the booking routes refused each of these only after the guest had paid.
+  describe("a page opened before the host changed something", () => {
+    const shown = { booking_mode: "normal", payment_type: "deposit" };
+
+    it.each([
+      ["a host who is no longer approved", { status: "pending" }, {}, "HOST_BLOCKED"],
+      ["a host who went quick only", { guest_booking_mode: "quick" }, {}, "BOOKING_MODE_CHANGED"],
+      ["a quick page whose host went back to slips", {}, { booking_mode: "quick" }, "BOOKING_MODE_CHANGED"],
+      ["a deposit that was switched off", { deposit_amount: 0 }, {}, "DEPOSIT_OFF"],
+      ["a deposit that is off for the check-in month", { deposit_by_month: { "6": 0 } }, {}, "DEPOSIT_OFF"],
+    ])("refuses %s, before anything is held", async (_label, host, over, error) => {
+      const supabase = mockClient(roomOf(host));
+      const { status, body: result } = await readJson(await acquire(body({ ...shown, ...over })));
+      expect(status).toBe(403);
+      expect(result).toMatchObject({ error });
+      expect(supabase.rpc).not.toHaveBeenCalled();
+    });
+
+    it("holds when the page still shows the host's own terms", async () => {
+      mockClient(roomOf({}));
+      expect((await acquire(body(shown))).status).toBe(200);
+      mockClient(roomOf({ guest_booking_mode: "quick", deposit_amount: 0 }));
+      expect((await acquire(body({ booking_mode: "quick", payment_type: "full" }))).status).toBe(200);
+    });
+
+    it("still holds for a tab opened before the page sent its terms", async () => {
+      mockClient(roomOf({ guest_booking_mode: "quick", deposit_amount: 0 }));
+      expect((await acquire(body())).status).toBe(200);
+    });
+  });
+
   it.each([
     ["a missing room", { room_id: undefined }],
+    ["an unknown booking mode", { booking_mode: "later" }],
     ["a non-uuid room", { room_id: "not-a-uuid" }],
     ["a malformed check-in", { check_in: "01/06/2026" }],
     ["a malformed check-out", { check_out: "" }],

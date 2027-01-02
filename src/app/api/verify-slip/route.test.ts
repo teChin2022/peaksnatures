@@ -135,9 +135,9 @@ describe("POST /api/verify-slip", () => {
   describe("a checkout at a homestay whose bookings are stopped", () => {
     const HOMESTAY_ID = "11111111-1111-4111-8111-111111111111";
     const checkout = { session_id: "session-abc", homestay_id: HOMESTAY_ID };
-    const standing = (plan_free_expires_at: string | null, holds: object[] = []) => ({
+    const standing = (plan_free_expires_at: string | null, holds: object[] = [], host: object = {}) => ({
       ...noDuplicates(),
-      homestays: { data: { host_id: "host-1", hosts: { plan_type: "free", plan_free_expires_at, wallet_balance: 0, wallet_credit_limit: null, wallet_negative_since: null } } },
+      homestays: { data: { host_id: "host-1", hosts: { plan_type: "free", plan_free_expires_at, wallet_balance: 0, wallet_credit_limit: null, wallet_negative_since: null, status: "approved", guest_booking_mode: "normal", ...host } } },
       // The first call extends the hold, the second reads it.
       booking_holds: [{}, { data: holds }],
     });
@@ -156,6 +156,22 @@ describe("POST /api/verify-slip", () => {
     it("checks the slip of a guest whose hold is still live: their booking will be taken", async () => {
       mockClient({ tables: standing("2020-01-01", [{ id: "hold-1" }]) });
       await expect(readJson(await post(checkout))).resolves.toMatchObject({ status: 200, body: { verified: true } });
+    });
+
+    // 2027-01-02: the booking routes refuse these too.
+    it("refuses before EasySlip for a host who went quick only, when the guest holds nothing any more", async () => {
+      mockClient({ tables: standing(null, [], { guest_booking_mode: "quick" }) });
+      await expect(readJson(await post(checkout))).resolves.toMatchObject({ status: 403, body: { reason: "NORMAL_NOT_ENABLED" } });
+      expect(callEasySlipV2).not.toHaveBeenCalled();
+
+      mockClient({ tables: standing(null, [{ id: "hold-1" }], { guest_booking_mode: "quick" }) });
+      expect((await post(checkout)).status).toBe(200);
+    });
+
+    it("refuses before EasySlip for a host who is no longer approved, whatever the guest holds", async () => {
+      mockClient({ tables: standing(null, [{ id: "hold-1" }], { status: "pending" }) });
+      await expect(readJson(await post(checkout))).resolves.toMatchObject({ status: 403, body: { reason: "HOST_BLOCKED" } });
+      expect(callEasySlipV2).not.toHaveBeenCalled();
     });
 
     it("checks slips as before for a host in good standing, and for a balance, which names no homestay", async () => {
