@@ -94,16 +94,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/**
- * Every Resend-backed email shares this contract, so assert it once per function.
- * `inspectsResendError` marks whether the function surfaces an error the Resend
- * API returns in its body (as opposed to only catching a thrown exception).
- */
+/** Every Resend-backed email shares this contract, so assert it once per function. */
 function describeGuestEmail(
   name: string,
   send: () => Promise<unknown>,
   recipient: string,
-  inspectsResendError = true,
 ) {
   describe(name, () => {
     it("sends through Resend to the guest", async () => {
@@ -123,18 +118,10 @@ function describeGuestEmail(
       expect(resendSend).not.toHaveBeenCalled();
     });
 
-    it(
-      inspectsResendError
-        ? "reports an error returned by Resend"
-        : // KNOWN GAP: this sender ignores the error field Resend returns and only
-          // catches thrown exceptions, so an API-level rejection reads as success.
-          // Pinned deliberately and flagged for review.
-          "reports success even when Resend returns an error in its body",
-      async () => {
-        resendSend.mockResolvedValue({ data: null, error: { message: "domain not verified" } });
-        await expect(send()).resolves.toMatchObject({ success: inspectsResendError ? false : true });
-      },
-    );
+    it("reports an error returned by Resend", async () => {
+      resendSend.mockResolvedValue({ data: null, error: { message: "domain not verified" } });
+      await expect(send()).resolves.toMatchObject({ success: false });
+    });
 
     it("reports an exception rather than throwing", async () => {
       resendSend.mockRejectedValue(new Error("network down"));
@@ -168,7 +155,6 @@ describeGuestEmail(
   "sendHostRejectionEmail",
   () => sendHostRejectionEmail("new@host.com", "Somchai"),
   "new@host.com",
-  false,
 );
 describeGuestEmail(
   "sendGroupBookingConfirmationEmail",

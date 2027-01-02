@@ -78,15 +78,20 @@ describe("DELETE /api/admin/hosts/[id]/reject", () => {
     expect(staffDelete).toBeLessThan(hostDelete);
   });
 
-  it("emails the applicant the decision", async () => {
+  // Sent outside after(), the server could stop with the email half sent.
+  it("emails the applicant the decision, in after() so the server waits for it", async () => {
     await del();
+    expect(h.sendHostRejectionEmail).not.toHaveBeenCalled();
+
+    await runAfter();
     expect(h.sendHostRejectionEmail).toHaveBeenCalledWith("somchai@example.com", "Somchai");
   });
 
   it("still rejects when the email fails", async () => {
     h.sendHostRejectionEmail.mockRejectedValue(new Error("resend down"));
     expect((await del()).status).toBe(200);
-    await vi.waitFor(() => expect(console.error).toHaveBeenCalled());
+    await runAfter();
+    expect(console.error).toHaveBeenCalled();
   });
 
   it("records who rejected the applicant", async () => {
@@ -148,12 +153,14 @@ describe("DELETE /api/admin/hosts/[id]/reject", () => {
     expect(h.afterCallbacks).toHaveLength(0);
   });
 
-  it("reports 500 when the host row cannot be deleted", async () => {
+  it("reports 500 when the host row cannot be deleted, and does not tell the applicant", async () => {
     withHost([{ data: applicant }, { error: { message: "foreign key" } }]);
     await expect(readJson(await del())).resolves.toEqual({
       status: 500,
       body: { error: "Failed to delete host" },
     });
+    await runAfter();
+    expect(h.sendHostRejectionEmail).not.toHaveBeenCalled();
   });
 
   it("reports 500 when something unexpected throws", async () => {

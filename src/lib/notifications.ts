@@ -1518,7 +1518,7 @@ export async function sendHostRejectionEmail(hostEmail: string, hostName: string
       ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
       : DEFAULT_FROM;
 
-    await resend.emails.send({
+    const { error } = await resend.emails.send({
       from: fromEmail,
       to: hostEmail,
       subject: "แจ้งผลการสมัครบัญชีโฮสต์ – Peaksnature",
@@ -1540,6 +1540,11 @@ export async function sendHostRejectionEmail(hostEmail: string, hostName: string
         </div>
       `,
     });
+    // Resend reports a refusal here; it does not throw.
+    if (error) {
+      console.error("[Email] Rejection email refused:", JSON.stringify(error));
+      return { success: false, error };
+    }
     return { success: true };
   } catch (error) {
     console.error("[Email] Rejection email error:", error);

@@ -57,10 +57,6 @@ export async function DELETE(
       });
     });
 
-    sendHostRejectionEmail(hostRow.email, hostRow.name).catch((err) =>
-      console.error("[Admin Reject] email error:", err)
-    );
-
     // Staff logins first: the host delete cascades their rows, not their logins.
     await deleteStaffLogins(sc, id);
 
@@ -74,6 +70,13 @@ export async function DELETE(
       console.error("[Admin Reject] delete host error:", deleteError);
       return NextResponse.json({ error: "Failed to delete host" }, { status: 500 });
     }
+
+    // Only once the host is gone: a failed delete must not tell them they were rejected.
+    after(() =>
+      sendHostRejectionEmail(hostRow.email, hostRow.name).catch((err) =>
+        console.error("[Admin Reject] email error:", err)
+      )
+    );
 
     // Delete login OTPs
     await sc
