@@ -7,6 +7,7 @@ import { logEvent, EventType } from "@/lib/history-log";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { isAdmin } from "@/lib/admin";
 import { getHostAccess } from "@/lib/host-access";
+import { ensureHostRecord } from "@/lib/ensure-host";
 
 // Audit F-11: the 6-digit code had no limit on guesses. A code lives 5
 // minutes, so 5 tries per email per 5 minutes is 5 guesses per code at most;
@@ -97,6 +98,8 @@ export async function POST(req: NextRequest) {
 
     // Delete used OTP and any other codes for this email
     await serviceClient.from("login_otps").delete().eq("email", email);
+
+    if (signInData.user) await ensureHostRecord(serviceClient, signInData.user, req);
 
     // Log host login in background
     const userId = signInData?.user?.id;
