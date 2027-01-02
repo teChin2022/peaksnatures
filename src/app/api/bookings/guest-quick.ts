@@ -3,6 +3,7 @@ import type { createServiceRoleClient } from "@/lib/supabase/server";
 import { createRateLimiter } from "@/lib/rate-limit";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { allowsNormal, allowsQuick, guestBookingModeOf } from "@/lib/quick-booking";
+import { holdsStays } from "@/lib/booking-holds";
 
 /**
  * The gate shared by POST /api/bookings and POST /api/bookings/group for the
@@ -34,6 +35,8 @@ interface GuardInput {
   /** Exactly the string the booking will store, so the cap below matches it. */
   guestPhone: string;
   turnstileToken: string | undefined;
+  sessionId: string | undefined;
+  stays: Parameters<typeof holdsStays>[2];
 }
 
 const refuse = (status: number, code: string, error: string) =>
@@ -44,7 +47,8 @@ const refuse = (status: number, code: string, error: string) =>
  *
  * Server side on purpose: hiding a button is not a gate. A host on `quick`
  * must not take a normal booking by POSTing straight to the route, and a host
- * on `normal` must not take a quick one.
+ * on `normal` must not take a quick one. A guest already at the QR when the host
+ * went quick only may have paid: their live hold still books.
  */
 export async function guardGuestBookingMode({
   supabase,
@@ -53,11 +57,13 @@ export async function guardGuestBookingMode({
   quick,
   guestPhone,
   turnstileToken,
+  sessionId,
+  stays,
 }: GuardInput): Promise<NextResponse | null> {
   const mode = guestBookingModeOf({ guest_booking_mode: hostMode });
 
   if (!quick) {
-    return allowsNormal(mode)
+    return allowsNormal(mode) || (await holdsStays(supabase, sessionId, stays))
       ? null
       : refuse(403, "NORMAL_NOT_ENABLED", "This homestay takes quick bookings only");
   }

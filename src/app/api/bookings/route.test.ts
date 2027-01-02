@@ -364,7 +364,28 @@ describe("POST /api/bookings", () => {
 
       await expect(readJson(await post(body()))).resolves.toEqual({
         status: 403,
-        body: { error: "This homestay is temporarily unavailable for new bookings" },
+        body: { error: "This homestay is temporarily unavailable for new bookings", code: "HOST_BLOCKED" },
+      });
+    });
+
+    // 2027-01-01: a guest who reached the QR before the stop transferred, and only then was refused.
+    describe("when the guest was already paying", () => {
+      const held = { room_id: ROOM_ID, check_in: "2026-01-12", check_out: "2026-01-14" };
+
+      it("books and confirms the stay their live hold covers", async () => {
+        h.isHostBlocked.mockReturnValue(true);
+        const supabase = mockClient({ tables: tables({ booking_holds: { data: [held] } }) });
+        expect((await post(body({ session_id: "session-abc" }))).status).toBe(201);
+        expect(supabase.builderFor("booking_holds").eq).toHaveBeenCalledWith("session_id", "session-abc");
+        expect(supabase.rpc).toHaveBeenCalledWith("create_booking_atomic", expect.objectContaining({ p_status: "confirmed" }));
+      });
+
+      it("refuses, without using the slip, when the hold is for other nights", async () => {
+        h.isHostBlocked.mockReturnValue(true);
+        const supabase = mockClient({ tables: tables({ booking_holds: { data: [{ ...held, check_out: "2026-01-13" }] } }) });
+        expect((await post(body({ session_id: "session-abc" }))).status).toBe(403);
+        expect(supabase.rpc).not.toHaveBeenCalled();
+        expect(h.claimVerifiedSlip).not.toHaveBeenCalled();
       });
     });
 
@@ -673,49 +694,39 @@ describe("POST /api/bookings", () => {
       );
     });
 
-    it("refuses a code when the homestay has promo codes switched off", async () => {
-      mockClient({
-        tables: promoTables({
-          homestays: { data: homestayRow({ promo_codes_enabled: false }) },
-        }),
+    // 2027-01-02: these were refused here, after the guest had paid. The checkout now re-checks the code before the QR.
+    describe("a code that stopped working while the guest was paying", () => {
+      const used = { promo_codes: { data: makePromoCode({ id: PROMO_ID, one_use_per_guest: true }) }, promo_redemptions: [{ data: [{ id: "redemption-1" }] }, {}] };
+
+      it.each([
+        ["switched off for the homestay", { homestays: { data: homestayRow({ promo_codes_enabled: false }) } }],
+        ["switched off", { promo_codes: { data: makePromoCode({ id: PROMO_ID, is_active: false }) } }],
+        ["expired", { promo_codes: { data: makePromoCode({ id: PROMO_ID, expires_at: "2020-01-01" }) } }],
+        ["used up", { promo_codes: { data: makePromoCode({ id: PROMO_ID, max_uses: 5, times_used: 5 }) } }],
+      ])("keeps the price the guest paid when it was %s, and leaves the booking to the host", async (_label, over) => {
+        const supabase = mockClient({ tables: promoTables(over) });
+        expect((await post(body({ promo_code_id: PROMO_ID }))).status).toBe(201);
+        expect(supabase.rpc).toHaveBeenCalledWith(
+          "create_booking_atomic",
+          expect.objectContaining({ p_total_price: 1800, p_discount_amount: 200, p_amount_paid: 1800, p_status: "pending", p_easyslip_verified: false }),
+        );
+        expect(h.claimVerifiedSlip).toHaveBeenCalledTimes(1); // the slip is marked used
+        expect(h.deductCommission).not.toHaveBeenCalled();
       });
 
-      await expect(readJson(await post(body({ promo_code_id: PROMO_ID })))).resolves.toEqual({
-        status: 400,
-        body: { error: "Promo codes are not enabled for this homestay" },
-      });
-    });
-
-    it("refuses a code that belongs to another homestay", async () => {
-      mockClient({ tables: promoTables({ promo_codes: { data: null } }) });
-      await expect(readJson(await post(body({ promo_code_id: PROMO_ID })))).resolves.toEqual({
-        status: 400,
-        body: { error: "Invalid promo code" },
-      });
-    });
-
-    it("passes the rejection reason through", async () => {
-      mockClient({
-        tables: promoTables({ promo_codes: { data: makePromoCode({ id: PROMO_ID, is_active: false }) } }),
-      });
-
-      await expect(readJson(await post(body({ promo_code_id: PROMO_ID })))).resolves.toEqual({
-        status: 400,
-        body: { error: "Promo code rejected (INACTIVE)" },
-      });
-    });
-
-    it("refuses a single-use code the guest already redeemed", async () => {
-      mockClient({
-        tables: promoTables({
-          promo_codes: { data: makePromoCode({ id: PROMO_ID, one_use_per_guest: true }) },
-          promo_redemptions: { data: [{ id: "redemption-1" }] },
-        }),
-      });
-
-      await expect(readJson(await post(body({ promo_code_id: PROMO_ID })))).resolves.toEqual({
-        status: 400,
-        body: { error: "Promo code already used by this guest" },
+      it.each([
+        ["is gone, or belongs to another homestay", { promo_codes: { data: null } }],
+        ["was already used by this guest", used],
+      ])("gives no discount when it %s, and still keeps the booking for the host", async (_label, over) => {
+        const supabase = mockClient({ tables: promoTables(over) });
+        // The QR asked for the discounted 1,800: that is what the slip shows, and the host sees 200 still owed.
+        expect((await post(body({ promo_code_id: PROMO_ID, total_price: 1800, amount_paid: 1800 }))).status).toBe(201);
+        expect(h.claimVerifiedSlip).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ amount: 1800 }));
+        expect(supabase.rpc).toHaveBeenCalledWith(
+          "create_booking_atomic",
+          expect.objectContaining({ p_total_price: 2000, p_amount_paid: 1800, p_discount_amount: 0, p_status: "pending", p_easyslip_verified: false }),
+        );
+        expect(supabase.calls.some((c) => c.table === "promo_redemptions" && (c.builder.insert as ReturnType<typeof vi.fn>).mock.calls.length > 0)).toBe(false);
       });
     });
 
@@ -760,12 +771,26 @@ describe("POST /api/bookings", () => {
       );
     });
 
-    it("refuses a deposit when the host has not enabled one", async () => {
-      mockClient({ tables: depositTables({ deposit_amount: 0, deposit_by_month: null }) });
-      await expect(readJson(await post(body({ payment_type: "deposit" })))).resolves.toEqual({
-        status: 400,
-        body: { error: "Deposit payment is not enabled for this homestay" },
-      });
+    // 2027-01-02: this was refused here, after the guest had paid. The hold now refuses it before the QR.
+    it("keeps the deposit the guest was shown when it was switched off while they paid, for the host to check", async () => {
+      const supabase = mockClient({ tables: depositTables({ deposit_amount: 0, deposit_by_month: null }) });
+      expect((await post(body({ payment_type: "deposit", amount_paid: 500 }))).status).toBe(201);
+      expect(h.claimVerifiedSlip).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ amount: 500 }));
+      expect(supabase.rpc).toHaveBeenCalledWith(
+        "create_booking_atomic",
+        expect.objectContaining({ p_payment_type: "deposit", p_amount_paid: 500, p_total_price: 2000, p_status: "pending", p_easyslip_verified: false }),
+      );
+      expect(h.deductCommission).not.toHaveBeenCalled();
+    });
+
+    // The form said "deposit" after the guest moved to a month without one, and showed the full price.
+    it.each([[2000], [undefined], [0]])("takes a 'deposit' of %s at a host without one as the full price", async (amount_paid) => {
+      const supabase = mockClient({ tables: depositTables({ deposit_amount: 0, deposit_by_month: null }) });
+      expect((await post(body({ payment_type: "deposit", amount_paid }))).status).toBe(201);
+      expect(supabase.rpc).toHaveBeenCalledWith(
+        "create_booking_atomic",
+        expect.objectContaining({ p_payment_type: "full", p_amount_paid: 2000, p_status: "confirmed" }),
+      );
     });
 
     it("refuses a deposit when the host row cannot be read", async () => {
@@ -977,7 +1002,7 @@ describe("POST /api/bookings", () => {
         mockClient({ tables: tables({ homestays: { data: null } }) });
         const { status, body: result } = await readJson(await post(quickBody()));
         expect(status).toBe(403);
-        expect(result).toMatchObject({ error: "This homestay is not available for bookings" });
+        expect(result).toMatchObject({ error: "This homestay is not available for bookings", code: "HOST_BLOCKED" });
       });
 
       it("refuses a normal booking for a host on quick only, even by direct POST", async () => {
@@ -988,6 +1013,16 @@ describe("POST /api/bookings", () => {
         });
         expect(supabase.rpc).not.toHaveBeenCalled();
         expect(h.deductCommission).not.toHaveBeenCalled();
+      });
+
+      // 2027-01-02: the guest was at the QR when the host went quick only, and was refused after paying.
+      it("books the normal stay a live hold covers, once the host is on quick only", async () => {
+        const held = { room_id: ROOM_ID, check_in: "2026-01-12", check_out: "2026-01-14" };
+        const supabase = mockClient({
+          tables: tables({ homestays: { data: homestayRow({ hosts: { guest_booking_mode: "quick" } }) }, booking_holds: { data: [held] } }),
+        });
+        expect((await post(body({ session_id: "session-abc" }))).status).toBe(201);
+        expect(supabase.rpc).toHaveBeenCalledWith("create_booking_atomic", expect.objectContaining({ p_status: "confirmed" }));
       });
 
       it("still takes a normal booking from a host on both", async () => {

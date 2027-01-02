@@ -191,7 +191,7 @@ function Seed({ rooms }: { rooms: string[] }) {
   return null;
 }
 
-async function renderForm(mode: GuestBookingMode, rooms: string[] = [ROOM_A.id], over: { facebook_url?: string | null; phone?: string | null; noHouses?: boolean; bookingDisabled?: boolean; host?: Parameters<typeof makeHost>[0]; house?: Parameters<typeof makeRoom>[0] } = {}) {
+async function renderForm(mode: GuestBookingMode, rooms: string[] = [ROOM_A.id], over: { facebook_url?: string | null; phone?: string | null; noHouses?: boolean; bookingDisabled?: boolean; host?: Parameters<typeof makeHost>[0]; house?: Parameters<typeof makeRoom>[0]; initialPromo?: ComponentProps<typeof BookingSection>["initialPromo"] } = {}) {
   const homestay = { ...HOMESTAY, facebook_url: over.facebook_url === undefined ? HOMESTAY.facebook_url : over.facebook_url };
   const host = toBookingHost(
     makeHost({ guest_booking_mode: mode, promptpay_id: "0812345678", phone: over.phone === undefined ? "0812345678" : over.phone, ...over.host }),
@@ -215,6 +215,7 @@ async function renderForm(mode: GuestBookingMode, rooms: string[] = [ROOM_A.id],
             blockedDates: [],
             host,
             bookingDisabled: over.bookingDisabled ?? false,
+            initialPromo: over.initialPromo,
           }),
         ),
       ),
@@ -614,8 +615,8 @@ describe("placing a quick booking", () => {
 
 // 2026-12-27: a page opened before the host closed the nights let the guest pay for them, then refused the booking.
 describe("when the nights cannot be held for payment", () => {
-  const refuseHold = async (error: string) => {
-    responses["POST /api/bookings/hold"] = () => json({ error }, 409);
+  const refuseHold = async (error: string, status = 409) => {
+    responses["POST /api/bookings/hold"] = () => json({ error }, status);
     await renderForm("normal");
     await toDetails();
     await fillDetails();
@@ -631,11 +632,107 @@ describe("when the nights cannot be held for payment", () => {
     expect(text()).not.toContain("amountToTransfer");
   });
 
+  // 2027-01-01: the same page, opened before the host's bookings stopped.
+  it("says the homestay has stopped taking bookings, and never shows how to pay", async () => {
+    await refuseHold("HOST_BLOCKED", 403);
+    await vi.waitFor(() => expect(h.toastError).toHaveBeenCalledWith("errorHostStopped"));
+    await vi.waitFor(() => expect(checkoutState()).toBe("closed"));
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+    expect(text()).not.toContain("amountToTransfer");
+  });
+
+  // 2027-01-02: the guest stays on the review, which the refresh brings up to date, and decides again.
+  it.each([
+    ["the host changed how bookings are taken", "BOOKING_MODE_CHANGED", "errorBookingModeNew"],
+    ["the host switched the deposit off", "DEPOSIT_OFF", "errorDepositOff"],
+  ])("keeps the guest on the review when %s, and never shows how to pay", async (_label, error, message) => {
+    await refuseHold(error, 403);
+    await vi.waitFor(() => expect(h.toastError).toHaveBeenCalledWith(message));
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+    expect(checkoutState()).toBe("open");
+    await vi.waitFor(() => expect(buttonByText("confirmProceed")).toBeTruthy());
+    expect(text()).not.toContain("amountToTransfer");
+  });
+
   it("does not reload the page's data when another guest booked them: the availability read covers that", async () => {
     await refuseHold("DATES_UNAVAILABLE");
     await vi.waitFor(() => expect(h.toastError).toHaveBeenCalledWith("errorDatesUnavailable"));
     await vi.waitFor(() => expect(checkoutState()).toBe("closed"));
     expect(h.refresh).not.toHaveBeenCalled();
+  });
+});
+
+// 2027-01-02: the booking routes refused these only after the guest had paid.
+describe("what the guest is about to pay, checked again before the QR", () => {
+  const PROMO = { id: "promo-1", code: "NOK10", discount_type: "percentage" as const, discount_value: 10, recommender_name: null };
+  const valid = { valid: true, code_id: PROMO.id, code: PROMO.code, discount_type: PROMO.discount_type, discount_value: PROMO.discount_value };
+  const checks = () => calls.filter((c) => c.url === "/api/promos/validate");
+  const holds = () => calls.filter((c) => c.method === "POST" && c.url === "/api/bookings/hold");
+
+  /** From a promo link: the code is applied before the guest has typed a phone or an email. */
+  async function toReview(answers: (() => Response)[], over: Parameters<typeof renderForm>[2] = {}) {
+    responses["POST /api/promos/validate"] = () => (answers.length > 1 ? answers.shift()! : answers[0])();
+    await renderForm("normal", [ROOM_A.id], { initialPromo: PROMO, ...over });
+    await toDetails();
+    await fillDetails();
+    await click(buttonByText("continuePayment"));
+  }
+
+  it("asks again with the guest's phone and email, drops a code they already used, and shows the new price", async () => {
+    await toReview([() => json(valid), () => json({ valid: false, reason: "ALREADY_USED" })]);
+    expect(text()).toContain("confirmProceed ฿1,800");
+    await click(buttonByText("confirmProceed"));
+
+    await vi.waitFor(() => expect(h.toastError).toHaveBeenCalledWith("errorPromoDropped:promoErrorALREADY_USED"));
+    expect(checks()[0].body).not.toHaveProperty("guest_phone");
+    expect(checks()[1].body).toMatchObject({ code: "NOK10", guest_phone: "0898765432", guest_email: "guest@example.com" });
+    expect(holds()).toHaveLength(0);
+    expect(text()).not.toContain("amountToTransfer");
+    expect(text()).toContain("confirmProceed ฿2,000");
+
+    // The guest may go on, at the price now on screen and without the code.
+    await click(buttonByText("confirmProceed"));
+    await waitForText("amountToTransfer");
+    expect(checks()).toHaveLength(2);
+  });
+
+  it.each([
+    ["the code still works", () => json(valid)],
+    ["the check itself fails", () => json({ error: "busy" }, 500)],
+  ])("goes on to the QR when %s", async (_label, answer) => {
+    await toReview([() => json(valid), answer]);
+    await click(buttonByText("confirmProceed"));
+    await waitForText("amountToTransfer");
+    expect(text()).toContain("1,800");
+  });
+
+  it("tells the hold which way of booking and paying the guest was shown", async () => {
+    await renderForm("normal", [ROOM_A.id], { host: { deposit_amount: 500 } });
+    await toDetails();
+    await fillDetails();
+    await click(buttonByText("continuePayment"));
+    await click(buttonByText("payDeposit"));
+    await click(buttonByText("confirmProceed"));
+    await waitForText("amountToTransfer");
+    expect(holds()[0].body).toMatchObject({ booking_mode: "normal", payment_type: "deposit" });
+  });
+
+  it("asks for the full price when a saved booking chose a deposit the host no longer takes", async () => {
+    await renderForm("quick", []);
+    const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const detail = {
+      found: true, phone: "0898765432", check_in: key(day(40)), check_out: key(day(42)),
+      guest: { name: "Nok Suwan", email: "guest@example.com", province: "", note: "" },
+      lines: [{ room_id: ROOM_A.id, num_guests: 2, tier_ids: [], option_ids: [] }],
+      promo_code: null, payment_option: "deposit", subtotal_at_save: 0, saved_at: "",
+    };
+    await act(async () => void document.dispatchEvent(new CustomEvent("resume-draft", { detail })));
+    await waitForText("amountToTransfer");
+    await click(buttonByText("quickSubmit"));
+    await waitForText("quickPlacedTitle");
+
+    expect(holds()[0].body).toMatchObject({ booking_mode: "quick", payment_type: "full" });
+    expect(bookingPosts()[0].body).toMatchObject({ payment_type: "full", amount_paid: 2000 });
   });
 });
 
@@ -650,6 +747,7 @@ describe("when the server turns a quick booking down", () => {
     ["the host closed quick booking", 403, "QUICK_NOT_ENABLED", "errorBookingModeChanged"],
     ["the house now takes fewer guests", 400, "GUEST_LIMIT", "errorGuestLimit"],
     ["Turnstile rejected the token", 403, "TURNSTILE_FAILED", "errorVerification"],
+    ["the host's bookings have stopped", 403, "HOST_BLOCKED", "errorHostStopped"],
     ["the rate limiter", 429, undefined, "errorTooManyRequests"],
   ])("explains %s, and keeps the guest on the payment step", async (_label, status, code, message) => {
     await renderForm("quick");
@@ -1050,6 +1148,8 @@ describe("when the 10-minute hold runs out on the payment step", () => {
     // The server needs this session's id to keep its hold, and nothing let go of it before the booking was made.
     const sent = (key: string) => calls.findIndex((c) => `${c.method} ${c.url}` === key);
     expect(calls[sent("POST /api/verify-slip")].body!.session_id).toBe(calls[sent("POST /api/bookings/hold")].body!.session_id);
+    // And the homestay, to refuse the slip before EasySlip once its bookings have stopped.
+    expect(calls[sent("POST /api/verify-slip")].body!.homestay_id).toBe(HOMESTAY.id);
     const released = sent("DELETE /api/bookings/hold");
     expect(released === -1 || released > sent("POST /api/bookings")).toBe(true);
   }, 15_000);

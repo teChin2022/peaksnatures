@@ -97,6 +97,7 @@ export function buildBookingRequest<L extends BookingRequestLine>(i: BookingRequ
       ...guest,
       locale: i.locale,
       payment_type: i.paymentType,
+      amount_paid: i.paymentAmount,
       promo_code_id: i.promoCodeId || undefined,
       session_id: i.sessionId,
       ...i.slip,
