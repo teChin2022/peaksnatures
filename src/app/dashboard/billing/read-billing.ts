@@ -2,7 +2,7 @@ import type { BillingData } from "./plan-view";
 
 export interface Billing {
   data: BillingData;
-  /** Guests are refused because the wallet stayed negative. */
+  /** Guests are refused because the wallet stayed at ฿0 or less. */
   walletClosed: boolean;
 }
 
@@ -16,7 +16,7 @@ export async function readJson(url: string) {
 export async function readBilling(): Promise<Billing | null> {
   const data = (await readJson("/api/host/billing")) as BillingData | null;
   if (!data) return null;
-  // Whether guests are refused also depends on the host's credit limit, which only the server reads.
-  const profile = data.plan_type === "commission" && data.wallet_balance < 0 ? await readJson("/api/host/profile") : null;
+  // The booking routes' own answer, so the page never says closed when they are not.
+  const profile = data.plan_type === "commission" && data.wallet_balance <= 0 ? await readJson("/api/host/profile") : null;
   return { data, walletClosed: profile?.bookingBlocked === true };
 }

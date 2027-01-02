@@ -32,6 +32,11 @@ describe("slipErrorKey", () => {
     expect(slipErrorKey({ error: "Pay your open invoice before buying a new term." })).toBe("invoice");
   });
 
+  // Cancelled by an admin, or in another tab, after the host had transferred: no resend can settle it.
+  it("does not ask for a clearer slip for an invoice that was cancelled", () => {
+    expect(slipErrorKey({ error: "This invoice was cancelled" })).toBe("cancelled");
+  });
+
   it("falls back to a general failure", () => {
     expect(slipErrorKey({ error: "Something went wrong" })).toBe("failed");
     expect(slipErrorKey(null)).toBe("failed");

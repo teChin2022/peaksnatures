@@ -22,7 +22,7 @@ const host = (over: Record<string, unknown> = {}) => ({
   plan_pending_effective_at: null, plan_pending_term_months: null, wallet_balance: -400,
   commission_pct_override: null, quick_commission_pct_override: null, fixed_rate_override: null,
   fixed_rate_term_months: null, fixed_rate_term_started_at: null, fixed_rate_term_ends_at: null,
-  wallet_negative_since: "2026-11-10T03:00:00Z", ...over,
+  wallet_negative_since: "2026-11-10T03:00:00Z", wallet_credit_limit: 100, ...over,
 });
 
 beforeEach(() => {
@@ -30,12 +30,13 @@ beforeEach(() => {
 });
 
 describe("GET /api/host/billing", () => {
-  // The wallet page shows the day a negative balance may start blocking bookings.
-  it("returns when the wallet went negative", async () => {
-    signIn(mocks, { tables: { hosts: { data: host() }, wallet_transactions: { data: [] } } });
+  // The wallet page works out the day bookings stop from both.
+  it("returns when the wallet reached ฿0 or less, and the host's credit limit", async () => {
+    const service = signIn(mocks, { tables: { hosts: { data: host() }, wallet_transactions: { data: [] } } });
     const { status, body } = await readJson(await GET());
     expect(status).toBe(200);
-    expect(body).toMatchObject({ wallet_balance: -400, wallet_negative_since: "2026-11-10T03:00:00Z" });
+    expect(body).toMatchObject({ wallet_balance: -400, wallet_negative_since: "2026-11-10T03:00:00Z", wallet_credit_limit: 100 });
+    expect(service.builderFor("hosts").select).toHaveBeenCalledWith(expect.stringContaining("wallet_credit_limit"));
   });
 
   it("returns null when the wallet is not negative", async () => {

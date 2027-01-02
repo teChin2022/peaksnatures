@@ -4,6 +4,7 @@ import { logEvent, EventType } from "@/lib/history-log";
 import { blockingInvoiceFilter } from "@/lib/billing-dates";
 import { getEffectiveCommissionPct } from "@/lib/billing-calc";
 import type { HostBlockState } from "@/lib/plan-expiry";
+import { walletBlockMessage } from "@/lib/wallet-block";
 import type { PlatformBillingConfig } from "@/types/database";
 
 // The billing calendar lives in its own import-free module so `"use client"`
@@ -26,6 +27,8 @@ export {
   getEffectiveFixedRate,
   getFixedRateDiscount,
   isValidTermMonths,
+  beforeBill,
+  unpaidRenewalBill,
 } from "@/lib/billing-calc";
 
 type ServiceClient = ReturnType<typeof createServiceRoleClient>;
@@ -135,6 +138,9 @@ export async function hostBlockStateFrom(
   };
 }
 
+/** "done": charged by this call, or back with the host. "nothing": none owed, or none to give back. "failed": queued. */
+export type FeeOutcome = "done" | "nothing" | "failed";
+
 /**
  * Deduct commission from host wallet when a booking is confirmed.
  * Awaited before the response when a guest's verified slip confirms a booking
@@ -153,7 +159,7 @@ export async function hostBlockStateFrom(
 export async function deductCommission(
   bookingId: string,
   commissionBaseOverride?: number,
-): Promise<void> {
+): Promise<FeeOutcome> {
   const supabase = createServiceRoleClient();
 
   try {
@@ -162,7 +168,7 @@ export async function deductCommission(
     const [{ data: bookingRow, error: bookingError }, config] = await Promise.all([
       supabase
         .from("bookings")
-        .select("id, total_price, discount_amount, commission_base, homestay_id, booking_source, homestay:homestays(host_id, host:hosts(id, plan_type, commission_pct_override, quick_commission_pct_override, wallet_balance, wallet_credit_limit, name, email, phone, notification_preference, line_channel_access_token, line_user_id))")
+        .select("id, total_price, discount_amount, commission_base, homestay_id, booking_source, homestay:homestays(host_id, host:hosts(id, plan_type, commission_pct_override, quick_commission_pct_override, wallet_balance, wallet_credit_limit, wallet_negative_since, name, email, phone, notification_preference, line_channel_access_token, line_user_id))")
         .eq("id", bookingId)
         .single(),
       getBillingConfig(),
@@ -184,6 +190,7 @@ export async function deductCommission(
           quick_commission_pct_override: number | null;
           wallet_balance: number;
           wallet_credit_limit: number | null;
+          wallet_negative_since: string | null;
           name: string;
           email: string | null;
           phone: string | null;
@@ -193,31 +200,20 @@ export async function deductCommission(
         } | null;
       } | null;
     } | null;
-    if (bookingError || !booking) {
-      console.error("[Billing] Booking not found for commission:", bookingId);
-      return;
-    }
-
-    const homestay = booking.homestay;
-    if (!homestay) {
-      console.error("[Billing] Homestay not found for booking:", bookingId);
-      return;
-    }
-
-    const host = homestay.host;
-    if (!host) {
-      console.error("[Billing] Host not found for homestay:", homestay.host_id);
-      return;
+    const host = booking?.homestay?.host;
+    if (bookingError || !booking || !host) {
+      console.error("[Billing] Booking or its host not read for commission:", bookingId, bookingError);
+      return retryLater(bookingId, "deduct_commission", bookingError?.message ?? "Booking or host not found");
     }
 
     // Only deduct for commission plan hosts
     if (host.plan_type !== "commission") {
-      return;
+      return "nothing";
     }
 
     if (!config) {
       console.error("[Billing] Cannot deduct commission: billing config not found");
-      return;
+      return retryLater(bookingId, "deduct_commission", "Billing config not found");
     }
 
     // Read off the row, not passed in, so retries and date-change re-deductions
@@ -242,7 +238,7 @@ export async function deductCommission(
     const commissionAmount =
       rawCommission > 0 && rawCommission < 1 ? 1 : Math.round(rawCommission);
 
-    if (commissionAmount <= 0) return;
+    if (commissionAmount <= 0) return "nothing";
 
     // Idempotency: skip if commission already deducted (and not refunded)
     const [{ count: commissionCount }, { count: refundCount }] = await Promise.all([
@@ -259,7 +255,7 @@ export async function deductCommission(
     ]);
 
     if ((commissionCount ?? 0) > (refundCount ?? 0)) {
-      return;
+      return "nothing";
     }
 
     // Call the atomic deduction function
@@ -276,8 +272,7 @@ export async function deductCommission(
 
     if (deductError) {
       console.error("[Billing] Commission deduction failed:", deductError);
-      await enqueueBillingRetry(bookingId, "deduct_commission", deductError.message);
-      return;
+      return retryLater(bookingId, "deduct_commission", deductError.message);
     }
 
     const row = (result as { new_balance: number; transaction_id: string | null }[])?.[0];
@@ -285,7 +280,7 @@ export async function deductCommission(
     // charges nothing when a concurrent confirmation or a retry got there first.
     // Logging that, or alerting on its balance, would report a charge that
     // never happened.
-    if (!row?.transaction_id) return;
+    if (!row?.transaction_id) return "nothing";
     const newBalance = row.new_balance ?? 0;
 
     // The charge is done. The log and the alert (LINE/SMS with retries) need not
@@ -312,18 +307,24 @@ export async function deductCommission(
           },
         });
 
-        // Notify host if wallet balance went negative
-        if (newBalance < 0) {
-          const creditLimit = host.wallet_credit_limit ?? 0;
-          const overLimit = newBalance < -creditLimit;
-          await notifyNegativeBalance(host, newBalance, overLimit);
+        if (newBalance <= 0) {
+          const message = walletBlockMessage({
+            wallet_balance: newBalance,
+            wallet_credit_limit: host.wallet_credit_limit,
+            // Read before the charge: none yet means this charge started the clock.
+            wallet_negative_since: host.wallet_negative_since ?? new Date().toISOString(),
+          });
+          const { notifyHostAlert } = await import("@/lib/notifications");
+          await notifyHostAlert(host, message.sms, message.subject, "topUp", message.text);
         }
       } catch (error) {
         console.error("[Billing] Commission log or alert failed:", error);
       }
     });
+    return "done";
   } catch (error) {
     console.error("[Billing] Unexpected error in deductCommission:", error);
+    return retryLater(bookingId, "deduct_commission", error instanceof Error ? error.message : String(error));
   }
 }
 
@@ -335,7 +336,7 @@ export async function deductCommission(
  * No-op if no commission was ever deducted for this booking.
  * Idempotent: skips if already fully refunded (commissionCount <= refundCount).
  */
-export async function refundCommission(bookingId: string): Promise<void> {
+export async function refundCommission(bookingId: string): Promise<FeeOutcome> {
   const supabase = createServiceRoleClient();
 
   try {
@@ -347,20 +348,29 @@ export async function refundCommission(bookingId: string): Promise<void> {
       .eq("type", "commission")
       .order("created_at", { ascending: false });
 
-    if (txnError || !commissionTxns || commissionTxns.length === 0) {
+    if (txnError) {
+      console.error("[Billing] Commission not read for refund:", bookingId, txnError);
+      return retryLater(bookingId, "refund_commission", txnError.message);
+    }
+    if (!commissionTxns || commissionTxns.length === 0) {
       // No commission was deducted — nothing to refund (e.g. pending booking)
-      return;
+      return "nothing";
     }
 
     // Check if already fully refunded
-    const { count: refundCount } = await supabase
+    const { count: refundCount, error: refundCountError } = await supabase
       .from("wallet_transactions")
       .select("id", { count: "exact", head: true })
       .eq("reference_id", bookingId)
       .eq("type", "refund");
 
+    // Unread is not zero: the RPC does not check again, so a refunded fee would be paid back twice.
+    if (refundCountError) {
+      console.error("[Billing] Refunds not read for booking:", bookingId, refundCountError);
+      return retryLater(bookingId, "refund_commission", refundCountError.message);
+    }
     if (commissionTxns.length <= (refundCount ?? 0)) {
-      return;
+      return "done";
     }
 
     // Use the most recent commission transaction for the refund amount
@@ -368,7 +378,7 @@ export async function refundCommission(bookingId: string): Promise<void> {
     const refundAmount = Math.abs(latestCommission.amount);
     const hostId = latestCommission.host_id;
 
-    if (refundAmount <= 0) return;
+    if (refundAmount <= 0) return "nothing";
 
     // Fetch booking for logging context
     const { data: bookingRow } = await supabase
@@ -393,8 +403,7 @@ export async function refundCommission(bookingId: string): Promise<void> {
 
     if (refundError) {
       console.error("[Billing] Commission refund failed:", refundError);
-      await enqueueBillingRetry(bookingId, "refund_commission", refundError.message);
-      return;
+      return retryLater(bookingId, "refund_commission", refundError.message);
     }
 
     const newBalance = (result as { new_balance: number }[])?.[0]?.new_balance ?? 0;
@@ -416,92 +425,10 @@ export async function refundCommission(bookingId: string): Promise<void> {
         },
       });
     }
+    return "done";
   } catch (error) {
     console.error("[Billing] Unexpected error in refundCommission:", error);
-  }
-}
-
-/**
- * Notify host when wallet balance goes negative after commission deduction.
- * Tries LINE → SMS → email in order until one succeeds.
- */
-async function notifyNegativeBalance(
-  host: {
-    id: string;
-    name: string;
-    email: string | null;
-    phone: string | null;
-    notification_preference: string | null;
-    line_channel_access_token: string | null;
-    line_user_id: string | null;
-  },
-  balance: number,
-  overLimit: boolean = false,
-): Promise<void> {
-  const urgencyPrefix = overLimit ? "URGENT: " : "";
-  const message = overLimit
-    ? `[Peaksnature] ${urgencyPrefix}ยอดเงินติดลบเกินวงเงินเครดิตของคุณ ฿${Math.abs(balance).toLocaleString()} — การรับจองใหม่จะถูกระงับหากยังไม่ชำระ / Your wallet is overdrawn beyond your credit limit (-฿${Math.abs(balance).toLocaleString()}). New bookings will be blocked until you top up.`
-    : `[Peaksnature] ยอดเงินคงเหลือของคุณติดลบ ฿${Math.abs(balance).toLocaleString()} กรุณาเติมเงินเพื่อป้องกันการหยุดให้บริการ / Your wallet balance is -฿${Math.abs(balance).toLocaleString()}. Please top up to avoid service interruption.`;
-
-  const preference = host.notification_preference || "sms";
-
-  try {
-    // LINE first if preferred and configured
-    if (preference === "line" && host.line_channel_access_token && host.line_user_id) {
-      const response = await fetch("https://api.line.me/v2/bot/message/push", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${host.line_channel_access_token}`,
-        },
-        body: JSON.stringify({
-          to: host.line_user_id,
-          messages: [{ type: "text", text: message }],
-        }),
-      });
-
-      if (response.ok) {
-        return;
-      }
-      console.error("[Billing] LINE notification failed, falling back to SMS");
-    }
-
-    // SMS fallback
-    if (host.phone) {
-      const { sendSms } = await import("@/lib/notifications");
-      const result = await sendSms(host.phone, message);
-      if (result.success) {
-        return;
-      }
-      console.error("[Billing] SMS notification failed, falling back to email");
-    }
-
-    // Email fallback via Resend
-    if (host.email) {
-      const apiKey = (process.env.RESEND_API_KEY || "").replace(/["']/g, "").trim();
-      if (!apiKey) {
-        console.warn(`[Billing] Email fallback skipped — RESEND_API_KEY not configured`);
-      } else {
-        const { Resend } = await import("resend");
-        const resend = new Resend(apiKey);
-        const cleaned = (process.env.RESEND_FROM_EMAIL || "").replace(/["'\r\n]/g, "").trim();
-        const fromEmail = cleaned
-          ? cleaned.replace(/<([^>]+)>/, (_, email: string) => `<${email.replace(/\s+/g, "")}>`)
-          : "Peaksnature <onboarding@resend.dev>";
-
-        await resend.emails.send({
-          from: fromEmail,
-          to: [host.email],
-          subject: `${urgencyPrefix}Peaksnature: Wallet balance is -฿${Math.abs(balance).toLocaleString()}`,
-          text: message,
-        });
-        return;
-      }
-    }
-
-    console.warn(`[Billing] Could not notify host ${host.id} about negative balance — no channel available`);
-  } catch (error) {
-    console.error("[Billing] Failed to send negative balance notification:", error);
+    return retryLater(bookingId, "refund_commission", error instanceof Error ? error.message : String(error));
   }
 }
 
@@ -527,6 +454,18 @@ export async function enqueueBillingRetry(
   if (error && !String(error.message || "").toLowerCase().includes("duplicate")) {
     console.error("[Billing] Failed to enqueue retry:", error);
   }
+}
+
+/** Leaves a failed fee to the nightly cron. Never throws: the booking behind it is already saved. */
+async function retryLater(
+  bookingId: string,
+  operation: "deduct_commission" | "refund_commission",
+  reason: string,
+): Promise<"failed"> {
+  await enqueueBillingRetry(bookingId, operation, reason).catch((error) =>
+    console.error("[Billing] Failed to enqueue retry:", error),
+  );
+  return "failed";
 }
 
 const MAX_RETRY_ATTEMPTS = 5;
@@ -564,33 +503,13 @@ export async function processBillingRetryQueue(): Promise<{
     const nextAttempts = row.attempts + 1;
 
     try {
-      if (row.operation === "deduct_commission") {
-        await deductCommission(row.booking_id);
-      } else {
-        await refundCommission(row.booking_id);
-      }
+      // Both are idempotent. A fee that turns out not to be owed (the host has left
+      // Commission, say) is settled too: retrying it would only raise a false alarm.
+      const outcome = row.operation === "deduct_commission"
+        ? await deductCommission(row.booking_id)
+        : await refundCommission(row.booking_id);
 
-      // Check whether the underlying operation succeeded by re-inspecting the
-      // ledger. The helpers above are idempotent, so if a matching txn exists
-      // the retry is resolved.
-      const type = row.operation === "deduct_commission" ? "commission" : "refund";
-      const { count: refundCount } = await supabase
-        .from("wallet_transactions")
-        .select("id", { count: "exact", head: true })
-        .eq("reference_id", row.booking_id)
-        .eq("type", "refund");
-      const { count: commissionCount } = await supabase
-        .from("wallet_transactions")
-        .select("id", { count: "exact", head: true })
-        .eq("reference_id", row.booking_id)
-        .eq("type", "commission");
-
-      const nowResolved =
-        type === "commission"
-          ? (commissionCount ?? 0) > (refundCount ?? 0)
-          : (refundCount ?? 0) >= (commissionCount ?? 0) && (commissionCount ?? 0) > 0;
-
-      if (nowResolved) {
+      if (outcome !== "failed") {
         await supabase
           .from("billing_retry_queue")
           .update({

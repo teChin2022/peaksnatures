@@ -122,14 +122,14 @@ describe("WalletPage: what is in the wallet", () => {
 
   it("says how much is missing under ฿300", async () => {
     await open(billing({ wallet_balance: 299 }));
-    expect(text()).toContain("walletLow฿299walletLowHint ฿1 ฿300 7");
+    expect(text()).toContain("walletLow฿299walletLowHint ฿1 ฿300");
   });
 
   it.each([
-    [false, "walletNegative−฿540walletNegativeHint 28 Dec"],
-    [true, "closedTitle−฿540walletClosedHint 20 Dec"],
+    [false, "walletNegative−฿540walletNegativeHint 26 Dec 27 Dec"],
+    [true, "closedTitle−฿540walletClosedHint 25 Dec"],
   ])("below zero, with bookings closed: %s", async (bookingBlocked, shown) => {
-    await open(billing({ wallet_balance: -540, wallet_negative_since: "2026-12-20T03:00:00Z" }), { "/api/host/profile": [{ body: { bookingBlocked } }] });
+    await open(billing({ wallet_balance: -540, wallet_negative_since: "2026-12-25T03:00:00Z" }), { "/api/host/profile": [{ body: { bookingBlocked } }] });
     expect(text()).toContain(shown);
   });
 

@@ -82,8 +82,16 @@ function LosesFree({ data }: { data: BillingData }) {
   return free.daysLeft > 0 ? <Warning>{t("losesFreeDays", { days: free.daysLeft })}</Warning> : null;
 }
 
-export function ChooseTerm({ data, months, busy, onChange, onBack, onNext }: {
+/** The unpaid renewal that goes once the change is made. */
+function ReplacesBill({ bill }: { bill: InvoiceRow | null }) {
+  const t = useTranslations("billing");
+  return bill && <Warning>{t("replacesBill", { amount: fmtTHB(bill.amount) })}</Warning>;
+}
+
+export function ChooseTerm({ data, replaced, months, busy, onChange, onBack, onNext }: {
+  /** As it was before the bill it replaces, if there is one (beforeBill). */
   data: BillingData;
+  replaced: InvoiceRow | null;
   months: number;
   busy: boolean;
   onChange: (months: number) => void;
@@ -107,6 +115,7 @@ export function ChooseTerm({ data, months, busy, onChange, onBack, onNext }: {
         {renews ? t(ahead ? "aheadLead" : "lapsedLead", { date: longDay(quote.period_start, locale) }) : t("fixedRateLead")}
       </p>
       <LosesFree data={data} />
+      <ReplacesBill bill={replaced} />
       <fieldset disabled={busy}>
         <legend className="sr-only">{t("howLong")}</legend>
         <div className="space-y-2">
@@ -162,7 +171,7 @@ export function ChooseTerm({ data, months, busy, onChange, onBack, onNext }: {
   );
 }
 
-export function ToCommission({ data, busy, onBack, onSwitch }: { data: BillingData; busy: boolean; onBack: () => void; onSwitch: () => void }) {
+export function ToCommission({ data, replaced, busy, onBack, onSwitch }: { data: BillingData; replaced: InvoiceRow | null; busy: boolean; onBack: () => void; onSwitch: () => void }) {
   const t = useTranslations("billing");
   const locale = useLocale();
   const term = paidTerm(data);
@@ -172,6 +181,7 @@ export function ToCommission({ data, busy, onBack, onSwitch }: { data: BillingDa
       <div className="pb-4">
         <p className="mb-3.5 text-sm text-pretty text-earth-700">{t("commissionLead")}</p>
         <LosesFree data={data} />
+        <ReplacesBill bill={replaced} />
         {term && <Warning>{t("losesTerm", { date: longDay(term.until, locale), days: term.daysLeft })}</Warning>}
         <Rates data={data} />
       </div>

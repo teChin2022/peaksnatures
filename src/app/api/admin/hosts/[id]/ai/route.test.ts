@@ -89,7 +89,7 @@ describe("PATCH /api/admin/hosts/[id]/ai", () => {
         data: expect.objectContaining({ from: "requested", to: "approved", admin_name: "Root" }),
       }),
     );
-    expect(mocks.notifyHostAlert).toHaveBeenCalledWith(HOST_ROW, expect.stringContaining("อนุมัติ"), expect.any(String));
+    expect(mocks.notifyHostAlert).toHaveBeenCalledWith(HOST_ROW, expect.stringContaining("อนุมัติ"), expect.any(String), "openAi");
   });
 
   it("sets only the daily cap without touching the status or telling the host", async () => {

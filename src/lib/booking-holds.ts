@@ -61,3 +61,27 @@ export async function guestClaim(
   if (asking && taken < quantity && taken + paying + asking >= quantity) return "request";
   return null;
 }
+
+/**
+ * Whether this checkout still holds every one of these stays. A host whose bookings are stopped gets
+ * no new hold (/api/bookings/hold), so a live one proves the guest reached the QR before the stop.
+ * A failed read counts as held: that guest may have paid.
+ */
+export async function holdsStays(
+  supabase: ServiceClient,
+  sessionId: string | undefined,
+  stays: { room_id: string; check_in: string; check_out: string }[],
+): Promise<boolean> {
+  if (!sessionId) return false;
+  const { data, error } = await supabase
+    .from("booking_holds")
+    .select("room_id, check_in, check_out")
+    .eq("session_id", sessionId)
+    .gt("expires_at", new Date().toISOString());
+  if (error) {
+    console.error("[Holds] reading the session's holds failed:", error);
+    return true;
+  }
+  const held = (data ?? []) as typeof stays;
+  return stays.every((s) => held.some((h) => h.room_id === s.room_id && h.check_in === s.check_in && h.check_out === s.check_out));
+}

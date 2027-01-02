@@ -18,7 +18,7 @@ const plus = (days: number) => new Date(Date.parse(today) + days * 86_400_000).t
 
 const PLAN = {
   plan_type: "commission", plan_free_expires_at: null, plan_pending_type: null, plan_pending_effective_at: null, plan_pending_term_months: null,
-  wallet_balance: 1250, wallet_negative_since: null, effective_commission_pct: 3, effective_quick_commission_pct: 1, effective_fixed_rate: 590,
+  wallet_balance: 1250, wallet_negative_since: null, wallet_credit_limit: 0, effective_commission_pct: 3, effective_quick_commission_pct: 1, effective_fixed_rate: 590,
   fixed_rate_term_months: null, fixed_rate_term_started_at: null, fixed_rate_term_ends_at: null,
   fixed_rate_term_tiers: [{ months: 1, discount_pct: 0 }, { months: 6, discount_pct: 8 }],
   // Not a real account: the code must not be payable.
@@ -150,6 +150,42 @@ for (const [name, status, error, reason, link, resend] of [
     await page.screenshot({ path: test.info().outputPath(`${reason}.png`) });
   });
 }
+
+test("billing: an unpaid renewal can be left for another term or for Commission", async ({ page }) => {
+  // 12 months billed again on the 1st of this month. Issuing the bill moved the term on.
+  const first = `${today.slice(0, 7)}-01`;
+  const end = new Date(Date.UTC(Number(first.slice(0, 4)) + 1, Number(first.slice(5, 7)) - 1, 0)).toISOString().slice(0, 10);
+  plan = {
+    ...PLAN, plan_type: "fixed_rate", fixed_rate_term_months: 12, fixed_rate_term_started_at: first, fixed_rate_term_ends_at: end,
+    fixed_rate_term_tiers: [...PLAN.fixed_rate_term_tiers, { months: 12, discount_pct: 15 }],
+    invoices: [{ id: "inv-renewal", amount: 6018, period_start: first, period_end: end, status: "pending", due_date: first, paid_at: null, term_months: 12, discount_pct: 15, slip_trans_ref: null, easyslip_verified: false }],
+  };
+  await session!.stubWrite("POST", /\/api\/host\/plan\/switch$/, () => {
+    plan = PLAN;
+    return { body: { success: true, plan_type: "commission" } };
+  });
+  const cancelled = page.getByText(fill(B.replacesBill, { amount: baht(6018) }));
+  await openBilling(page);
+  await expect(page.getByRole("button", { name: B.payBill, exact: true })).toBeVisible();
+  await expect(cancelled).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("renewal.png"), fullPage: true });
+
+  await page.getByRole("button", { name: B.otherTerm }).click();
+  await expect(title(page, B.payTerm)).toBeFocused();
+  await expect(cancelled).toBeVisible();
+  await expect(page.getByRole("radio", { name: fill(B.nMonths, { n: 1 }), exact: false }).first()).toBeChecked();
+  await expect(page.getByRole("button", { name: fill(B.goPay, { amount: baht(590) }) })).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("other-term.png"), fullPage: true });
+  await page.getByRole("button", { name: B.back, exact: true }).click();
+
+  await page.getByRole("button", { name: new RegExp(`^${B.commissionPlan}`) }).click();
+  await expect(cancelled).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("to-commission.png"), fullPage: true });
+  expect(session!.writes).toEqual([]);
+  await page.getByRole("button", { name: B.switchGo, exact: true }).click();
+  await expect(page.getByText(B.doneCommission)).toBeVisible();
+  expect(session!.writes).toEqual([{ key: "POST /api/host/plan/switch", body: { plan_type: "commission", invoice_id: "inv-renewal" } }]);
+});
 
 test("billing: leaving a paid term says how many days go, and sends nothing until confirmed", async ({ page }) => {
   plan = { ...PLAN, ...TERM };

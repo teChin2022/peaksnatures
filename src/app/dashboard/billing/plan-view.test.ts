@@ -8,7 +8,7 @@ import { freePlan, nextBill, openBill, paidBills, paidTerm, quoteTerm, type Bill
 const TIERS = [{ months: 1, discount_pct: 0 }, { months: 3, discount_pct: 0 }, { months: 6, discount_pct: 8 }, { months: 12, discount_pct: 15 }];
 const data = (over: Partial<BillingData> = {}): BillingData => ({
   plan_type: "commission", plan_free_expires_at: null, plan_pending_type: null, plan_pending_effective_at: null, plan_pending_term_months: null,
-  wallet_balance: 1250, wallet_negative_since: null, effective_commission_pct: 3, effective_quick_commission_pct: 1, effective_fixed_rate: 590,
+  wallet_balance: 1250, wallet_negative_since: null, wallet_credit_limit: 0, effective_commission_pct: 3, effective_quick_commission_pct: 1, effective_fixed_rate: 590,
   fixed_rate_term_months: null, fixed_rate_term_ends_at: null, fixed_rate_term_tiers: TIERS, platform_payment: null, invoices: [], ...over,
 });
 const invoice = (over: Partial<InvoiceRow>): InvoiceRow => ({
@@ -23,16 +23,15 @@ describe("freePlan", () => {
   const END = "2026-12-22T00:00:00+00:00";
 
   it("counts today, and names the first day guests are refused", () => {
-    expect(freePlan("2027-01-31T00:00:00+00:00", justAfterMidnight("2026-12-26"))).toEqual({ phase: "active", until: "2027-01-31", daysLeft: 37, closesOn: "2027-02-07" });
+    expect(freePlan("2027-01-31T00:00:00+00:00", justAfterMidnight("2026-12-26"))).toEqual({ phase: "active", until: "2027-01-31", daysLeft: 37, closesOn: "2027-02-02" });
   });
 
   it.each([
     ["2026-12-22", "active", 1],
     ["2026-12-23", "grace", 0],
-    ["2026-12-28", "grace", 0],
-    ["2026-12-29", "blocked", 0],
+    ["2026-12-24", "blocked", 0],
   ])("on %s the plan is %s", (today, phase, daysLeft) => {
-    expect(freePlan(END, justAfterMidnight(today))).toEqual({ phase, until: "2026-12-22", daysLeft, closesOn: "2026-12-29" });
+    expect(freePlan(END, justAfterMidnight(today))).toEqual({ phase, until: "2026-12-22", daysLeft, closesOn: "2026-12-24" });
   });
 
   it("has nothing to count without an end date", () => {

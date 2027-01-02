@@ -46,6 +46,7 @@ describe("logSummary", () => {
     ["a wallet top-up", E.WALLET_TOPUP, { amount: 1000, new_balance: 1340, slip_hash: "x" }, null, "฿1,000 · Balance now ฿1,340"],
     ["money added to a wallet", E.WALLET_ADJUSTMENT, { amount: 300, reason: "Charged twice" }, null, "+฿300 · Charged twice"],
     ["money taken from a wallet", E.WALLET_ADJUSTMENT, { amount: -300 }, null, "−฿300"],
+    ["an invoice taken back", E.INVOICE_CANCELLED, { amount: 9000, period_start: "2027-01-01", period_end: "2027-12-31", replaced_by: "commission" }, null, "฿9,000 · Jan 1 – Dec 31"],
     ["a plan change by the host", E.PLAN_CHANGED, { from: "commission", to: "fixed_rate", term_months: 3 }, null, "Commission → Fixed rate · 3 months"],
     ["a plan change by an admin", E.PLAN_CHANGED, { plan_type: "fixed_rate", term_months: 1 }, null, "Fixed rate · 1 month"],
     ["a host's own rate", E.RATE_OVERRIDE_CHANGED, { previous: { commission_pct_override: null, fixed_rate_override: 500 }, new: { commission_pct_override: 3, fixed_rate_override: 500 } }, null, "Commission: platform rate → 3%"],

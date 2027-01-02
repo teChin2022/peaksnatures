@@ -3,6 +3,8 @@ import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LandingContent } from "@/components/landing/landing-content";
 import { topDestinations } from "@/components/landing/destinations";
+import { MAX_STAFF_PER_HOST } from "@/lib/host-staff";
+import { FREE_TRIAL_MONTHS } from "@/lib/plan-expiry";
 import { withIntl } from "../../../test/helpers/intl";
 
 const homestay = {
@@ -44,6 +46,9 @@ const fullHtml = (locale: "th" | "en" = "th") =>
 
 // Visible text: <nw> spans sit inside Thai phrases, so phrase checks read the text, not the markup.
 const text = (html: string) => html.replace(/<[^>]+>/g, "");
+/** The host chapter, the last on the page, and everything before it, which speaks to guests. */
+const hostPart = (html: string) => html.slice(html.indexOf('id="for-hosts"'));
+const guestPart = (html: string) => html.slice(0, html.indexOf('id="for-hosts"'));
 
 describe("LandingContent server render", () => {
   it("renders the hero, search and homestay cards visible", () => {
@@ -66,11 +71,12 @@ describe("LandingContent server render", () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
   });
 
-  // The comp drops the stats band, the "why" list and the host feature list (owner: "follow the mockup first").
-  it("has no stats band, why list or host feature list", () => {
+  // The comp drops the stats band and the "why" list (owner: "follow the mockup first"); what hosts get came back on
+  // 2027-01-02, in the host chapter only.
+  it("has no stats band or why list, and keeps the host tools out of the guest part", () => {
     const html = fullHtml();
     expect(html).not.toContain('id="why-peaksnature"');
-    expect(html).not.toMatch(/การจองที่ยืนยันแล้ว|ลดความเสี่ยงจากสลิปปลอม|งานประจำวัน/);
+    expect(guestPart(html)).not.toMatch(/การจองที่ยืนยันแล้ว|ลดความเสี่ยงจากสลิปปลอม|งานประจำวัน/);
   });
 
   // DESIGN.md: no tracked, uppercased or slanted Thai; Mist Ridge text never lighter than Ink 3 (Line is for rules).
@@ -95,7 +101,9 @@ describe("LandingContent server render", () => {
   // Only claims true for every listed host (copy rules 2026-11-13, kept): no curation, luxury or deposit claims, no QR.
   it("makes no unverifiable claims", () => {
     const html = fullHtml();
-    expect(html).not.toMatch(/หรูหรา|คัดสรร|คัดเลือก|ยั่งยืน|ถูกสร้างขึ้น|ไม่มีค่าลงประกาศ|มัดจำ|อัตโนมัติ/);
+    expect(html).not.toMatch(/หรูหรา|คัดสรร|คัดเลือก|ยั่งยืน|ถูกสร้างขึ้น|ไม่มีค่าลงประกาศ/);
+    // Not every host takes a deposit or confirms by the slip check. Hosts may read that they can set a deposit.
+    expect(guestPart(html)).not.toMatch(/มัดจำ|อัตโนมัติ/);
     expect(html).not.toContain("QR");
     expect(html).not.toMatch(/Agoda|Booking\.com/i);
     // No featured flag exists, so the list says what it is: all stays (owner, 2026-12-19).
@@ -144,15 +152,63 @@ describe("LandingContent server render", () => {
     expect(serverHtml()).not.toContain("reviews-title");
   });
 
-  // Owner's comp: the host part is one banner, sign-up and the free month.
-  it("sends hosts to sign up from one banner", () => {
+  // Owner's mock, approved 2027-01-02: the banner, what a host gets, how to start, what comes after the trial.
+  it("tells hosts what they get, how to start and what comes after the trial, in that order", () => {
+    const host = hostPart(fullHtml());
+    const headings = [...host.matchAll(/<h([2-4])[^>]*>(.*?)<\/h\1>/g)].map(([, level, inner]) => `${level} ${text(inner)}`);
+    expect(headings).toEqual([
+      "2 เปิดหน้าจองโฮมสเตย์ของคุณเอง",
+      "3 มีอะไรให้ใช้บ้าง",
+      "4 รับจอง",
+      "4 งานประจำวัน",
+      "4 ราคาและตัวเลข",
+      "3 เริ่มต้นอย่างไร",
+      "4 สมัคร",
+      "4 ทีมงานอนุมัติ",
+      "4 ตั้งค่าแล้วเปิดรับจอง",
+      "4 ครบ 3 เดือน เลือกแพลน",
+      "3 หลังครบ 3 เดือน",
+    ]);
+    // Platform prices change in the admin settings, so none is written here (owner, 2026-12-13).
+    expect(text(host)).not.toMatch(/฿|\d\s*%/);
+  });
+
+  it("offers hosts the sign-up at both ends of their chapter, and nowhere before it", () => {
     const html = fullHtml();
-    const banner = html.slice(html.indexOf('id="for-hosts"'));
-    expect(text(banner)).toContain("สำหรับเจ้าของที่พัก");
-    expect(text(banner)).toContain("เริ่มทดลองใช้งานฟรี 1 เดือน");
-    expect(banner).toContain('href="/register"');
-    expect(html.match(/href="\/register"/g)).toHaveLength(1);
-    expect(text(banner)).not.toMatch(/฿|\d\s*%/);
+    expect(hostPart(html).match(/href="\/register"/g)).toHaveLength(2);
+    expect(guestPart(html)).not.toContain('href="/register"');
+  });
+
+  // The numbers live in code; the words must follow them, or the page promises what a host does not get.
+  it.each([
+    ["th", `ฟรี ${FREE_TRIAL_MONTHS} เดือน`, `ได้ถึง ${MAX_STAFF_PER_HOST} คน`],
+    ["en", `free ${FREE_TRIAL_MONTHS}-month trial`, `up to ${MAX_STAFF_PER_HOST} staff logins`],
+  ] as const)("promises the real trial length and staff limit (%s)", (locale, trial, staff) => {
+    const host = text(hostPart(fullHtml(locale)));
+    expect(host).toContain(trial);
+    expect(host).toContain(staff);
+    // Every month count in the chapter is the trial.
+    const months = [...host.matchAll(/(\d+)[\s-]*(?:เดือน|month)/g)].map((m) => Number(m[1]));
+    expect(months.length).toBeGreaterThan(3);
+    expect(new Set(months)).toEqual(new Set([FREE_TRIAL_MONTHS]));
+  });
+
+  // Five columns in the drawn calendar, so five day names, written out (Chrome has no short Thai weekdays).
+  it.each([
+    ["th", "ศ8ส9อา10จ11อ12"],
+    ["en", "Fri8Sat9Sun10Mon11Tue12"],
+  ] as const)("names the five days of the example calendar (%s)", (locale, days) => {
+    expect(text(hostPart(fullHtml(locale)))).toContain(days);
+  });
+
+  // Drawn examples with made-up houses: eyes only, and said to be examples.
+  it("hides the example pictures from screen readers and says they are examples", () => {
+    const host = hostPart(fullHtml());
+    expect(text(host)).toContain("ภาพประกอบเป็นตัวอย่าง");
+    for (const sample of ["สลิปจากแขก", "บ้านดอย", "กำไรสุทธิ"]) {
+      const before = host.slice(0, host.indexOf(sample));
+      expect(before.lastIndexOf('<div aria-hidden="true"')).toBeGreaterThan(before.lastIndexOf("<h4"));
+    }
   });
 
   // Critique 2026-12-17 F19: the scrolled navbar is 69px; anchors land exactly under it.

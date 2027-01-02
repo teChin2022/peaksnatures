@@ -185,6 +185,41 @@ describe("alertStoppedPayment", () => {
   });
 });
 
+describe("alertHostUnreachable", () => {
+  const missed = {
+    host: { id: "host-1", name: "บ้านดอย", phone: "0812345678" },
+    about: "การจองใหม่ — ยืนยันแล้ว",
+    bookingId: "booking-1",
+  };
+
+  it("says who to call about which booking, every time", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://peaksnature.com");
+    const { alertHostUnreachable } = await load();
+
+    await alertHostUnreachable(missed);
+    await alertHostUnreachable(missed);
+
+    const texts = pushes().filter((p) => p.body.to === "U-a").map((p) => p.body.messages[0].text);
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toBe(
+      [
+        "[test] ⚠️ แจ้งโฮสต์เรื่องการจองไม่สำเร็จ กรุณาโทรแจ้งโฮสต์",
+        "เรื่อง: การจองใหม่ — ยืนยันแล้ว",
+        "โฮสต์: บ้านดอย (host-1)",
+        "โทร: 0812345678",
+        "🔗 https://peaksnature.com/admin/bookings/booking-1",
+      ].join("\n"),
+    );
+  });
+
+  it("still alerts for a host with no phone, or when the booking could not be read", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://peaksnature.com");
+    const { alertHostUnreachable } = await load();
+    await alertHostUnreachable({ ...missed, host: { ...missed.host, phone: null }, bookingId: undefined });
+    expect(pushes()[0].body.messages[0].text).toMatch(/โทร: -\n🔗 https:\/\/peaksnature\.com\/admin\/bookings$/);
+  });
+});
+
 describe("notifyPlatformPayment", () => {
   const payment = {
     kind: "plan_activation" as const,

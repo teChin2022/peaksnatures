@@ -5,11 +5,13 @@ import {
 } from "@/lib/supabase/server";
 import { logEvent, EventType } from "@/lib/history-log";
 import {
+  beforeBill,
   billingToday,
   computeImmediateFixedRateInvoice,
   fixedRateStartDate,
   getBillingConfig,
   isValidTermMonths,
+  unpaidRenewalBill,
 } from "@/lib/billing";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
 
@@ -68,7 +70,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Host not found" }, { status: 404 });
     }
 
-    const typedHost = host as {
+    const hostRow = host as {
       id: string;
       plan_type: string;
       name: string;
@@ -82,6 +84,24 @@ export async function POST(req: NextRequest) {
 
     const today = billingToday();
     const todayStr = today.toISOString().split("T")[0];
+
+    const { data: openRows, error: openError } = await sc
+      .from("invoices")
+      .select("id, amount, due_date, status, period_start, period_end, paid_at")
+      .eq("host_id", hostRow.id)
+      .in("status", ["pending", "overdue"])
+      .order("due_date", { ascending: true });
+    if (openError) {
+      console.error("[Plan Switch] open invoices error:", openError);
+      return NextResponse.json({ error: "Failed to switch plan" }, { status: 500 });
+    }
+    const openInvoices = (openRows ?? []) as { id: string; amount: number; due_date: string; status: string; period_start: string; period_end: string; paid_at: string | null }[];
+
+    // A renewal nobody has paid for does not hold the host to that term: they are
+    // priced as if it had not been issued, and it is cancelled once they pay for
+    // another term (activate_fixed_rate_plan) or move to Commission (below).
+    const unpaidRenewal = unpaidRenewalBill(hostRow, openInvoices);
+    const typedHost = beforeBill(hostRow, unpaidRenewal);
 
     // A renewal extends a term that is still running. It is paid for now, like
     // any Fixed Rate purchase, and fixedRateStartDate starts it the day after
@@ -105,22 +125,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // A fixed-rate host can't walk away from an unpaid invoice by switching to
-    // Commission, nor buy a fresh term past one — the old invoice would keep
-    // blocking them either way. The debt has to be settled first. Checked
-    // before the wallet gates below so the host is told to pay the invoice,
-    // not to top up. A host on Commission or Free can owe one too, when an admin
-    // moved them off Fixed Rate: it starts blocking again the moment they are back.
+    // A fixed-rate host can't walk away from any other unpaid invoice by
+    // switching to Commission, nor buy a fresh term past one — the old invoice
+    // would keep blocking them either way. The debt has to be settled first.
+    // Checked before the wallet gates below so the host is told to pay the
+    // invoice, not to top up. A host on Commission or Free can owe one too, when
+    // an admin moved them off Fixed Rate: it starts blocking again the moment
+    // they are back.
     if (typedHost.plan_type === "fixed_rate" || plan_type === "fixed_rate") {
-      const { data: openInvoices } = await sc
-        .from("invoices")
-        .select("id, amount, due_date")
-        .eq("host_id", typedHost.id)
-        .in("status", ["pending", "overdue"])
-        .order("due_date", { ascending: true })
-        .limit(1);
-
-      const openInvoice = (openInvoices as { id: string; amount: number; due_date: string }[] | null)?.[0];
+      const openInvoice = openInvoices.find((invoice) => invoice !== unpaidRenewal);
       if (openInvoice) {
         return NextResponse.json(
           {
@@ -186,6 +199,46 @@ export async function POST(req: NextRequest) {
     const forfeitedTermEndsAt =
       typedHost.plan_type === "fixed_rate" ? typedHost.fixed_rate_term_ends_at : null;
     const forfeitedDays = forfeitedTermEndsAt ? daysRemaining(forfeitedTermEndsAt, today) : 0;
+
+    // The page offered this as cancelling an unpaid bill. Paid since, in another
+    // tab say, going on would throw away the term that payment bought.
+    if (body.invoice_id && body.invoice_id !== unpaidRenewal?.id) {
+      return NextResponse.json({ error: "INVOICE_CHANGED" }, { status: 409 });
+    }
+
+    // First, and on its own: if the plan change below fails, the host is on
+    // Fixed Rate with a lapsed term, which tonight's run bills again.
+    if (unpaidRenewal) {
+      const { data: cancelled, error: cancelError } = await sc.rpc(
+        "cancel_open_invoice" as never,
+        { p_invoice_id: unpaidRenewal.id, p_cancelled_by: typedHost.name } as never,
+      );
+      if (cancelError) {
+        console.error("[Plan Switch] cancel invoice error:", cancelError);
+        return NextResponse.json({ error: "Failed to switch plan" }, { status: 500 });
+      }
+      // Paid between the read above and here.
+      if (!cancelled) {
+        return NextResponse.json({ error: "INVOICE_CHANGED" }, { status: 409 });
+      }
+      after(() =>
+        logEvent({
+          entityType: "billing",
+          entityId: unpaidRenewal.id,
+          eventType: EventType.INVOICE_CANCELLED,
+          actorType: "host",
+          actorId: user.id,
+          data: {
+            host_id: typedHost.id,
+            amount: unpaidRenewal.amount,
+            period_start: unpaidRenewal.period_start,
+            period_end: unpaidRenewal.period_end,
+            replaced_by: "commission",
+          },
+          req,
+        }),
+      );
+    }
 
     const { error: applyError } = await sc
       .from("hosts")

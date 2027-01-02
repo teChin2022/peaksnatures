@@ -2,9 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createServerClient } from "@supabase/ssr";
 import type { Database } from "@/types/database";
+import { createRateLimiter } from "@/lib/rate-limit";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { isValidPhone } from "@/lib/utils";
 import { SITE_URL } from "@/lib/seo";
+
+const registerRateLimit = createRateLimiter({ limit: 5, windowMs: 60_000, name: "register" });
 
 const registerSchema = z.object({
   name: z.string().min(1, "Name is required"),
@@ -21,6 +24,9 @@ const registerSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const rateLimited = await registerRateLimit.check(req);
+  if (rateLimited) return rateLimited;
+
   try {
     const body = await req.json();
     const parsed = registerSchema.safeParse(body);

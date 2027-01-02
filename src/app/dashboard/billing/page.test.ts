@@ -29,7 +29,7 @@ const TIERS = [{ months: 1, discount_pct: 0 }, { months: 3, discount_pct: 0 }, {
 const PROMPTPAY = { promptpay_id: "0800000000", bank_name: null, bank_account_number: null, bank_account_name: "Peaksnature", payment_display: "qr" };
 const billing = (over: Record<string, unknown> = {}) => ({
   plan_type: "commission", plan_free_expires_at: null, plan_pending_type: null, plan_pending_effective_at: null, plan_pending_term_months: null,
-  wallet_balance: 1250, wallet_negative_since: null, effective_commission_pct: 3, effective_quick_commission_pct: 1, effective_fixed_rate: 590,
+  wallet_balance: 1250, wallet_negative_since: null, wallet_credit_limit: 0, effective_commission_pct: 3, effective_quick_commission_pct: 1, effective_fixed_rate: 590,
   fixed_rate_term_months: null, fixed_rate_term_ends_at: null, fixed_rate_term_tiers: TIERS, platform_payment: PROMPTPAY, invoices: [], ...over,
 });
 const invoice = (over: Record<string, unknown> = {}) => ({
@@ -123,35 +123,41 @@ describe("BillingPage: Commission", () => {
 
   it("says how much is missing when the wallet runs low", async () => {
     await open(billing({ wallet_balance: 120 }));
-    expect(text()).toContain("walletLowHint ฿180 ฿300 7");
+    expect(text()).toContain("walletLowHint ฿180 ฿300");
     // Straight to the amounts, not to a page with another button.
     expect(container.querySelector('a[href="/dashboard/wallet?topup=1"]')).not.toBeNull();
   });
 
-  it("names the day guests may be refused, while they are still let in", async () => {
-    await open(billing({ wallet_balance: -540, wallet_negative_since: "2026-12-20T03:00:00Z" }), { "/api/host/profile": [{ body: { bookingBlocked: false } }] });
-    expect(text()).toContain("walletNegative−฿540walletNegativeHint 28 Dec");
+  it.each([
+    [0, "walletEmpty฿0"],
+    [-540, "walletNegative−฿540"],
+  ])("with ฿%i names the last day to top up and the day guests are refused, while they are still let in", async (wallet_balance, shown) => {
+    await open(billing({ wallet_balance, wallet_negative_since: "2026-12-25T03:00:00Z" }), { "/api/host/profile": [{ body: { bookingBlocked: false } }] });
+    expect(text()).toContain(`${shown}walletNegativeHint 26 Dec 27 Dec`);
     expect(text()).not.toContain("closedTitle");
   });
 
   // Within the credit limit nothing closes, however long it lasts.
-  it("names no day that has already gone by", async () => {
-    await open(billing({ wallet_balance: -540, wallet_negative_since: "2026-11-01T03:00:00Z" }), { "/api/host/profile": [{ body: { bookingBlocked: false } }] });
+  it.each([
+    ["within the credit limit", { wallet_negative_since: "2026-12-25T03:00:00Z", wallet_credit_limit: 1000 }],
+    ["once that day has gone by", { wallet_negative_since: "2026-11-01T03:00:00Z" }],
+  ])("names no day %s", async (_, over) => {
+    await open(billing({ wallet_balance: -540, ...over }), { "/api/host/profile": [{ body: { bookingBlocked: false } }] });
     expect(text()).toContain("walletNegativePlain");
   });
 
-  it("says guests cannot book only when the server says so", async () => {
-    await open(billing({ wallet_balance: -540, wallet_negative_since: "2026-12-14T03:00:00Z" }), { "/api/host/profile": [{ body: { bookingBlocked: true } }] });
-    expect(text()).toContain("closedTitle−฿540walletClosedHint 14 Dec");
+  it.each([[0, "฿0"], [-540, "−฿540"]])("with ฿%i says guests cannot book only when the server says so", async (wallet_balance, amount) => {
+    await open(billing({ wallet_balance, wallet_negative_since: "2026-12-14T03:00:00Z" }), { "/api/host/profile": [{ body: { bookingBlocked: true } }] });
+    expect(text()).toContain(`closedTitle${amount}walletClosedHint 14 Dec`);
     expect(text()).toContain("blockedAlsoStops");
   });
 });
 
 describe("BillingPage: Free", () => {
   it.each([
-    ["2027-01-31", "31 Jan 2027daysLeft 37freeClosesOn 7 Feb 2027"],
-    ["2026-12-22", "freeExpiredTitlefreeGraceHint 28 Dec"],
-    ["2026-12-10", "closedTitlefreeClosedHint"],
+    ["2027-01-31", "31 Jan 2027daysLeft 37freeClosesOn 2 Feb 2027"],
+    ["2026-12-25", "freeExpiredTitlefreeGraceHint 26 Dec"],
+    ["2026-12-24", "closedTitlefreeClosedHint"],
   ])("ending %s", async (ends, shown) => {
     await open(billing({ plan_type: "free", plan_free_expires_at: `${ends}T00:00:00+00:00` }));
     expect(text()).toContain(shown);
@@ -343,6 +349,72 @@ describe("BillingPage: changing to Fixed Rate", () => {
     await press("goPay");
     expect(h.toast.error).toHaveBeenCalledWith("switchFailed");
     expect(button("goPay")?.disabled).toBe(false);
+  });
+});
+
+// The cron billed the last term again, and issuing that bill moved the term on.
+describe("BillingPage: an unpaid renewal", () => {
+  const RENEWAL = invoice({ id: "renewal", amount: 6018, period_start: "2026-12-01", period_end: "2027-11-30", due_date: "2026-12-01", term_months: 12, discount_pct: 15 });
+  const TRAPPED = { plan_type: "fixed_rate", fixed_rate_term_months: 12, fixed_rate_term_ends_at: "2027-11-30", invoices: [RENEWAL] };
+
+  it("can be paid, or left for another term or plan", async () => {
+    await open(billing(TRAPPED));
+    expect(el("go-pay")).not.toBeNull();
+    expect(text()).not.toContain("payBillFirst");
+    expect(el("go-term")?.textContent).toContain("otherTerm");
+    expect(el("go-commission")).not.toBeNull();
+    expect(text()).toContain("replacesBill ฿6,018");
+  });
+
+  it("sells another term from the day the unpaid one began", async () => {
+    await open(billing(TRAPPED), {
+      "/api/host/billing": [{ body: billing(TRAPPED) }, { body: billing({ ...TRAPPED, fixed_rate_term_months: 1, fixed_rate_term_ends_at: "2026-12-31", invoices: [] }) }],
+      "/api/host/plan/switch": [{ status: 402, body: { ...QUOTE, amount: 590, period_start: "2026-12-01", period_end: "2026-12-31", term_months: 1 } }],
+      "/api/host/plan/activate": [{ body: { success: true } }],
+    });
+    await press(el("go-term"));
+    expect(text()).toContain("lapsedLead 1 Dec 2026");
+    expect(text()).toContain("replacesBill ฿6,018");
+    // A term other than the one on the bill is picked already.
+    await press("goPay ฿590");
+    await pickSlip();
+    await press("sendSlip");
+    expect(writes()).toEqual([
+      ["/api/host/plan/switch", { plan_type: "fixed_rate", term_months: 1 }],
+      ["/api/host/plan/activate", { term_months: "1" }],
+    ]);
+    expect(h.toast.success).toHaveBeenCalledWith("doneBill");
+  });
+
+  it("changes to Commission with no days to lose, naming the bill that goes", async () => {
+    await open(billing(TRAPPED), { "/api/host/billing": [{ body: billing(TRAPPED) }, { body: billing() }], "/api/host/plan/switch": [{ body: { success: true } }] });
+    await press(el("go-commission"));
+    expect(text()).toContain("replacesBill ฿6,018");
+    expect(text()).not.toContain("losesTerm");
+    await press("switchGo");
+    expect(writes()).toEqual([["/api/host/plan/switch", { plan_type: "commission", invoice_id: "renewal" }]]);
+    expect(h.toast.success).toHaveBeenCalledWith("doneCommission");
+  });
+
+  // Paid in another tab: the same button would now throw a year away.
+  it("shows the days to lose when the bill was paid in the meantime", async () => {
+    const paid = { ...TRAPPED, invoices: [{ ...RENEWAL, status: "paid", paid_at: "2026-12-25T10:00:00Z" }] };
+    await open(billing(TRAPPED), { "/api/host/billing": [{ body: billing(TRAPPED) }, { body: billing(paid) }], "/api/host/plan/switch": [{ status: 409, body: { error: "INVOICE_CHANGED" } }] });
+    await press(el("go-commission"));
+    await press("switchGo");
+    expect(h.toast.error).toHaveBeenCalledWith("billChanged");
+    expect(text()).toContain("losesTerm 30 Nov 2027 340");
+    expect(button("switchAndLose 340")).toBeDefined();
+  });
+
+  it.each([
+    ["an older bill is open too", [invoice({ id: "old", period_start: "2026-10-01", period_end: "2026-10-31", due_date: "2026-10-01" }), RENEWAL]],
+    ["it was marked paid once", [{ ...RENEWAL, paid_at: "2026-12-02T02:00:00Z" }]],
+  ])("is asked for first when %s", async (_label, invoices) => {
+    await open(billing({ ...TRAPPED, invoices }));
+    expect(text()).toContain("payBillFirst");
+    expect(el("go-term")).toBeNull();
+    expect(el("go-commission")).toBeNull();
   });
 });
 

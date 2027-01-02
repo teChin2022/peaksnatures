@@ -1,6 +1,6 @@
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { getCacheEnvPrefix, getReadyRedis } from "@/lib/redis";
-import type { PlatformAdmin } from "@/types/database";
+import type { Host, PlatformAdmin } from "@/types/database";
 import type { EasySlipV2RawSlip } from "@/lib/easyslip";
 
 type AlertAdmin = Pick<PlatformAdmin, "email" | "line_user_id" | "line_channel_access_token">;
@@ -132,6 +132,27 @@ export function alertStoppedPayment(p: {
       ...(appUrl ? [`🔗 ${appUrl}/admin/hosts/${p.hostId}`] : []),
     ].join("\n"),
     `plan-stopped:${p.hostId}`,
+  );
+}
+
+/**
+ * A host was not told about a booking: their SMS or LINE failed three times and
+ * the backup email failed too. Never throttled: each one is a different notice.
+ */
+export function alertHostUnreachable(p: {
+  host: Pick<Host, "id" | "name" | "phone">;
+  about: string;
+  bookingId: string | undefined;
+}): Promise<void> {
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL || "";
+  return alertAdmins(
+    [
+      "⚠️ แจ้งโฮสต์เรื่องการจองไม่สำเร็จ กรุณาโทรแจ้งโฮสต์",
+      `เรื่อง: ${p.about}`,
+      `โฮสต์: ${p.host.name} (${p.host.id})`,
+      `โทร: ${p.host.phone || "-"}`,
+      ...(appUrl ? [`🔗 ${appUrl}/admin/bookings${p.bookingId ? `/${p.bookingId}` : ""}`] : []),
+    ].join("\n"),
   );
 }
 

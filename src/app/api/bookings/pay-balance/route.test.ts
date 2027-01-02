@@ -102,6 +102,15 @@ describe("POST /api/bookings/pay-balance", () => {
     );
   });
 
+  // 2027-01-01: the slip was already spent at /api/verify-slip, so refusing here lost the guest's payment.
+  it("settles the balance of a booking already made while the host's new bookings are stopped", async () => {
+    h.isHostBlocked.mockReturnValue(true);
+    const supabase = mockClient();
+
+    expect((await pay(body())).status).toBe(200);
+    expect(settled(supabase)).toBe(true);
+  });
+
   // F-05: any non-empty string used to pass as a slip.
   it("refuses a slip the server cannot match, and settles nothing", async () => {
     const supabase = mockClient();

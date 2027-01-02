@@ -12,12 +12,11 @@ import {
 import { createSupabaseMock, type SupabaseMockOptions } from "../../test/helpers/supabase";
 import { makeBillingConfig } from "../../test/fixtures/db";
 
-const { createServiceRoleClient, logEvent, sendSms, resendSend, afterCallbacks } = vi.hoisted(() => ({
+const { createServiceRoleClient, logEvent, notifyHostAlert, afterCallbacks } = vi.hoisted(() => ({
   afterCallbacks: [] as Array<() => unknown>,
   createServiceRoleClient: vi.fn(),
   logEvent: vi.fn(),
-  sendSms: vi.fn(),
-  resendSend: vi.fn(),
+  notifyHostAlert: vi.fn(),
 }));
 
 vi.mock("next/server", async (importOriginal) => ({
@@ -31,12 +30,7 @@ vi.mock("@/lib/history-log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/history-log")>()),
   logEvent,
 }));
-vi.mock("@/lib/notifications", () => ({ sendSms }));
-vi.mock("resend", () => ({
-  Resend: class {
-    emails = { send: resendSend };
-  },
-}));
+vi.mock("@/lib/notifications", () => ({ notifyHostAlert }));
 
 /** Runs what the code deferred with after(), as Next does once the response is sent. */
 const runAfter = async () => {
@@ -57,6 +51,7 @@ const COMMISSION_HOST = {
   quick_commission_pct_override: null,
   wallet_balance: 1000,
   wallet_credit_limit: 0,
+  wallet_negative_since: null,
   name: "Somchai",
   email: "host@peaksnature.com",
   phone: "0812345678",
@@ -92,10 +87,7 @@ beforeEach(() => {
   afterCallbacks.length = 0;
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  vi.stubEnv("RESEND_API_KEY", "resend-key");
-  vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: true } as Response)));
-  sendSms.mockResolvedValue({ success: true });
-  resendSend.mockResolvedValue({ id: "email-1" });
+  notifyHostAlert.mockResolvedValue({ success: true, channel: "sms" });
 });
 
 afterEach(() => {
@@ -243,11 +235,11 @@ describe("deductCommission", () => {
     await deductCommission("booking-1");
     expect(supabase.rpc).toHaveBeenCalledWith("deduct_wallet_commission", expect.anything());
     expect(logEvent).not.toHaveBeenCalled();
-    expect(sendSms).not.toHaveBeenCalled();
+    expect(notifyHostAlert).not.toHaveBeenCalled();
 
     await runAfter();
     expect(logEvent).toHaveBeenCalledWith(expect.objectContaining({ entityType: "billing", entityId: "booking-1" }));
-    expect(sendSms).toHaveBeenCalledWith("0812345678", expect.stringContaining("฿500"));
+    expect(notifyHostAlert.mock.calls[0][1]).toContain("฿500");
   });
 
   it("charges the configured percentage and records the transaction", async () => {
@@ -469,7 +461,7 @@ describe("deductCommission", () => {
       await deductCommission("booking-1");
       await runAfter();
       expect(logEvent).not.toHaveBeenCalled();
-      expect(sendSms).not.toHaveBeenCalled();
+      expect(notifyHostAlert).not.toHaveBeenCalled();
     });
   });
 
@@ -515,13 +507,37 @@ describe("deductCommission", () => {
     expect(logEvent).not.toHaveBeenCalled();
   });
 
+  // A read that failed used to charge nothing and leave nothing behind for the cron to retry.
+  it.each([
+    ["the booking", { bookings: { data: null, error: { message: "timeout" } } }, "timeout"],
+    ["the billing config", { platform_billing_config: { data: null, error: { message: "timeout" } } }, "Billing config not found"],
+  ])("queues a retry when %s cannot be read", async (_label, override, reason) => {
+    const supabase = mockClient({ ...deductTables(), ...override }, { deduct_wallet_commission: deductOk });
+
+    expect(await deductCommission("booking-1")).toBe("failed");
+
+    expect(supabase.rpc).not.toHaveBeenCalled();
+    expect(supabase.builderFor("billing_retry_queue").insert).toHaveBeenCalledWith({
+      booking_id: "booking-1",
+      operation: "deduct_commission",
+      last_error: reason,
+    });
+  });
+
+  it("says whether this call took the fee", async () => {
+    mockClient(deductTables(), { deduct_wallet_commission: deductOk });
+    expect(await deductCommission("booking-1")).toBe("done");
+    mockClient(deductTables({ counts: [1, 0] }), { deduct_wallet_commission: deductOk });
+    expect(await deductCommission("booking-1")).toBe("nothing");
+  });
+
   it("swallows any failure once it has a client", async () => {
     createServiceRoleClient.mockReturnValue({
       from: () => {
         throw new Error("query exploded");
       },
     });
-    await expect(deductCommission("booking-1")).resolves.toBeUndefined();
+    await expect(deductCommission("booking-1")).resolves.toBe("failed");
     expect(console.error).toHaveBeenCalled();
   });
 
@@ -534,127 +550,53 @@ describe("deductCommission", () => {
     await expect(deductCommission("booking-1")).rejects.toThrow("no database");
   });
 
-  describe("negative balance warnings", () => {
-    const overdrawn = { data: [{ new_balance: -500, transaction_id: "txn-1" }], error: null };
-
-    it("stays quiet while the balance is still positive", async () => {
-      mockClient(deductTables(), { deduct_wallet_commission: deductOk });
-      await deductCommission("booking-1");
+  describe("the alert at ฿0 or less", () => {
+    const leaving = (new_balance: number) => ({ deduct_wallet_commission: { data: [{ new_balance, transaction_id: "txn-1" }], error: null } });
+    const charge = async (new_balance: number, host: object = {}) => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-10T14:00:00+07:00") });
+      const supabase = mockClient(deductTables({ host: { ...COMMISSION_HOST, ...host } }), leaving(new_balance));
+      const outcome = await deductCommission("booking-1");
       await runAfter();
-      expect(sendSms).not.toHaveBeenCalled();
+      return { supabase, outcome };
+    };
+    afterEach(() => void vi.useRealTimers());
+
+    it("stays quiet while there is money left", async () => {
+      await charge(1);
+      expect(notifyHostAlert).not.toHaveBeenCalled();
     });
 
-    it("texts the host when the wallet goes negative", async () => {
-      mockClient(deductTables(), { deduct_wallet_commission: overdrawn });
-      await deductCommission("booking-1");
-      await runAfter();
-      expect(sendSms).toHaveBeenCalledWith("0812345678", expect.stringContaining("฿500"));
-    });
-
-    it("marks the warning urgent once the credit limit is breached", async () => {
-      mockClient(
-        deductTables({ host: { ...COMMISSION_HOST, wallet_credit_limit: 100 } }),
-        { deduct_wallet_commission: overdrawn },
+    it.each([[0, "กระเป๋าเงินเหลือ ฿0"], [-500, "กระเป๋าเงินติดลบ ฿500"]])("leaving ฿%i, names the day bookings stop", async (balance, wallet) => {
+      const { supabase } = await charge(balance);
+      expect(notifyHostAlert).toHaveBeenCalledTimes(1);
+      expect(notifyHostAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ phone: "0812345678", email: "host@peaksnature.com", notification_preference: "sms" }),
+        `${wallet} การจองจะหยุด 12 ม.ค. กรุณาเติมเงิน`,
+        expect.any(String),
+        "topUp",
+        expect.stringContaining("12 ม.ค."),
       );
-      await deductCommission("booking-1");
-      await runAfter();
-      expect(sendSms).toHaveBeenCalledWith("0812345678", expect.stringContaining("URGENT"));
+      expect(supabase.builderFor("bookings").select).toHaveBeenCalledWith(expect.stringContaining("wallet_negative_since"));
     });
 
-    it("pushes to LINE first when the host prefers it", async () => {
-      mockClient(
-        deductTables({
-          host: {
-            ...COMMISSION_HOST,
-            notification_preference: "line",
-            line_channel_access_token: "token",
-            line_user_id: "U1",
-          },
-        }),
-        { deduct_wallet_commission: overdrawn },
-      );
-
-      await deductCommission("booking-1");
-
-      await runAfter();
-      expect(fetch).toHaveBeenCalledWith("https://api.line.me/v2/bot/message/push", expect.any(Object));
-      expect(sendSms).not.toHaveBeenCalled();
+    it("counts from the day the wallet emptied, not from this charge", async () => {
+      await charge(-500, { wallet_balance: -100, wallet_negative_since: "2027-01-09T03:00:00Z" });
+      expect(notifyHostAlert.mock.calls[0][1]).toContain("หยุด 11 ม.ค.");
     });
 
-    it("falls back to SMS when the LINE push is rejected", async () => {
-      vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: false } as Response)));
-      mockClient(
-        deductTables({
-          host: {
-            ...COMMISSION_HOST,
-            notification_preference: "line",
-            line_channel_access_token: "token",
-            line_user_id: "U1",
-          },
-        }),
-        { deduct_wallet_commission: overdrawn },
-      );
-
-      await deductCommission("booking-1");
-
-      await runAfter();
-      expect(sendSms).toHaveBeenCalled();
+    it("says bookings have stopped once they have", async () => {
+      await charge(-500, { wallet_balance: -100, wallet_negative_since: "2027-01-08T03:00:00Z" });
+      expect(notifyHostAlert.mock.calls[0][1]).toContain("ถูกระงับแล้ว");
     });
 
-    it("falls back to email when the SMS fails", async () => {
-      sendSms.mockResolvedValue({ success: false });
-      mockClient(deductTables(), { deduct_wallet_commission: overdrawn });
-
-      await deductCommission("booking-1");
-
-      await runAfter();
-      expect(resendSend).toHaveBeenCalledWith(
-        expect.objectContaining({ to: ["host@peaksnature.com"], subject: expect.stringContaining("-฿500") }),
-      );
+    it("names no day within the host's credit limit, which never stops bookings", async () => {
+      await charge(-500, { wallet_credit_limit: 1000 });
+      expect(notifyHostAlert.mock.calls[0][1]).toBe("กระเป๋าเงินติดลบ ฿500 กรุณาเติมเงิน");
     });
 
-    it("uses a configured from-address for the warning email", async () => {
-      vi.stubEnv("RESEND_FROM_EMAIL", `"Peaks Billing" <billing @peaksnature.com>`);
-      sendSms.mockResolvedValue({ success: false });
-      mockClient(deductTables(), { deduct_wallet_commission: overdrawn });
-
-      await deductCommission("booking-1");
-
-      await runAfter();
-      expect(resendSend).toHaveBeenCalledWith(
-        expect.objectContaining({ from: "Peaks Billing <billing@peaksnature.com>" }),
-      );
-    });
-
-    it("warns when there is no channel left to reach the host", async () => {
-      mockClient(
-        deductTables({ host: { ...COMMISSION_HOST, phone: null, email: null } }),
-        { deduct_wallet_commission: overdrawn },
-      );
-
-      await deductCommission("booking-1");
-
-      await runAfter();
-      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("no channel available"));
-    });
-
-    it("skips the email fallback when Resend is not configured", async () => {
-      vi.stubEnv("RESEND_API_KEY", "");
-      sendSms.mockResolvedValue({ success: false });
-      mockClient(deductTables(), { deduct_wallet_commission: overdrawn });
-
-      await deductCommission("booking-1");
-
-      await runAfter();
-      expect(resendSend).not.toHaveBeenCalled();
-      expect(console.warn).toHaveBeenCalledWith(expect.stringContaining("RESEND_API_KEY not configured"));
-    });
-
-    it("swallows a failure in the warning itself", async () => {
-      sendSms.mockRejectedValue(new Error("sms exploded"));
-      mockClient(deductTables(), { deduct_wallet_commission: overdrawn });
-
-      await expect(deductCommission("booking-1")).resolves.toBeUndefined();
+    it("leaves the charge done when the alert fails", async () => {
+      notifyHostAlert.mockRejectedValue(new Error("sms exploded"));
+      expect((await charge(-500)).outcome).toBe("done");
     });
   });
 });
@@ -693,13 +635,31 @@ describe("refundCommission", () => {
     expect(supabase.rpc).not.toHaveBeenCalled();
   });
 
-  it("does nothing when the ledger cannot be read", async () => {
-    const supabase = mockClient(
-      { ...refundTables(), wallet_transactions: [{ data: null, error: { message: "boom" } }] },
-      refundOk,
-    );
-    await refundCommission("booking-1");
+  // Without the refund count, a fee already given back would be given back twice.
+  it.each([
+    ["the charges", [{ data: null, error: { message: "boom" } }]],
+    ["the refunds", [{ data: [{ id: "txn-1", host_id: "host-1", amount: -200 }] }, { error: { message: "boom" } }]],
+  ])("refunds nothing and queues a retry when %s cannot be read", async (_label, wallet_transactions) => {
+    const supabase = mockClient({ ...refundTables(), wallet_transactions }, refundOk);
+    expect(await refundCommission("booking-1")).toBe("failed");
     expect(supabase.rpc).not.toHaveBeenCalled();
+    expect(supabase.builderFor("billing_retry_queue").insert).toHaveBeenCalledWith({
+      booking_id: "booking-1",
+      operation: "refund_commission",
+      last_error: "boom",
+    });
+  });
+
+  // The caller charges the new price on "done": never for a booking that was not charged, nor on top of a fee still held.
+  it("says whether the fee is back with the host", async () => {
+    mockClient(refundTables(), refundOk);
+    expect(await refundCommission("booking-1")).toBe("done");
+    mockClient(refundTables({ refundCount: 1 }), refundOk);
+    expect(await refundCommission("booking-1")).toBe("done");
+    mockClient(refundTables({ txns: [] }), refundOk);
+    expect(await refundCommission("booking-1")).toBe("nothing");
+    mockClient(refundTables(), { refund_wallet_commission: { data: null, error: { message: "wallet locked" } } });
+    expect(await refundCommission("booking-1")).toBe("failed");
   });
 
   it("does nothing when the commission was already refunded", async () => {
@@ -746,7 +706,7 @@ describe("refundCommission", () => {
         throw new Error("query exploded");
       },
     });
-    await expect(refundCommission("booking-1")).resolves.toBeUndefined();
+    await expect(refundCommission("booking-1")).resolves.toBe("failed");
     expect(console.error).toHaveBeenCalled();
   });
 });
@@ -804,16 +764,12 @@ describe("processBillingRetryQueue", () => {
     await expect(processBillingRetryQueue()).resolves.toEqual({ processed: 0, resolved: 0, exhausted: 0 });
   });
 
-  it("marks a deduction resolved once the ledger shows the charge", async () => {
+  it("marks a deduction resolved once it is charged", async () => {
     const supabase = mockClient(
       {
         ...deductTables(),
         billing_retry_queue: [{ data: [queueRow()] }, {}],
-        wallet_transactions: [
-          { count: 0 }, { count: 0 },          // deductCommission's idempotency check
-          { count: 0 },                         // refund count for the resolution check
-          { count: 1 },                         // commission count
-        ],
+        wallet_transactions: [{ count: 0 }, { count: 0 }], // deductCommission's idempotency check
       },
       { deduct_wallet_commission: deductOk },
     );
@@ -824,15 +780,13 @@ describe("processBillingRetryQueue", () => {
     );
   });
 
-  it("marks a refund resolved once the ledger shows the refund", async () => {
+  it("marks a refund resolved once it is paid back", async () => {
     mockClient(
       {
         billing_retry_queue: [{ data: [queueRow({ operation: "refund_commission" })] }, {}],
         wallet_transactions: [
           { data: [{ id: "txn-1", host_id: "host-1", amount: -200 }] }, // refundCommission lookup
           { count: 0 },                                                 // its refund count
-          { count: 1 },                                                 // resolution: refunds
-          { count: 1 },                                                 // resolution: commissions
         ],
         bookings: { data: { homestay_id: "homestay-1", total_price: 2000 } },
         history_logs: {},
@@ -841,6 +795,16 @@ describe("processBillingRetryQueue", () => {
     );
 
     await expect(processBillingRetryQueue()).resolves.toMatchObject({ resolved: 1 });
+  });
+
+  // Queued when the booking could not be read, so before anything was known of the plan.
+  it("closes a row that turns out to owe nothing, instead of raising an alarm after five tries", async () => {
+    const supabase = mockClient({
+      ...deductTables({ host: { ...COMMISSION_HOST, plan_type: "fixed_rate" } }),
+      billing_retry_queue: [{ data: [queueRow({ attempts: 4 })] }, {}],
+    });
+    await expect(processBillingRetryQueue()).resolves.toEqual({ processed: 1, resolved: 1, exhausted: 0 });
+    expect(supabase.rpc).not.toHaveBeenCalled();
   });
 
   it("backs off exponentially while the operation stays unresolved", async () => {
@@ -852,7 +816,7 @@ describe("processBillingRetryQueue", () => {
         ...deductTables(),
         // select, then the failed deduction's own enqueue, then the back-off update
         billing_retry_queue: [{ data: [queueRow({ attempts: 1 })] }, {}, {}],
-        wallet_transactions: [{ count: 0 }, { count: 0 }, { count: 0 }, { count: 0 }],
+        wallet_transactions: [{ count: 0 }, { count: 0 }],
       },
       { deduct_wallet_commission: { data: null, error: { message: "still locked" } } },
     );
@@ -873,7 +837,7 @@ describe("processBillingRetryQueue", () => {
       {
         ...deductTables(),
         billing_retry_queue: [{ data: [queueRow({ attempts: 4 })] }, {}, {}],
-        wallet_transactions: [{ count: 0 }, { count: 0 }, { count: 0 }, { count: 0 }],
+        wallet_transactions: [{ count: 0 }, { count: 0 }],
       },
       { deduct_wallet_commission: { data: null, error: { message: "still locked" } } },
     );

@@ -358,6 +358,7 @@ async function notifyWalletLow(sc: ReturnType<typeof createServiceRoleClient>, h
       hostRow as Parameters<typeof notifyHostAlert>[0],
       "ผู้ช่วย AI หยุดตอบแขกชั่วคราว เงินในกระเป๋าไม่พอ เติมเงินได้ที่เมนูกระเป๋าเงิน",
       "ผู้ช่วย AI หยุดชั่วคราว: เติมเงินในกระเป๋า",
+      "topUp",
     );
   } catch (err) {
     console.error("[guest-ai] wallet notice failed:", (err as Error).message);

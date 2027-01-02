@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "./route";
-import { createSupabaseMock } from "../../../../../test/helpers/supabase";
+import { createSupabaseMock, type SupabaseMockOptions } from "../../../../../test/helpers/supabase";
 import { makeRequest, readJson, uniqueIp } from "../../../../../test/helpers/request";
 
 const h = vi.hoisted(() => ({
@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   createServiceRoleClient: vi.fn(),
   isAdmin: vi.fn(),
   logEvent: vi.fn(),
+  notifyAdminsNewHostRegistration: vi.fn(),
   afterCallbacks: [] as Array<() => unknown>,
 }));
 
@@ -20,6 +21,9 @@ vi.mock("@/lib/history-log", async (importOriginal) => ({
   logEvent: h.logEvent,
 }));
 vi.mock("@/lib/admin", () => ({ isAdmin: h.isAdmin }));
+vi.mock("@/lib/notifications", () => ({
+  notifyAdminsNewHostRegistration: h.notifyAdminsNewHostRegistration,
+}));
 vi.mock("next/server", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/server")>()),
   after: (cb: () => unknown) => {
@@ -38,6 +42,7 @@ beforeEach(() => {
   h.afterCallbacks.length = 0;
   h.logEvent.mockReset().mockResolvedValue(undefined);
   h.isAdmin.mockReset().mockResolvedValue(false);
+  h.notifyAdminsNewHostRegistration.mockReset().mockResolvedValue(undefined);
   // No OTP row matches: every try is a wrong code.
   h.createServiceRoleClient.mockReturnValue(createSupabaseMock({ tables: { login_otps: { data: null } } }));
 });
@@ -98,6 +103,7 @@ describe("POST /api/auth/verify-otp: the login audit entry", () => {
           login_otps: [{ data: { id: "otp-1", expires_at: "2999-01-01T00:00:00Z" } }, {}],
           hosts: { data: access.host ?? null },
           host_staff: { data: access.staff ?? null },
+          platform_admins: { data: access.admin ? { id: "admin-1" } : null },
         },
       }),
     );
@@ -135,5 +141,63 @@ describe("POST /api/auth/verify-otp: the login audit entry", () => {
     signedIn({ host: { id: "host-1" }, admin: true });
     await verify(freshEmail());
     expect(await loggedEvents()).toEqual(["HOST_LOGIN"]);
+  });
+});
+
+// The confirmation link, opened in another browser, confirms the email but
+// cannot sign in there, so the callback never made the host row. The owner then
+// signed in here to a dashboard that only ever failed, and no admin heard of them.
+describe("POST /api/auth/verify-otp: an owner with no host record yet", () => {
+  const OTP_ROWS = [{ data: { id: "otp-1", expires_at: "2999-01-01T00:00:00Z" } }, {}];
+  const signIn = async (tables: NonNullable<SupabaseMockOptions["tables"]>) => {
+    const db = createSupabaseMock({ tables: { login_otps: OTP_ROWS, ...tables } });
+    h.createServiceRoleClient.mockReturnValue(db);
+    h.createServerSupabaseClient.mockResolvedValue({
+      auth: {
+        signInWithPassword: vi.fn(async () => ({
+          data: { user: { id: "user-9", email: "somchai@example.com", user_metadata: { name: "Somchai", phone: "0812345678" } } },
+          error: null,
+        })),
+      },
+    });
+    const { status } = await verify(freshEmail());
+    for (const cb of h.afterCallbacks.splice(0)) await cb();
+    const inserted = db.calls
+      .filter((c) => c.table === "hosts")
+      .flatMap((c) => (c.builder.insert as ReturnType<typeof vi.fn>).mock.calls.map(([row]) => row));
+    return { status, inserted };
+  };
+
+  it("creates it, waiting for approval, and tells the admins", async () => {
+    const { status, inserted } = await signIn({ hosts: [{ data: null }, {}] });
+
+    expect(status).toBe(200);
+    expect(inserted).toEqual([
+      expect.objectContaining({ user_id: "user-9", name: "Somchai", email: "somchai@example.com", phone: "0812345678", status: "pending" }),
+    ]);
+    expect(h.notifyAdminsNewHostRegistration).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["an owner who has one", { hosts: { data: { id: "host-1" } } }],
+    ["a staff login", { host_staff: { data: { id: "staff-1" } } }],
+    ["a platform admin", { platform_admins: { data: { id: "admin-1" } } }],
+    // Unread is not "none": a stray row would split the login from its real role.
+    ["a login whose host lookup fails", { hosts: { error: { message: "timeout" } } }],
+    ["a login whose staff lookup fails", { host_staff: { error: { message: "timeout" } } }],
+    ["a login whose admin lookup fails", { platform_admins: { error: { message: "timeout" } } }],
+  ])("creates nothing for %s, and still signs them in", async (_, tables) => {
+    const { status, inserted } = await signIn(tables);
+
+    expect(status).toBe(200);
+    expect(inserted).toEqual([]);
+    expect(h.notifyAdminsNewHostRegistration).not.toHaveBeenCalled();
+  });
+
+  it("still signs in when the record cannot be saved, and tells no admin", async () => {
+    const { status } = await signIn({ hosts: [{ data: null }, { error: { message: "insert failed" } }] });
+
+    expect(status).toBe(200);
+    expect(h.notifyAdminsNewHostRegistration).not.toHaveBeenCalled();
   });
 });

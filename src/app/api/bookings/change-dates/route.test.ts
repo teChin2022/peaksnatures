@@ -22,6 +22,7 @@ vi.mock("@/lib/notifications", () => ({
   sendDateChangeSmsNotification: vi.fn(),
   dispatchHostNotification: vi.fn(),
   buildDateChangeMessage: vi.fn(),
+  buildDateChangeEmail: vi.fn(),
 }));
 vi.mock("@/lib/history-log", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/history-log")>()),

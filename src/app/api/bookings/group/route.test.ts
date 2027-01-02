@@ -5,6 +5,7 @@ import { EventType } from "@/lib/history-log";
 import { buildBookingRequest, type BookingSlipFields } from "@/lib/booking-request";
 import { createQueryBuilder, createSupabaseMock, type QueryResponse } from "../../../../../test/helpers/supabase";
 import { makeRequest, readJson } from "../../../../../test/helpers/request";
+import { makePromoCode } from "../../../../../test/fixtures/db";
 
 // Scope: the slip/verification rules and the guest quick booking gate this
 // route shares with POST /api/bookings. Per-room pricing is verifyRoomLineItem's
@@ -63,6 +64,7 @@ vi.mock("@/lib/notifications", () => ({
   sendGroupHostSmsNotification: h.sendGroupHostSmsNotification,
   dispatchGroupHostNotification: h.dispatchGroupHostNotification,
   buildGroupBookingMessage: h.buildGroupBookingMessage,
+  buildGroupBookingEmail: vi.fn(() => "<p>email</p>"),
   sendRecommenderPromoUsedNotification: vi.fn(),
 }));
 vi.mock("@/lib/rate-limit", () => ({ createRateLimiter: () => ({ check: h.rateLimitCheck }) }));
@@ -117,12 +119,13 @@ const homestay = (mode: string | undefined, deposit = 0) => ({
 });
 
 /** `lookup` is the waiting-bookings check a quick request makes first. */
-function mockClient(mode: string | undefined, lookup?: QueryResponse, deposit = 0) {
+function mockClient(mode: string | undefined, lookup?: QueryResponse, deposit = 0, heldRooms: string[] = []) {
   const supabase = createSupabaseMock({
     tables: {
       homestays: { data: homestay(mode, deposit) },
       bookings: lookup ? [lookup, { data: MEMBERS }] : { data: MEMBERS },
       booking_groups: { data: { id: GROUP_ID } },
+      booking_holds: { data: heldRooms.map(item) },
     },
     rpc: { create_booking_group_atomic: { data: GROUP_ID } },
   });
@@ -203,7 +206,7 @@ describe("POST /api/bookings/group", () => {
       return createQueryBuilder(table === "homestays" ? { data: pending } : {});
     });
 
-    expect((await post(body())).status).toBe(403);
+    await expect(readJson(await post(body()))).resolves.toMatchObject({ status: 403, body: { code: "HOST_BLOCKED" } });
     expect(supabase.rpc).not.toHaveBeenCalled();
     expect(h.claimVerifiedSlip).not.toHaveBeenCalled();
   });
@@ -293,9 +296,21 @@ describe("POST /api/bookings/group", () => {
       const supabase = mockClient("normal");
       await expect(readJson(await post(body()))).resolves.toEqual({
         status: 403,
-        body: { error: "This homestay is temporarily unavailable for new bookings" },
+        body: { error: "This homestay is temporarily unavailable for new bookings", code: "HOST_BLOCKED" },
       });
       expect(supabase.rpc).not.toHaveBeenCalled();
+    });
+
+    // 2027-01-01: a guest who reached the QR before the stop transferred, and only then was refused.
+    it.each([
+      ["books the cart when live holds cover every house", [ROOM_A, ROOM_B], 201],
+      ["refuses the cart when one house is not held", [ROOM_A], 403],
+    ])("once the host is stopped, %s", async (_label, heldRooms, status) => {
+      h.isHostBlocked.mockReturnValue(true);
+      const supabase = mockClient("normal", undefined, 0, heldRooms);
+      expect((await post(body({ session_id: "session-abc" }))).status).toBe(status);
+      expect(supabase.builderFor("booking_holds").eq).toHaveBeenCalledWith("session_id", "session-abc");
+      expect(supabase.rpc).toHaveBeenCalledTimes(status === 201 ? 1 : 0);
     });
   });
 
@@ -325,6 +340,16 @@ describe("POST /api/bookings/group", () => {
       });
       expect(supabase.rpc).not.toHaveBeenCalled();
       expect(h.deductCommission).not.toHaveBeenCalled();
+    });
+
+    // 2027-01-02: the guest was at the QR when the host went quick only, and was refused after paying.
+    it.each([
+      ["books the cart when live holds cover every house", [ROOM_A, ROOM_B], 201],
+      ["refuses the cart when one house is not held", [ROOM_A], 403],
+    ])("once the host is on quick only, %s", async (_label, heldRooms, status) => {
+      const supabase = mockClient("quick", undefined, 0, heldRooms);
+      expect((await post(body({ session_id: "session-abc" }))).status).toBe(status);
+      expect(supabase.rpc).toHaveBeenCalledTimes(status === 201 ? 1 : 0);
     });
 
     it("still takes a normal booking from a host on both", async () => {
@@ -445,6 +470,83 @@ describe("POST /api/bookings/group", () => {
     });
   });
 
+  // 2027-01-02: these were refused here, after the guest had paid.
+  describe("something the host changed while the guest was paying", () => {
+    const PROMO_ID = uuid(4);
+    const promoClient = (promo: object | null, over: { enabled?: boolean; redeemed?: object[] } = {}) => {
+      const supabase = createSupabaseMock({
+        tables: {
+          homestays: { data: { ...homestay("normal"), promo_codes_enabled: over.enabled ?? true } },
+          promo_codes: { data: promo },
+          promo_redemptions: [{ data: over.redeemed ?? [] }, {}],
+          bookings: { data: MEMBERS },
+          booking_groups: { data: { id: GROUP_ID } },
+        },
+        rpc: { create_booking_group_atomic: { data: GROUP_ID } },
+      });
+      h.createServiceRoleClient.mockReturnValue(supabase);
+      return supabase;
+    };
+    const code = (over: object = {}) => makePromoCode({ id: PROMO_ID, discount_value: 10, ...over });
+
+    it.each([
+      ["was switched off for the homestay", code(), { enabled: false }],
+      ["was switched off", code({ is_active: false }), {}],
+      ["expired", code({ expires_at: "2020-01-01" }), {}],
+      ["was used up", code({ max_uses: 5, times_used: 5 }), {}],
+    ])("keeps the price of a code that %s, and leaves the cart to the host", async (_label, promo, over) => {
+      const supabase = promoClient(promo, over);
+      expect((await post(body({ promo_code_id: PROMO_ID }))).status).toBe(201);
+      expect(supabase.rpc).toHaveBeenCalledWith(
+        "create_booking_group_atomic",
+        expect.objectContaining({ p_total_price: 3600, p_discount_amount: 400, p_amount_paid: 3600, p_status: "pending", p_easyslip_verified: false }),
+      );
+      expect(h.claimVerifiedSlip).toHaveBeenCalledTimes(1);
+      expect(h.deductCommission).not.toHaveBeenCalled();
+    });
+
+    it("confirms the cart as before while the code still works", async () => {
+      const supabase = promoClient(code());
+      expect((await post(body({ promo_code_id: PROMO_ID }))).status).toBe(201);
+      expect(supabase.rpc).toHaveBeenCalledWith("create_booking_group_atomic", expect.objectContaining({ p_total_price: 3600, p_status: "confirmed" }));
+    });
+
+    it.each([
+      ["is gone, or belongs to another homestay", null, {}],
+      ["was already used by this guest", code({ one_use_per_guest: true }), { redeemed: [{ id: "redemption-1" }] }],
+    ])("gives no discount for a code that %s, and still keeps the cart for the host", async (_label, promo, over) => {
+      const supabase = promoClient(promo, over);
+      // The QR asked for the discounted 3,600: that is what the slip shows, and the host sees 400 still owed.
+      expect((await post(body({ promo_code_id: PROMO_ID, amount_paid: 3600 }))).status).toBe(201);
+      expect(h.claimVerifiedSlip).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ amount: 3600 }));
+      expect(supabase.rpc).toHaveBeenCalledWith(
+        "create_booking_group_atomic",
+        expect.objectContaining({ p_total_price: 4000, p_amount_paid: 3600, p_discount_amount: 0, p_status: "pending", p_easyslip_verified: false }),
+      );
+      const { p_items } = vi.mocked(supabase.rpc).mock.calls[0][1] as { p_items: { amount_paid: number }[] };
+      expect(p_items.map((i) => i.amount_paid)).toEqual([1800, 1800]);
+    });
+
+    it("keeps the deposit the guest was shown, for the host to check", async () => {
+      const supabase = mockClient("normal");
+      expect((await post(body({ payment_type: "deposit", amount_paid: 1000 }))).status).toBe(201);
+      expect(h.claimVerifiedSlip).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ amount: 1000 }));
+      expect(supabase.rpc).toHaveBeenCalledWith(
+        "create_booking_group_atomic",
+        expect.objectContaining({ p_payment_type: "deposit", p_amount_paid: 1000, p_total_price: 4000, p_status: "pending", p_easyslip_verified: false }),
+      );
+    });
+
+    it.each([[4000], [undefined], [0]])("takes a 'deposit' of %s at a host without one as the full price", async (amount_paid) => {
+      const supabase = mockClient("normal");
+      expect((await post(body({ payment_type: "deposit", amount_paid }))).status).toBe(201);
+      expect(supabase.rpc).toHaveBeenCalledWith(
+        "create_booking_group_atomic",
+        expect.objectContaining({ p_payment_type: "full", p_amount_paid: 4000, p_status: "confirmed" }),
+      );
+    });
+  });
+
   it("passes each house's counts to the price check", async () => {
     const guest_counts = { adults: 2, children: 1, infants: 0 };
     await post(body({ items: [{ ...item(ROOM_A), guest_counts }, item(ROOM_B)] }));
@@ -546,6 +648,7 @@ describe("POST /api/bookings/group", () => {
         expect.any(Function),
         expect.any(Function),
         expect.stringContaining("จองด่วน"),
+        expect.any(Function),
         expect.any(Function),
       );
     });

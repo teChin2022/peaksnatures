@@ -5,6 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronDown, Eye, EyeOff, ImageUp, Loader2 } from "lucide-react";
+import { fmtTHB } from "@/lib/format-currency";
 import { formatThaiPhone } from "@/lib/format-phone";
 import { digitsOf } from "@/lib/host-details";
 import { cn, getInitials } from "@/lib/utils";
@@ -308,14 +309,23 @@ function PinForm({ draft, set, errors, wait }: FormProps & { wait: number }) {
   );
 }
 
-function DeleteForm({ draft, set, errors, wait, upcoming }: FormProps & { wait: number; upcoming: number }) {
+/** Why the server would not delete the account: OWES_MONEY with the amount, or bookings still open. */
+export interface DeleteStop {
+  error: string;
+  count?: number;
+  amount?: number;
+}
+
+function DeleteForm({ draft, set, errors, wait, stopped }: FormProps & { wait: number; stopped: DeleteStop | null }) {
   const t = useTranslations("dashboardProfile");
   const field = fieldProps({ draft, set, errors, t });
   return (
     <>
-      {upcoming > 0 && (
+      {stopped && (
         <Notice tone="red" title={t("deleteStoppedTitle")}>
-          {t.rich("deleteStoppedText", { count: upcoming, link: (chunks) => <Link href="/dashboard/bookings" className={LINK}>{chunks}</Link> })}
+          {stopped.error === "OWES_MONEY"
+            ? t.rich("deleteOwesText", { amount: fmtTHB(stopped.amount ?? 0), link: (chunks) => <Link href="/dashboard/wallet" className={LINK}>{chunks}</Link> })
+            : t.rich("deleteStoppedText", { count: stopped.count ?? 1, link: (chunks) => <Link href="/dashboard/bookings" className={LINK}>{chunks}</Link> })}
         </Notice>
       )}
       <Wait minutes={wait} />
@@ -331,15 +341,14 @@ function DeleteForm({ draft, set, errors, wait, upcoming }: FormProps & { wait: 
   );
 }
 
-export function TopicForm({ topic, loginEmail, uploading, onUpload, wait, upcoming, ...form }: FormProps & {
+export function TopicForm({ topic, loginEmail, uploading, onUpload, wait, stopped, ...form }: FormProps & {
   topic: Topic;
   loginEmail: string;
   uploading: boolean;
   onUpload: (file: File) => void;
   /** Minutes until a PIN can be tried again; 0 when it can. */
   wait: number;
-  /** Bookings that stopped the account from being deleted. */
-  upcoming: number;
+  stopped: DeleteStop | null;
 }) {
   switch (topic) {
     case "who": return <WhoForm {...form} uploading={uploading} onUpload={onUpload} />;
@@ -349,7 +358,7 @@ export function TopicForm({ topic, loginEmail, uploading, onUpload, wait, upcomi
     case "otp": return <OtpForm {...form} loginEmail={loginEmail} />;
     case "password": return <PasswordForm {...form} />;
     case "pin": return <PinForm {...form} wait={wait} />;
-    case "delete": return <DeleteForm {...form} wait={wait} upcoming={upcoming} />;
+    case "delete": return <DeleteForm {...form} wait={wait} stopped={stopped} />;
   }
 }
 

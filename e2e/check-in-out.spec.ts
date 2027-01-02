@@ -162,6 +162,26 @@ test("paying the balance by transfer: a phone can save the QR", async ({ page, c
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
+// 2027-01-01: this failed after the slip was spent for as long as the host's new bookings were stopped.
+test("paying the balance by transfer settles it, and check-out opens", async ({ page, context }) => {
+  const checkedIn = new Date(Date.now() - 86_400_000).toISOString();
+  await open(page, context, { check_in: daysAgo(1), payment_type: "deposit", amount_paid: 1000, checked_in_at: checkedIn });
+  const payments: unknown[] = [];
+  await page.route("**/api/bookings/pay-balance", (route) => {
+    payments.push(route.request().postDataJSON());
+    return route.fulfill({ contentType: "application/json", body: JSON.stringify({ success: true }) });
+  });
+  const pay = page.getByRole("button", { name: t.payRemaining.replace("{amount}", "2,000") });
+  await pay.click();
+  await page.getByRole("button", { name: t.payViaTransfer }).click();
+  await page.locator('input[type="file"]').setInputFiles({ name: "slip.png", mimeType: "image/png", buffer: Buffer.from("slip") });
+  await pay.click();
+
+  await expect(page.getByText(t.balancePaid)).toBeVisible();
+  await expect(checkOutButton(page)).toBeEnabled();
+  expect(payments).toEqual([expect.objectContaining({ guest_email: "e2e@example.com", slip_hash: "hash-e2e" })]);
+});
+
 // The guest used to mark the balance paid in cash themselves. Cash is now the
 // host's to record, so choosing it only says so and sends nothing.
 test("choosing cash tells the guest to pay the host, and marks nothing paid", async ({ page, context }) => {

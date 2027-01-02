@@ -31,7 +31,8 @@ export default function LoginPage() {
   const t = useTranslations("auth");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  // /api/auth/callback sends every link it cannot use here.
+  const [error, setError] = useState<string | null>(searchParams.get("error") === "auth_failed" ? t("errorLinkFailed") : null);
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showOtpModal, setShowOtpModal] = useState(false);
@@ -41,14 +42,16 @@ export default function LoginPage() {
   const [turnstileError, setTurnstileError] = useState(false);
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const turnstileRef = useRef<TurnstileInstance>(null);
-  const [magicLinkEmail, setMagicLinkEmail] = useState("");
-  const [magicLinkSent, setMagicLinkSent] = useState(false);
-  const [magicLinkLoading, setMagicLinkLoading] = useState(false);
-  const [magicLinkError, setMagicLinkError] = useState<string | null>(null);
+  // Set by a right password on an unconfirmed email: who a new link may go to.
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
+  const [linkLoading, setLinkLoading] = useState(false);
+  const [linkSentTo, setLinkSentTo] = useState<string | null>(null);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setUnconfirmedEmail(null);
+    setLinkSentTo(null);
     setTouched(new Set(["email", "password"]));
 
     if (!isValidEmail(email)) {
@@ -77,6 +80,7 @@ export default function LoginPage() {
           setError(t("errorCaptcha"));
         } else {
           setError(t(authErrorKey(data.error)));
+          if (data.error === "EMAIL_NOT_CONFIRMED") setUnconfirmedEmail(email);
         }
         turnstileRef.current?.reset();
         setTurnstileToken(null);
@@ -148,31 +152,26 @@ export default function LoginPage() {
     }
   }, [email, password, t]);
 
-  const handleMagicLink = async () => {
-    if (!magicLinkEmail.trim()) return;
-    if (!isValidEmail(magicLinkEmail)) {
-      setMagicLinkError(t("errorInvalidEmail"));
-      return;
-    }
-    setMagicLinkError(null);
-    setMagicLinkLoading(true);
+  const handleSendLink = async () => {
+    if (!unconfirmedEmail) return;
+    setLinkLoading(true);
     try {
       const res = await fetch("/api/auth/send-magic-link", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: magicLinkEmail.trim() }),
+        body: JSON.stringify({ email: unconfirmedEmail }),
       });
-      // The route answers the same whether or not the email has an account
-      // (F-19), so only a real failure lands here.
       if (!res.ok) {
-        setMagicLinkError(t("errorGeneric"));
+        setError(t("errorGeneric"));
         return;
       }
-      setMagicLinkSent(true);
+      setError(null);
+      setLinkSentTo(unconfirmedEmail);
+      setUnconfirmedEmail(null);
     } catch {
-      setMagicLinkError(t("errorGeneric"));
+      setError(t("errorGeneric"));
     } finally {
-      setMagicLinkLoading(false);
+      setLinkLoading(false);
     }
   };
 
@@ -204,9 +203,20 @@ export default function LoginPage() {
           <form onSubmit={handleLogin}>
             <CardContent className="space-y-4 mb-5">
               {error && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
                   {error}
                 </div>
+              )}
+              {unconfirmedEmail && (
+                <Button type="button" variant="outline" disabled={linkLoading} onClick={handleSendLink} className="h-11 w-full rounded-full">
+                  {linkLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  {t("magicLinkButton")}
+                </Button>
+              )}
+              {linkSentTo && (
+                <p role="status" className="rounded-lg bg-brand-50 px-3 py-2 text-sm break-words text-brand-700">
+                  {t("magicLinkSent", { email: linkSentTo })}
+                </p>
               )}
               <div className="space-y-1.5">
                 <label htmlFor="email" className="text-[13px] font-medium text-earth-700">{t("email")} <span className="text-red-500">*</span></label>

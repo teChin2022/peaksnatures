@@ -11,7 +11,7 @@ import { blockingInvoiceFilter } from "@/lib/billing-dates";
  * A stored status, or `blocking`: every invoice that blocks the host's bookings today
  * (overdue, or pending past its due date), the set the Overview's "Overdue invoices" counts.
  */
-const statusSchema = z.enum(["pending", "paid", "overdue", "blocking"]).nullable();
+const statusSchema = z.enum(["pending", "paid", "overdue", "cancelled", "blocking"]).nullable();
 
 export async function GET(req: NextRequest) {
   try {

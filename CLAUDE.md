@@ -137,7 +137,8 @@ For large changes:
 - Grep the logic, not just the symbol: copies drift. `blockingInvoiceFilter`
   had one in `dashboard-shell.tsx`; the free-plan expiry predicate had two in
   page components.
-- `isHostBlocked` gates six booking routes and three public pages;
+- `isHostBlocked` gates eight booking routes and three public pages (a live hold
+  taken before the stop still books, `holdsStays`; a balance payment is not gated);
   `getPlanExpiryInfo` sits under it.
 - `"use client"` files cannot import anything reaching `next/headers` or
   `ioredis`. `tsc` misses this; only a real build catches it.
@@ -356,7 +357,7 @@ Read `docs/billing.md` before touching plans, invoices, the wallet, the billing
 cron or any billing date. Always in force:
 
 - `hosts.plan_type`: `free`, `commission` (prepaid wallet) or `fixed_rate`
-  (monthly, billed upfront). `activate_fixed_rate_plan` (070) is the **only**
+  (monthly, billed upfront). `activate_fixed_rate_plan` (070, now 091) is the **only**
   writer of a Fixed Rate term and its invoice; never write the two in separate
   calls.
 - Platform payment routes refuse everything they can **before** calling

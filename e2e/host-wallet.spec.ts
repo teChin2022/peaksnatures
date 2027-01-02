@@ -19,7 +19,7 @@ const plus = (days: number) => new Date(Date.parse(today) + days * 86_400_000).t
 
 const PLAN = {
   plan_type: "commission", plan_free_expires_at: null, plan_pending_type: null, plan_pending_effective_at: null, plan_pending_term_months: null,
-  wallet_balance: 1250, wallet_negative_since: null, effective_commission_pct: 3, effective_quick_commission_pct: 1, effective_fixed_rate: 590,
+  wallet_balance: 1250, wallet_negative_since: null as string | null, wallet_credit_limit: 0, effective_commission_pct: 3, effective_quick_commission_pct: 1, effective_fixed_rate: 590,
   fixed_rate_term_months: null, fixed_rate_term_started_at: null, fixed_rate_term_ends_at: null, fixed_rate_term_tiers: [{ months: 1, discount_pct: 0 }],
   // Not a real account: the code must not be payable.
   platform_payment: { promptpay_id: "0000000000", bank_name: "ธนาคารตัวอย่าง", bank_account_number: "000-0-00000-0", bank_account_name: "E2E", payment_display: "bank" },
@@ -110,6 +110,41 @@ test("wallet: a top-up button on the billing page opens the amounts, and Back le
   await page.goBack();
   await expect(page).toHaveURL(/\/dashboard\/billing$/);
   await expect(page.getByText(B.yourPlan)).toBeVisible();
+});
+
+test("wallet: at ฿0 it names the last day to top up, then says guests cannot book until there is money again", async ({ page }) => {
+  let bookingBlocked = false;
+  await page.route(/\/api\/host\/profile$/, async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...(await response.json()), bookingBlocked } });
+  });
+  const thai = (day: string) => new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(day));
+
+  plan = { ...PLAN, wallet_balance: 0, wallet_negative_since: `${today}T00:00:00+07:00` };
+  for (const path of ["/dashboard/billing", "/dashboard/wallet"]) {
+    await openDashboard(page, path);
+    const wallet = page.locator("section").filter({ has: page.getByRole("heading", { name: B.walletEmpty }) }).last();
+    await expect(wallet).toContainText(thai(plus(1)));
+    await expect(wallet).toContainText(thai(plus(2)));
+  }
+
+  bookingBlocked = true;
+  plan = { ...plan, wallet_negative_since: `${plus(-2)}T12:00:00+07:00` };
+  await openWallet(page);
+  await expect(page.getByRole("heading", { name: B.closedTitle })).toBeVisible();
+
+  await session!.stubWrite("POST", /\/api\/host\/wallet\/topup$/, () => {
+    bookingBlocked = false;
+    plan = { ...PLAN, wallet_balance: 500 };
+    return { body: { success: true, new_balance: 500 } };
+  });
+  await page.getByRole("button", { name: B.topUp, exact: true }).click();
+  await page.getByRole("button", { name: B.goPay.split(" ")[0] }).click();
+  await page.locator('input[type="file"]').setInputFiles(SLIP);
+  await page.getByRole("button", { name: B.sendSlip }).click();
+  await expect(page.getByRole("heading", { name: B.closedTitle })).toHaveCount(0);
+  await expect(page.getByText(baht(500), { exact: true }).first()).toBeVisible();
 });
 
 test("wallet: an overdue invoice comes first, is paid here, and joins the paid ones", async ({ page }) => {

@@ -3,6 +3,7 @@ import {
   buildGroupBookingMessage,
   dispatchGroupHostNotification,
   notifyAdminsNewHostRegistration,
+  notifyHostAlert,
   sendBookingConfirmationEmail,
   sendBookingStatusUpdateEmail,
   sendDateChangeEmailToGuest,
@@ -17,6 +18,7 @@ import {
   sendHostLineNotification,
   sendHostRejectionEmail,
   sendRecommenderPromoUsedNotification,
+  sendStaffAccountEmail,
   type GroupBookingDetails,
 } from "@/lib/notifications";
 import {
@@ -93,16 +95,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/**
- * Every Resend-backed email shares this contract, so assert it once per function.
- * `inspectsResendError` marks whether the function surfaces an error the Resend
- * API returns in its body (as opposed to only catching a thrown exception).
- */
+/** Every Resend-backed email shares this contract, so assert it once per function. */
 function describeGuestEmail(
   name: string,
   send: () => Promise<unknown>,
   recipient: string,
-  inspectsResendError = true,
 ) {
   describe(name, () => {
     it("sends through Resend to the guest", async () => {
@@ -122,18 +119,10 @@ function describeGuestEmail(
       expect(resendSend).not.toHaveBeenCalled();
     });
 
-    it(
-      inspectsResendError
-        ? "reports an error returned by Resend"
-        : // KNOWN GAP: this sender ignores the error field Resend returns and only
-          // catches thrown exceptions, so an API-level rejection reads as success.
-          // Pinned deliberately and flagged for review.
-          "reports success even when Resend returns an error in its body",
-      async () => {
-        resendSend.mockResolvedValue({ data: null, error: { message: "domain not verified" } });
-        await expect(send()).resolves.toMatchObject({ success: inspectsResendError ? false : true });
-      },
-    );
+    it("reports an error returned by Resend", async () => {
+      resendSend.mockResolvedValue({ data: null, error: { message: "domain not verified" } });
+      await expect(send()).resolves.toMatchObject({ success: false });
+    });
 
     it("reports an exception rather than throwing", async () => {
       resendSend.mockRejectedValue(new Error("network down"));
@@ -162,13 +151,21 @@ describeGuestEmail(
   "sendHostApprovalEmail",
   () => sendHostApprovalEmail("new@host.com", "Somchai"),
   "new@host.com",
-  false,
 );
 describeGuestEmail(
   "sendHostRejectionEmail",
   () => sendHostRejectionEmail("new@host.com", "Somchai"),
   "new@host.com",
-  false,
+);
+describeGuestEmail(
+  "sendStaffAccountEmail",
+  () =>
+    sendStaffAccountEmail("owner@host.com", {
+      staffName: "Nok",
+      staffEmail: "nok@host.com",
+      action: "added",
+    }),
+  "owner@host.com",
 );
 describeGuestEmail(
   "sendGroupBookingConfirmationEmail",
@@ -194,9 +191,10 @@ describe("guest quick booking email", () => {
     const { subject, html } = sent();
 
     expect(subject).toContain("รอเจ้าของที่พักยืนยัน");
-    expect(html).toContain("ได้รับการจองแล้ว — รอเจ้าของที่พักยืนยัน");
-    expect(html).not.toContain("ได้รับการยืนยันแล้ว");
-    expect(html).not.toContain("สลิปการชำระเงินไม่สามารถตรวจสอบอัตโนมัติได้");
+    expect(html).toContain("ได้รับการจองแล้ว เหลือส่งสลิป");
+    expect(html).toContain("การจองจะยืนยันเมื่อเจ้าของที่พักตรวจการโอนเงินของคุณแล้ว");
+    expect(html).not.toContain("ยืนยันการจองแล้ว");
+    expect(html).not.toContain("ระบบตรวจสลิปของคุณอัตโนมัติไม่ได้");
   });
 
   it("shows the code the guest quotes in chat, the same one the host message prints", async () => {
@@ -209,22 +207,22 @@ describe("guest quick booking email", () => {
     const { html } = sent();
     expect(html).toContain("ยอดที่ต้องโอน");
     expect(html).toContain("฿2,000");
-    expect(html).not.toContain("ยอดที่ชำระ");
-    expect(html).not.toContain("ยอดค้างชำระ");
+    expect(html).not.toContain("ชำระแล้ว");
+    expect(html).not.toContain("ชำระเมื่อเข้าพัก");
   });
 
   it("asks for the deposit and shows the balance for a deposit booking", async () => {
     await sendQuickBookingEmail(details({ payment_type: "deposit", amount_paid: 500, total_price: 2000 }), "th");
     const { html } = sent();
     expect(html).toMatch(/ยอดที่ต้องโอน[\s\S]*฿500/);
-    expect(html).toMatch(/ยอดค้างชำระ[\s\S]*฿1,500/);
+    expect(html).toMatch(/ชำระเมื่อเข้าพัก[\s\S]*฿1,500/);
   });
 
   it("shows the discount and prices the house before it", async () => {
     await sendQuickBookingEmail(details({ total_price: 1800, amount_paid: 1800, discount_amount: 200 }), "th");
     const { html } = sent();
     expect(html).toContain("−฿200");
-    expect(html).toContain("฿2,000"); // the house row, before the discount
+    expect(html).toContain("฿2,000"); // the subtotal, before the discount
     expect(html).toContain("฿1,800"); // the total
   });
 
@@ -249,7 +247,8 @@ describe("guest quick booking email", () => {
 
     it("also gives the host's phone number", async () => {
       await sendQuickBookingEmail(withHomestay({ facebook_url: "https://www.facebook.com/ingkhoacamp" }), "th");
-      expect(sent().html).toContain("0812345678");
+      expect(sent().html).toContain('หรือโทรหาเจ้าของที่พัก <a href="tel:0812345678"');
+      expect(sent().html).toContain("081 234 5678");
     });
 
     it("falls back to the host's phone when there is no usable Facebook link", async () => {
@@ -257,8 +256,9 @@ describe("guest quick booking email", () => {
       const { html } = sent();
       expect(html).not.toContain("m.me");
       expect(html).not.toContain("instagram.com");
-      expect(html).toContain("หรือโทรหาเจ้าของที่พัก");
-      expect(html).toContain("0812345678");
+      // The call is the main button then, not an "or".
+      expect(html).not.toContain("หรือโทรหาเจ้าของที่พัก");
+      expect(html).toMatch(/href="tel:0812345678"[^>]*>โทรหาที่พัก<\/a>/);
     });
 
     it("says the host will call when there is neither a link nor a phone", async () => {
@@ -267,8 +267,8 @@ describe("guest quick booking email", () => {
     });
   });
 
-  it("escapes what the guest typed instead of putting it in the HTML", async () => {
-    await sendQuickBookingEmail(details({ guest_name: "<script>alert(1)</script>" }), "th");
+  it("escapes what a person typed instead of putting it in the HTML", async () => {
+    await sendQuickBookingEmail(withHomestay({ name: "<script>alert(1)</script>" }), "th");
     const { html } = sent();
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
@@ -309,9 +309,8 @@ describe("guest quick booking email", () => {
       expect(html).toContain("Pine House");
       expect(html).toContain("Oak House");
       expect(html).toContain(cart.group.id.slice(0, 8));
-      expect(html).toContain("บ้านพัก (2)");
       expect(html).toContain("฿4,000");
-      expect(html).not.toContain("ยอดค้างชำระ");
+      expect(html).not.toContain("ชำระเมื่อเข้าพัก");
     });
 
     it("asks for the deposit across the houses and shows the balance", async () => {
@@ -324,7 +323,7 @@ describe("guest quick booking email", () => {
       await sendGroupQuickBookingEmail(cart, "th");
       const { html } = sent();
       expect(html).toMatch(/ยอดที่ต้องโอน[\s\S]*฿1,000/);
-      expect(html).toMatch(/ยอดค้างชำระ[\s\S]*฿3,000/);
+      expect(html).toMatch(/ชำระเมื่อเข้าพัก[\s\S]*฿3,000/);
     });
 
     it("links Messenger for the cart too", async () => {
@@ -353,7 +352,7 @@ describe("guest email content", () => {
     resendSend.mockClear();
     await sendBookingConfirmationEmail(details(), "en");
     const english = resendSend.mock.calls[0][0] as { html: string };
-    expect(english.html).toContain("2026");
+    expect(english.html).toContain("Mon, Jan 12, 2026");
   });
 
   it("translates homestay details for an English email", async () => {
@@ -401,7 +400,10 @@ describe("guest email content", () => {
   it("distinguishes a pending booking from a confirmed one", async () => {
     await sendBookingConfirmationEmail(details(), "th", "pending");
     const pending = (resendSend.mock.calls[0][0] as { html: string }).html;
-    expect(pending).toContain("ไม่สามารถตรวจสอบอัตโนมัติ");
+    expect(pending).toContain("ระบบตรวจสลิปของคุณอัตโนมัติไม่ได้");
+    expect(pending).toContain("ไม่ต้องโอนซ้ำ");
+    expect(pending).toContain("ยอดที่โอน"); // nobody has checked it, so never "paid"
+    expect(pending).not.toContain("ชำระแล้ว");
   });
 
   it("explains a cancellation and its reason to the guest", async () => {
@@ -412,7 +414,7 @@ describe("guest email content", () => {
 
   it("omits the reason block when the host gave none", async () => {
     await sendBookingStatusUpdateEmail(details(), "cancelled", "th");
-    expect((resendSend.mock.calls[0][0] as { html: string }).html).not.toContain("เหตุผล:");
+    expect((resendSend.mock.calls[0][0] as { html: string }).html).not.toContain("เหตุผล");
   });
 
   it("tells the guest their date change was rejected, with the reason", async () => {
@@ -441,6 +443,46 @@ describe("guest email content", () => {
     const html = (resendSend.mock.calls[0][0] as { html: string }).html;
     expect(html).toContain("Oak House");
     expect(html).toContain("Pine House");
+  });
+});
+
+// The plan and billing alerts: one channel after another until one works.
+describe("notifyHostAlert", () => {
+  const LONG = "ก".repeat(71);
+  const alert = (over: Partial<Host> = {}) =>
+    notifyHostAlert(lineHost({ notification_preference: "line", phone: "0812345678", email: "host@peaksnature.com", ...over }), LONG, "Subject", "topUp", "Full text");
+  const urls = () => fetchMock.mock.calls.map(([url]) => url);
+
+  it("uses LINE when the host prefers it, with the full text", async () => {
+    await expect(alert()).resolves.toEqual({ success: true, channel: "line" });
+    expect(urls()).toEqual([LINE_ENDPOINT]);
+    expect((fetchMock.mock.calls[0][1] as RequestInit).body).toContain("Full text");
+  });
+
+  it("falls back to SMS when LINE refuses, cut to one message", async () => {
+    fetchMock.mockResolvedValueOnce(lineError());
+    await expect(alert()).resolves.toEqual({ success: true, channel: "sms" });
+    expect(urls()).toEqual([LINE_ENDPOINT, SMS_ENDPOINT]);
+    const sent = decodeURIComponent(String((fetchMock.mock.calls[1][1] as RequestInit).body));
+    expect(sent).toContain("ก".repeat(70));
+    expect(sent).not.toContain(LONG);
+  });
+
+  it("falls back to email without a phone, from a cleaned-up address", async () => {
+    vi.stubEnv("RESEND_FROM_EMAIL", '"Peaks Billing" <billing @peaksnature.com>');
+    await expect(alert({ notification_preference: "sms", phone: null })).resolves.toEqual({ success: true, channel: "email" });
+    expect(resendSend).toHaveBeenCalledWith({
+      from: "Peaks Billing <billing@peaksnature.com>",
+      to: ["host@peaksnature.com"],
+      subject: "Subject",
+      text: "Full text",
+      html: expect.stringContaining(`href="${SITE_URL}/dashboard/wallet?topup=1"`),
+    });
+  });
+
+  it("reports it when nothing got through", async () => {
+    vi.stubEnv("RESEND_API_KEY", "");
+    await expect(alert({ notification_preference: "sms", phone: null })).resolves.toEqual({ success: false, channel: null });
   });
 });
 
@@ -600,7 +642,7 @@ describe("group host SMS and dispatch", () => {
     vi.useFakeTimers();
     const sms = vi.fn().mockResolvedValue({ success: false });
 
-    const promise = dispatchGroupHostNotification(groupDetails(), sms, vi.fn(), "New cart", () => "body");
+    const promise = dispatchGroupHostNotification(groupDetails(), sms, vi.fn(), "New cart", () => "body", () => "<p>body</p>");
     await vi.advanceTimersByTimeAsync(2000);
     await promise;
 
@@ -614,7 +656,7 @@ describe("group host SMS and dispatch", () => {
 
     await dispatchGroupHostNotification(
       groupDetails({ host: lineHost({ notification_preference: "line" }) }),
-      sms, line, "New cart", () => "body",
+      sms, line, "New cart", () => "body", () => "<p>body</p>",
     );
 
     expect(line).toHaveBeenCalledTimes(1);
@@ -751,6 +793,17 @@ describe("notifyAdminsNewHostRegistration", () => {
 
     await notifyAdminsNewHostRegistration(info);
     expect(fetchMock.mock.calls.filter((c) => c[0] === LINE_ENDPOINT)).toHaveLength(0);
+  });
+
+  it("logs an email Resend refuses", async () => {
+    admins([{ email: "admin@peaksnature.com", line_user_id: null, line_channel_access_token: null }]);
+    resendSend.mockResolvedValue({ data: null, error: { message: "domain not verified" } });
+
+    await notifyAdminsNewHostRegistration(info);
+    expect(console.error).toHaveBeenCalledWith(
+      "[Admin Notify] Email refused for admin@peaksnature.com:",
+      expect.stringContaining("domain not verified"),
+    );
   });
 
   it("never throws when the lookup or a send fails", async () => {
@@ -966,16 +1019,14 @@ describe("cart money in the guest email and the host LINE text", () => {
     await sendGroupBookingConfirmationEmail(depositCart(), "th", "confirmed");
     const html = sentHtml();
 
-    expect(html).toContain("ยอดค้างชำระ");
-    expect(html).toContain(baht(3000));
     expect(html).toContain("ชำระเมื่อเข้าพัก");
+    expect(html).toContain(baht(3000));
   });
 
   it("does not ask a cancelled cart to pay a balance on arrival", async () => {
     await sendGroupBookingConfirmationEmail(depositCart(), "th", "cancelled", "ไม่ว่าง");
     const html = sentHtml();
 
-    expect(html).not.toContain("ยอดค้างชำระ");
     expect(html).not.toContain("ชำระเมื่อเข้าพัก");
     expect(html).toContain(baht(4000)); // the total still shows
   });
@@ -1007,7 +1058,7 @@ describe("cart money in the guest email and the host LINE text", () => {
       "th",
       "confirmed",
     );
-    expect(sentHtml()).not.toContain("ยอดค้างชำระ");
+    expect(sentHtml()).not.toContain("ชำระเมื่อเข้าพัก");
   });
 
   it("gives the host each house's own price and takes the promo off once in LINE", () => {
@@ -1168,14 +1219,14 @@ describe("guest email wording", () => {
 
   // The header was solid #ef4444 with white text (3.76:1, readable only as large
   // text). Pending and cancelled now share one pattern: a pale tint, dark text.
+  // Since 2027-01 every guest email wears one frame, so no state has a header of its own.
   it.each([
     ["cancelled", () => sendBookingStatusUpdateEmail(details(), "cancelled", "th", "reason")],
     ["cart cancelled", () => sendGroupBookingConfirmationEmail(groupDetails(), "th", "cancelled", "reason")],
-  ])("%s has a pale header, not solid red with white text", async (_name, send) => {
+  ])("%s wears the same frame as the other guest emails, with no red", async (_name, send) => {
     await send();
-    const html = (resendSend.mock.calls[0][0] as { html: string }).html;
-    expect(html).not.toContain("background: #ef4444");
-    expect(html).toContain("background: #fef2f2");
+    expect(html()).toContain("background:#132622");
+    expect(html()).not.toMatch(/#(ef4444|fef2f2|991b1b)/i);
   });
 
   // The reason box had a 4px coloured stripe down its left edge.
@@ -1192,8 +1243,7 @@ describe("guest email wording", () => {
   // The discount row had no font size, so it rendered larger than its neighbours.
   it("sets the discount row in the pending email at the size of the rows around it", async () => {
     await sendBookingConfirmationEmail(details({ discount_amount: 300 }), "th", "pending");
-    const html = (resendSend.mock.calls[0][0] as { html: string }).html;
-    expect(html).toMatch(/font-size: 13px;[^"]*">ส่วนลด<\/td>/);
+    expect(html()).toMatch(/font-size:15px;[^"]*">ส่วนลด<\/td>/);
   });
 });
 
@@ -1208,14 +1258,13 @@ describe("host-confirmed booking email", () => {
   it("tells a guest who paid a deposit what is still due on arrival", async () => {
     await confirmByHost({ payment_type: "deposit", amount_paid: 1000, total_price: 3000 });
     const html = sentHtml();
-    expect(html).toMatch(/ยอดที่ชำระ<\/td>[^]*?฿1,000/);
-    expect(html).toMatch(/ยอดค้างชำระ<\/td>[^]*?฿2,000/);
-    expect(html).toContain("ชำระเมื่อเข้าพัก");
+    expect(html).toMatch(/ชำระแล้ว<\/td>[^]*?฿1,000/);
+    expect(html).toMatch(/ชำระเมื่อเข้าพัก<\/td>[^]*?฿2,000/);
   });
 
   it("shows no balance rows when the guest paid in full", async () => {
     await confirmByHost({ payment_type: "full", amount_paid: 3000, total_price: 3000 });
-    expect(sentHtml()).not.toContain("ยอดค้างชำระ");
+    expect(sentHtml()).not.toContain("ชำระเมื่อเข้าพัก");
   });
 
   it("shows the subtotal and the discount a promo code gave", async () => {
@@ -1249,7 +1298,7 @@ describe("links back to the booking site", () => {
 
   it.each([
     ["confirmed", "th", () => sendBookingConfirmationEmail(details(), "th", "confirmed"), "เปลี่ยนบ้านพัก / วันที่", "เช็คอิน / เช็คเอาท์"],
-    ["confirmed", "en", () => sendBookingConfirmationEmail(details(), "en", "confirmed"), "Change House / Date", "Check-in / Check-out"],
+    ["confirmed", "en", () => sendBookingConfirmationEmail(details(), "en", "confirmed"), "Change house or date", "Check-in / Check-out"],
     ["host-confirmed", "th", () => sendBookingStatusUpdateEmail(details(), "confirmed", "th"), "เปลี่ยนบ้านพัก / วันที่", "เช็คอิน / เช็คเอาท์"],
     ["cart confirmed", "th", () => sendGroupBookingConfirmationEmail(groupDetails(), "th", "confirmed"), "เปลี่ยนบ้านพัก / วันที่", "เช็คอิน / เช็คเอาท์"],
   ])("%s (%s) links to changing the booking and to check-in", async (_n, _l, send, changeLabel, checkInLabel) => {
@@ -1260,9 +1309,9 @@ describe("links back to the booking site", () => {
   });
 
   it.each([
-    ["cancelled", "th", () => sendBookingStatusUpdateEmail(details(), "cancelled", "th", "full"), "จองที่พักเลย"],
-    ["cancelled", "en", () => sendBookingStatusUpdateEmail(details(), "cancelled", "en", "full"), "Book your stay"],
-    ["cart cancelled", "th", () => sendGroupBookingConfirmationEmail(groupDetails(), "th", "cancelled", "full"), "จองที่พักเลย"],
+    ["cancelled", "th", () => sendBookingStatusUpdateEmail(details(), "cancelled", "th", "full"), "จองที่พักอีกครั้ง"],
+    ["cancelled", "en", () => sendBookingStatusUpdateEmail(details(), "cancelled", "en", "full"), "Book another stay"],
+    ["cart cancelled", "th", () => sendGroupBookingConfirmationEmail(groupDetails(), "th", "cancelled", "full"), "จองที่พักอีกครั้ง"],
   ])("%s (%s) links back to the homestay's booking page", async (_n, _l, send, label) => {
     await send();
     expect(hrefs(html())).toContain(site);
@@ -1273,7 +1322,7 @@ describe("links back to the booking site", () => {
   it.each([
     ["pending", () => sendBookingConfirmationEmail(details(), "th", "pending")],
     ["cart pending", () => sendGroupBookingConfirmationEmail(groupDetails(), "th", "pending")],
-    ["date change", () => sendDateChangeEmailToGuest(details(), "rejected", "2026-01-12", "2026-01-14", "2026-02-10", "2026-02-13", 3000)],
+    ["quick booking", () => sendQuickBookingEmail(details(), "th")],
   ])("%s has no booking-management link: nothing is confirmed yet", async (_n, send) => {
     await send();
     expect(html()).not.toContain("change-booking");
@@ -1281,14 +1330,14 @@ describe("links back to the booking site", () => {
   });
 
   it("never puts a booking id, name, phone or email in a link", async () => {
-    const booking = { guest_name: "Somying Jaidee", guest_phone: "0812345678", guest_email: "somying@example.com" } as Partial<Booking>;
+    const booking = { guest_name: "Somying Jaidee", guest_phone: "0655554444", guest_email: "somying@example.com" } as Partial<Booking>;
     const d = details(booking);
     await sendBookingConfirmationEmail(d, "th", "confirmed");
     await sendBookingStatusUpdateEmail(d, "cancelled", "th", "full");
     for (const n of [0, 1]) {
       for (const href of hrefs(html(n))) {
-        expect(href).not.toMatch(/[?#=]/);
-        for (const secret of [d.booking.id, "Somying", "0812345678", "somying@example.com"]) {
+        if (href.startsWith(SITE_URL)) expect(href).not.toMatch(/[?#=]/);
+        for (const secret of [d.booking.id, d.booking.id.slice(0, 8), "Somying", "0655554444", "somying@example.com"]) {
           expect(href).not.toContain(secret);
         }
       }
@@ -1341,18 +1390,25 @@ describe("guest email layout on a phone", () => {
     ["quick booking", () => sendQuickBookingEmail(withId(), "th")],
   ] as [string, () => Promise<unknown>][])("%s keeps each label on one line", async (_n, send) => {
     await send();
-    const labelCells = [...html().matchAll(/<td style="([^"]*color: #6b7280; font-size: 1[34]px[^"]*)"/g)].map((m) => m[1]);
-    expect(labelCells.length).toBeGreaterThan(0);
-    for (const style of labelCells.filter((s) => /vertical-align: (top|middle)/.test(s))) {
-      expect(style).toContain("white-space: nowrap");
-    }
-    expect(html()).not.toContain("width: 38%");
+    // The amount still to pay must never break; the other labels get whatever width their value leaves.
+    const due = html().match(/<td valign="top" style="([^"]*)">ชำระเมื่อเข้าพัก/);
+    if (due) expect(due[1]).toContain("white-space:nowrap");
+    expect(html()).not.toMatch(/width:\s*38%/);
   });
 });
 
 // One voice and one palette across the guest emails (2026-11-16 review): the same
 // word was spelt two ways, two emails greeted "สวัสดีคุณ" while the rest opened
 // "เรียน คุณ", and three buttons were near-black rather than the brand Forest.
+// newAmountPaid is capped at the new total, which hid money the host still has to settle.
+it("still shows all a guest has paid after a move to a cheaper stay", async () => {
+  const payment = { oldTotalPrice: 3000, priceDifference: -1000, amountPaid: 3000, additionalPayment: 0, newAmountPaid: 2000, remainingBalance: 0 };
+  await sendDateChangeEmailToGuest(details(), "approved", "2026-01-12", "2026-01-14", "2026-02-10", "2026-02-12", 2000, "th", undefined, undefined, undefined, payment);
+  const html = (resendSend.mock.calls[0][0] as { html: string }).html;
+  expect(html).toMatch(/ชำระแล้ว<\/td>[^]*?฿3,000/);
+  expect(html).not.toContain("ชำระเมื่อเข้าพัก");
+});
+
 describe("one voice and one palette across the emails", () => {
   const html = () => (resendSend.mock.calls[0][0] as { html: string }).html;
   const guestEmails: [string, () => Promise<unknown>][] = [
@@ -1376,25 +1432,23 @@ describe("one voice and one palette across the emails", () => {
   });
 
   it.each([
-    ["pending", () => sendBookingConfirmationEmail(details(), "th", "pending"), "เรียน คุณ"],
-    ["cancelled", () => sendBookingStatusUpdateEmail(details(), "cancelled", "th", "full"), "เรียน คุณ"],
-    ["pending (en)", () => sendBookingConfirmationEmail(details(), "en", "pending"), "Dear "],
-    ["cancelled (en)", () => sendBookingStatusUpdateEmail(details(), "cancelled", "en", "full"), "Dear "],
-  ])("%s opens the same way as every other guest email", async (_n, send, greeting) => {
+    ...guestEmails,
+    ["pending (en)", () => sendBookingConfirmationEmail(details(), "en", "pending")] as (typeof guestEmails)[number],
+    ["cancelled (en)", () => sendBookingStatusUpdateEmail(details(), "cancelled", "en", "full")] as (typeof guestEmails)[number],
+  ])("%s opens with what happened, not with a greeting", async (_n, send) => {
     await send();
-    expect(html()).toContain(greeting);
-    expect(html()).not.toContain("สวัสดีคุณ");
-    expect(html()).not.toMatch(/>Hi /);
+    expect(html().match(/<h1/g)).toHaveLength(1);
+    expect(html()).not.toMatch(/เรียน คุณ|สวัสดีคุณ|>Hi |Dear /);
   });
 
   it.each([
     // The button only shows when the host has a Facebook page to send the slip to.
-    ["quick booking", () => sendQuickBookingEmail({ ...details(), homestay: makeHomestay({ facebook_url: "https://www.facebook.com/ingkhoacamp" }) }, "th")],
-    ["host approval", () => sendHostApprovalEmail("new@host.com", "Somchai")],
-  ])("%s has a Forest button, not a near-black one", async (_n, send) => {
+    ["quick booking", () => sendQuickBookingEmail({ ...details(), homestay: makeHomestay({ facebook_url: "https://www.facebook.com/ingkhoacamp" }) }, "th"), "#1F3A33"],
+    ["host approval", () => sendHostApprovalEmail("new@host.com", "Somchai"), "#2F5D50"],
+  ])("%s has a button in its own site's green, not a near-black one", async (_n, send, green) => {
     await send();
-    expect(html()).not.toContain("background: #111827");
-    expect(html()).toContain("background: #2F5D50");
+    expect(html()).not.toContain("#111827");
+    expect(html()).toMatch(new RegExp(`<td[^>]*background:${green}[^>]*><a href=`));
   });
 
   it("gives the admin email a Forest button too", async () => {

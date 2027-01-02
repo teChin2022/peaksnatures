@@ -610,6 +610,12 @@ From earlier sessions with the owner:
   gets `NotFoundPage` (header, photo filling the page, footer). An error gets
   `GuestErrorView`: one card, no header, photo or footer, since those may be
   what failed. The dashboard and admin keep `ErrorView`.
+- **Host chapter on `/` (2027-01-02, owner approved the mock
+  `.impeccable/mocks/proto/home-hosts.html`):** the one banner became a chapter
+  on white, still last on the page: the banner, what a host gets (three groups,
+  each with a drawn example, marked as examples), an AI line, four steps with
+  the free 3 months as a bar, the two plans, and a second sign-up button. No
+  platform prices. Replaces "the host feature list is gone" (2026-12-19 comp).
 
 From this session (2026-11-11):
 - North Star "The Quiet Retreat".

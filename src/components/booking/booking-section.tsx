@@ -584,6 +584,8 @@ export function BookingSection({
   }, [host, dateRange?.from, cartLines.length]);
 
   const depositAvailable = resolvedDeposit > 0 && resolvedDeposit < totalPrice;
+  // The choice can outlive the offer (other dates, a saved booking, the host switching it off): the server is told what the page asks for.
+  const paymentType = paymentOption === "deposit" && depositAvailable ? "deposit" : "full";
   // Same test the QR card uses to decide between the bank details and the PromptPay QR.
   const payByBank = host.payment_display === "bank" && !!host.bank_name && !!host.bank_account_number && !!host.bank_account_name;
 
@@ -618,6 +620,22 @@ export function BookingSection({
   };
 
 
+  const checkPromo = useCallback(
+    (code: string) =>
+      fetch("/api/promos/validate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          homestay_id: homestay.id,
+          code,
+          subtotal: subtotalPrice,
+          guest_phone: guestPhone || undefined,
+          guest_email: guestEmail || undefined,
+        }),
+      }),
+    [subtotalPrice, homestay.id, guestPhone, guestEmail],
+  );
+
   const handleApplyPromo = useCallback(async (opts?: { silent?: boolean }) => {
     const silent = opts?.silent === true;
     const codeRaw = promoInput.trim();
@@ -628,17 +646,7 @@ export function BookingSection({
     }
     setPromoApplying(true);
     try {
-      const res = await fetch("/api/promos/validate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          homestay_id: homestay.id,
-          code: codeRaw,
-          subtotal: subtotalPrice,
-          guest_phone: guestPhone || undefined,
-          guest_email: guestEmail || undefined,
-        }),
-      });
+      const res = await checkPromo(codeRaw);
       const data = await res.json();
       if (!res.ok || !data.valid) {
         if (!silent) {
@@ -659,7 +667,7 @@ export function BookingSection({
     } finally {
       setPromoApplying(false);
     }
-  }, [promoInput, subtotalPrice, homestay.id, guestPhone, guestEmail, t]);
+  }, [promoInput, subtotalPrice, checkPromo, t]);
 
   // Auto-apply when a recommender link supplied ?promo= and dates+room produce a subtotal.
   // Fires at most once per session (autoPromoTriedRef), and only if the user has not
@@ -755,6 +763,20 @@ export function BookingSection({
     setErrors({});
     if (!dateRange?.from || !dateRange?.to || cartLines.length === 0) return;
 
+    // The code was checked when it was applied, maybe before the guest typed a phone or email (a promo link).
+    // The last look before they pay: one that no longer works goes, and they see the new price first. A failed
+    // check does not stop them; the booking routes never refuse a paid booking for its code.
+    if (appliedPromo) {
+      setIsSubmitting(true);
+      const check = await checkPromo(appliedPromo.code).then((res) => (res.ok ? res.json() : null)).catch(() => null);
+      if (check?.valid === false) {
+        handleRemovePromo();
+        setIsSubmitting(false);
+        toast.error(t("errorPromoDropped", { reason: t(`promoError${check.reason || "INVALID"}` as Parameters<typeof t>[0]) }));
+        return;
+      }
+    }
+
     // Finished step 2. Recorded before the hold loop on purpose: the gap
     // between this and the "payment" event below is exactly the bookings lost
     // to a 409 hold conflict.
@@ -781,6 +803,8 @@ export function BookingSection({
               check_out: checkOut,
               session_id: uploadSessionId,
               guest_phone: guestPhone.trim(),
+              booking_mode: hostMode,
+              payment_type: paymentType,
             }),
           });
           const payload = await res.json().catch(() => ({}));
@@ -822,6 +846,15 @@ export function BookingSection({
           }
         } else if (failure.status === 429) {
           toast.error(t("errorTooManyRequests"));
+        } else if (failure.payload?.error === "HOST_BLOCKED") {
+          toast.error(t("errorHostStopped"));
+          // The page then sends the guest to the homestay's own page, which says it takes no bookings.
+          router.refresh();
+          setStep("dates");
+        } else if (failure.payload?.error === "BOOKING_MODE_CHANGED" || failure.payload?.error === "DEPOSIT_OFF") {
+          // They stay on the review, and the refresh brings the host's new terms to it.
+          toast.error(t(failure.payload.error === "DEPOSIT_OFF" ? "errorDepositOff" : "errorBookingModeNew"));
+          router.refresh();
         } else {
           toast.error(t("errorGeneric"));
         }
@@ -1014,6 +1047,7 @@ export function BookingSection({
     else if (code === "QUICK_NOT_ENABLED" || code === "NORMAL_NOT_ENABLED") toast.error(t("errorBookingModeChanged"));
     else if (code === "GUEST_LIMIT") toast.error(t("errorGuestLimit"));
     else if (code === "TURNSTILE_FAILED") toast.error(t("errorVerification"));
+    else if (code === "HOST_BLOCKED") toast.error(t("errorHostStopped"));
     else if (res.status === 429) toast.error(t("errorTooManyRequests"));
     else return false;
     return true;
@@ -1055,7 +1089,7 @@ export function BookingSection({
       stepperGuests: (l) => stepperGuests(guestPricing.filter((g) => g.room_id === l.roomId), l.tierIds, l.numGuests),
       optionsForLine,
       totalPrice,
-      paymentType: paymentOption,
+      paymentType,
       paymentAmount,
       promoCodeId: appliedPromo?.id,
       sessionId: uploadSessionId,
@@ -1148,6 +1182,8 @@ export function BookingSection({
       }
       // Keeps this guest's hold from running out while the slip is checked.
       verifyForm.append("session_id", uploadSessionId);
+      // So a homestay that has stopped taking bookings never uses up the guest's slip.
+      verifyForm.append("homestay_id", homestay.id);
 
       const verifyRes = await fetch("/api/verify-slip", {
         method: "POST",

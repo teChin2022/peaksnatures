@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
 
     const supabase = createServiceRoleClient();
 
-    // Fetch the booking (including homestay_id for host-block check)
+    // Fetch the booking (including homestay_id for the host's accounts)
     const { data: bookingRow, error: bookingError } = await supabase
       .from("bookings")
       .select("id, status, guest_name, guest_email, total_price, amount_paid, payment_type, homestay_id")
@@ -68,30 +68,16 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Booking not found" }, { status: 404 });
     }
 
-    // Block if host is in bad standing
+    // Not gated on the host's billing standing, like host-cash-balance: the booking already exists, the
+    // slip is spent by now, and the guest cannot check out until the balance is on record.
     const { data: hsRow } = await supabase
       .from("homestays")
-      .select("host_id, hosts(promptpay_id, bank_account_number)")
+      .select("hosts(promptpay_id, bank_account_number)")
       .eq("id", booking.homestay_id)
       .single();
     const homestay = hsRow as {
-      host_id: string;
       hosts: { promptpay_id: string | null; bank_account_number: string | null } | null;
     } | null;
-    const hostId = homestay?.host_id;
-    if (hostId) {
-      const [{ isHostBlocked }, { getHostBlockState }] = await Promise.all([
-        import("@/lib/plan-expiry"),
-        import("@/lib/billing"),
-      ]);
-      const blockState = await getHostBlockState(hostId);
-      if (blockState && isHostBlocked(blockState)) {
-        return NextResponse.json(
-          { error: "HOST_BLOCKED", message: "This homestay is temporarily unavailable." },
-          { status: 403 }
-        );
-      }
-    }
 
     // Verify guest identity
     if (booking.guest_email.toLowerCase() !== data.guest_email.toLowerCase()) {

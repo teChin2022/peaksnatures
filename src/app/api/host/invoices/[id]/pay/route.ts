@@ -77,6 +77,9 @@ export async function POST(
     if (typedInvoice.status === "paid") {
       return NextResponse.json({ error: "Invoice already paid" }, { status: 400 });
     }
+    if (typedInvoice.status === "cancelled") {
+      return NextResponse.json({ error: "This invoice was cancelled" }, { status: 400 });
+    }
 
     const config = await getBillingConfig();
     // With no receiver there is nothing to check a slip against — refuse before

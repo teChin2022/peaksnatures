@@ -139,7 +139,6 @@ describe("POST /api/host/staff", () => {
     await runAfter();
     expect(h.logEvent).toHaveBeenCalledWith(expect.objectContaining({ eventType: "STAFF_ADDED", actorId: ownerId, data: expect.objectContaining({ staff_name: "Noi" }) }));
     expect(h.sendStaffAccountEmail).toHaveBeenCalledWith("owner@example.com", {
-      ownerName: "Somchai",
       staffName: "Noi",
       staffEmail: "noi@example.com",
       action: "added",

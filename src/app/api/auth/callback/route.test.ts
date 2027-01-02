@@ -108,4 +108,12 @@ describe("GET /api/auth/callback, a staff login", () => {
     const db = await callback({ data: null });
     expect(db.builderFor("hosts", 1).insert).toHaveBeenCalled();
   });
+
+  it("creates no host row when the admin lookup fails", async () => {
+    h.getUser.mockResolvedValue({ data: { user: { id: "admin-1", email: "admin@example.com", user_metadata: {} } } });
+    const db = createSupabaseMock({ tables: { platform_admins: { error: { message: "timeout" } }, hosts: [{}, {}] } });
+    h.createServiceRoleClient.mockReturnValue(db);
+    await GET(makeRequest("/api/auth/callback", { method: "GET", searchParams: { code: "pkce-code" } }));
+    expect(db.calls.some((c) => c.table === "hosts")).toBe(false);
+  });
 });

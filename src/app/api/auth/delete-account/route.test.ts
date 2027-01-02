@@ -110,6 +110,42 @@ describe("DELETE /api/auth/delete-account", () => {
     expect(sc.auth.admin.deleteUser).not.toHaveBeenCalled();
   });
 
+  // 2027-01-01: the wallet and the invoices go with the host row, so deleting wiped the debt and its record.
+  it.each([
+    ["a wallet below zero", -250, [], 250],
+    ["an unpaid invoice", 400, [{ amount: 750 }], 750],
+    ["both", -250, [{ amount: 750 }, { amount: 2250 }], 3250],
+  ])("refuses a host who owes money: %s", async (_label, wallet_balance, invoices, amount) => {
+    const sc = mockClients({
+      hosts: { data: { id: "host-1", security_pin_hash: null, wallet_balance } },
+      invoices: { data: invoices },
+    });
+
+    const { status, body } = await del();
+    expect(status).toBe(409);
+    expect(body).toEqual({ error: "OWES_MONEY", amount });
+    expect(sc.builderFor("invoices").eq).toHaveBeenCalledWith("host_id", "host-1");
+    expect(sc.builderFor("invoices").in).toHaveBeenCalledWith("status", ["pending", "overdue"]);
+    expect(sc.calls.some((c) => c.table === "homestays")).toBe(false);
+    expect(sc.auth.admin.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("deletes nothing when the invoices cannot be read", async () => {
+    const sc = mockClients({
+      hosts: { data: { id: "host-1", security_pin_hash: null, wallet_balance: 0 } },
+      invoices: { error: { message: "db down" } },
+    });
+    expect((await del()).status).toBe(500);
+    expect(sc.auth.admin.deleteUser).not.toHaveBeenCalled();
+  });
+
+  // Unread, a host passed for a login with no homestay: it was deleted, leaving the host without one.
+  it("deletes nothing when the host cannot be read", async () => {
+    const sc = mockClients({ hosts: { data: null, error: { code: "57014", message: "timeout" } } });
+    expect((await del()).status).toBe(500);
+    expect(sc.auth.admin.deleteUser).not.toHaveBeenCalled();
+  });
+
   it("turns away a signed-out caller", async () => {
     h.createServerSupabaseClient.mockResolvedValue(createSupabaseMock({ user: null }));
     expect((await del()).status).toBe(401);

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { after } from "next/server";
 import { revalidateTag } from "next/cache";
 import { createServiceRoleClient } from "@/lib/supabase/server";
-import { sendHostCancellationLineNotification, sendHostCancellationSmsNotification, dispatchHostNotification, buildCancellationMessage } from "@/lib/notifications";
+import { sendHostCancellationLineNotification, sendHostCancellationSmsNotification, dispatchHostNotification, buildCancellationMessage, buildCancellationEmail } from "@/lib/notifications";
 import type { Booking, Homestay, Host, Room } from "@/types/database";
 import { logEvent, EventType } from "@/lib/history-log";
 import { cancelRedemptionForBooking } from "@/lib/promo-redemptions-server";
@@ -190,6 +190,7 @@ export async function POST(req: NextRequest) {
           () => sendHostCancellationLineNotification(details, reason),
           `แขกยกเลิกการจอง`,
           () => buildCancellationMessage(details, reason),
+          () => buildCancellationEmail(details, reason),
         );
       } catch (error) {
         console.error("[GuestCancel] Notification error (non-blocking):", error);

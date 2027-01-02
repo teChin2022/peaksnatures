@@ -2,6 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { createRateLimiter } from "@/lib/rate-limit";
+import { hostBlockStateFrom, HOST_BLOCK_COLUMNS, type HostBlockRow } from "@/lib/billing";
+import { isHostBlocked } from "@/lib/plan-expiry";
+import { isHostApproved } from "@/lib/public-host";
+import { guestBookingModeOf } from "@/lib/quick-booking";
+import { getDepositForMonth } from "@/lib/get-deposit";
+import type { Host } from "@/types/database";
 
 const holdRateLimit = createRateLimiter({ limit: 10, windowMs: 60_000, name: "bookings-hold" });
 
@@ -11,7 +17,13 @@ const holdSchema = z.object({
   check_out: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Invalid date format"),
   session_id: z.string().min(1, "Session ID is required"),
   guest_phone: z.string().trim().optional(),
+  // What the guest's page shows. Optional: a tab opened before these were sent still holds.
+  booking_mode: z.enum(["normal", "quick", "both"]).optional(),
+  payment_type: z.enum(["full", "deposit"]).optional(),
 });
+
+type HoldHost = HostBlockRow & Pick<Host, "status" | "guest_booking_mode" | "deposit_amount" | "deposit_by_month">;
+const refuse = (error: string, message: string) => NextResponse.json({ error, message }, { status: 403 });
 
 export async function POST(req: NextRequest) {
   try {
@@ -29,8 +41,29 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const { room_id, check_in, check_out, session_id, guest_phone } = parsed.data;
+    const { room_id, check_in, check_out, session_id, guest_phone, booking_mode, payment_type } = parsed.data;
     const supabase = createServiceRoleClient();
+
+    // The last step before the QR, so whatever the host has stopped or changed is refused here, before the
+    // guest pays. The booking routes rely on it: to them, a live hold means the checkout began earlier.
+    const { data: roomRow } = await supabase
+      .from("rooms")
+      .select(`homestays(host_id, hosts(${HOST_BLOCK_COLUMNS}, status, guest_booking_mode, deposit_amount, deposit_by_month))`)
+      .eq("id", room_id)
+      .single();
+    const homestay = (roomRow as unknown as { homestays: { host_id: string; hosts: HoldHost | null } | null } | null)?.homestays;
+    const host = homestay?.hosts;
+    if (host) {
+      if (!isHostApproved(host) || isHostBlocked(await hostBlockStateFrom(homestay.host_id, host, supabase))) {
+        return refuse("HOST_BLOCKED", "This homestay is not taking new bookings.");
+      }
+      if (booking_mode && booking_mode !== guestBookingModeOf(host)) {
+        return refuse("BOOKING_MODE_CHANGED", "This homestay has changed how it takes bookings.");
+      }
+      if (payment_type === "deposit" && getDepositForMonth(host, new Date(check_in)) <= 0) {
+        return refuse("DEPOSIT_OFF", "This homestay does not take a deposit for these dates.");
+      }
+    }
 
     const { data, error } = await supabase.rpc(
       "acquire_booking_hold" as never,

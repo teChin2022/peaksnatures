@@ -72,6 +72,12 @@ const HOST: {
   wallet_balance: 0,
 };
 
+/** What the cron issues when a 12-month term runs out. */
+const RENEWAL = {
+  id: "inv-renewal", amount: 15300, status: "overdue", paid_at: null as string | null,
+  period_start: "2026-08-01", period_end: "2027-07-31",
+};
+
 const slipFile = (name = "slip.jpg", type = "image/jpeg", bytes = 32) =>
   new File([new Uint8Array(bytes)], name, { type });
 
@@ -289,6 +295,27 @@ describe("POST /api/host/plan/activate", () => {
     });
   });
 
+  // The nightly run billed them for 12 months again and they want one.
+  it("sells another term over an unpaid renewal, which the RPC cancels with it", async () => {
+    const supabase = signIn(h, {
+      tables: {
+        hosts: { data: { ...HOST, plan_type: "fixed_rate", fixed_rate_term_ends_at: RENEWAL.period_end } },
+        ...noDuplicates(),
+        invoices: [{ data: [RENEWAL] }, { data: [] }],
+      },
+      rpc: { activate_fixed_rate_plan: { data: [{ invoice_id: "inv-new" }] } },
+    });
+    expect((await post({ term_months: "1" })).status).toBe(200);
+    expect(rpcArgs(supabase)).toMatchObject({ p_amount: 1500, p_period_start: "2026-08-01", p_period_end: "2026-08-31", p_term_months: 1 });
+
+    for (const cb of h.afterCallbacks) await cb();
+    expect(h.logEvent).toHaveBeenCalledWith(expect.objectContaining({
+      entityId: "inv-renewal",
+      eventType: "INVOICE_CANCELLED",
+      data: { host_id: "host-1", amount: 15300, period_start: "2026-08-01", period_end: "2027-07-31", replaced_by: "fixed_rate" },
+    }));
+  });
+
   // Refused before the EasySlip call: after it, the slip is spent and the
   // host's transfer would be stranded.
   describe("refusals that must not spend the slip", () => {
@@ -331,6 +358,33 @@ describe("POST /api/host/plan/activate", () => {
       const { status, body } = await readJson(await post());
       expect(status).toBe(402);
       expect(body).toEqual({ error: "Pay your open invoice before buying a new term." });
+      expect(h.callEasySlipV2).not.toHaveBeenCalled();
+      expect(supabase.rpc).not.toHaveBeenCalled();
+    });
+
+    it("refuses when the invoices cannot be read", async () => {
+      const supabase = signIn(h, {
+        tables: { hosts: { data: HOST }, ...noDuplicates(), invoices: { data: null, error: { message: "timeout" } } },
+      });
+      expect((await post()).status).toBe(500);
+      expect(h.callEasySlipV2).not.toHaveBeenCalled();
+      expect(supabase.rpc).not.toHaveBeenCalled();
+    });
+
+    // Issuing the renewal moved the term on, so the bill and the term end on the same day.
+    // It is a debt all the same once it was ever marked paid, or when it is another period's.
+    it.each([
+      ["was marked paid before", { paid_at: "2026-08-01T03:00:00Z" }],
+      ["is for an older period", { period_end: "2026-06-30" }],
+    ])("refuses a host whose unpaid invoice %s", async (_label, over) => {
+      const supabase = signIn(h, {
+        tables: {
+          hosts: { data: { ...HOST, plan_type: "fixed_rate", fixed_rate_term_ends_at: RENEWAL.period_end } },
+          ...noDuplicates(),
+          invoices: { data: [{ ...RENEWAL, ...over }] },
+        },
+      });
+      expect((await post()).status).toBe(402);
       expect(h.callEasySlipV2).not.toHaveBeenCalled();
       expect(supabase.rpc).not.toHaveBeenCalled();
     });

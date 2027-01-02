@@ -1,11 +1,9 @@
-import { NextRequest, NextResponse, after } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { createServiceRoleClient } from "@/lib/supabase/server";
-import { notifyAdminsNewHostRegistration } from "@/lib/notifications";
+import { ensureHostRecord } from "@/lib/ensure-host";
 import type { Database } from "@/types/database";
 import type { EmailOtpType } from "@supabase/supabase-js";
-import { logEvent, EventType } from "@/lib/history-log";
-import { isValidPhone } from "@/lib/utils";
 
 export async function GET(req: NextRequest) {
   const { searchParams, origin } = new URL(req.url);
@@ -61,81 +59,7 @@ export async function GET(req: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
 
-    if (user) {
-      const serviceClient = createServiceRoleClient();
-
-      // Skip host creation for platform admins
-      const { data: adminRecord } = await serviceClient
-        .from("platform_admins")
-        .select("id")
-        .eq("user_id", user.id)
-        .single();
-
-      // A staff login (migration 081) works for another host and must never get
-      // a host row of its own. If the lookup fails, create nothing: the user can
-      // retry, but a stray row would split the staff login from its host.
-      const { data: staffRow, error: staffError } = await serviceClient
-        .from("host_staff")
-        .select("id")
-        .eq("user_id", user.id)
-        .maybeSingle();
-      const mayBeStaff = !!staffRow || !!staffError;
-
-      if (!adminRecord && !mayBeStaff) {
-        // Create host record if it doesn't exist yet (first-time email verification)
-        const { data: existingHost } = await serviceClient
-          .from("hosts")
-          .select("id")
-          .eq("user_id", user.id)
-          .single();
-
-        if (!existingHost) {
-          const name =
-            user.user_metadata?.name || user.email?.split("@")[0] || "Host";
-          // user_metadata is client-writable (signUp can be called directly with the anon key), so re-check it.
-          const metaPhone = user.user_metadata?.phone;
-          const phone = typeof metaPhone === "string" && isValidPhone(metaPhone) ? metaPhone : null;
-          const { error: hostError } = await serviceClient
-            .from("hosts")
-            .insert({
-              user_id: user.id,
-              name,
-              email: user.email!,
-              phone,
-              promptpay_id: "",
-              status: "pending",
-              created_by: name,
-            } as never);
-
-          if (hostError) {
-            console.error("Host record creation error:", hostError);
-          } else {
-            // Log host registration in background
-            after(async () => {
-              await logEvent({
-                entityType: "host",
-                entityId: user.id,
-                eventType: EventType.HOST_REGISTERED,
-                actorType: "host",
-                actorId: user.id,
-                data: { name, email: user.email },
-                req,
-              });
-            });
-
-            // Notify platform admins about new registration
-            after(async () => {
-              await notifyAdminsNewHostRegistration({
-                hostName: name,
-                hostEmail: user.email!,
-                hostPhone: phone,
-                appUrl: origin,
-              }).catch((err) => console.error("[Admin Notify] Failed:", err));
-            });
-          }
-        }
-      }
-    }
+    if (user) await ensureHostRecord(createServiceRoleClient(), user, req);
 
     return response;
   }

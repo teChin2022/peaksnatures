@@ -1797,3 +1797,84 @@ test("nights the host has just closed are refused before the guest sees how to p
   await openCalendar(page);
   expect(bookingPosts(s)).toEqual([]);
 });
+
+// 2027-01-01: the same page, opened before the host's bookings stopped. The guest paid, and only then was refused.
+test.describe("a host whose bookings stopped while the page was open", () => {
+  test("is refused before the guest sees how to pay, and says so", async ({ page, context }) => {
+    const slug = requireSlug();
+    const s = await open(page, context, "normal");
+    await reachReview(page, slug);
+    s.respond("POST /api/bookings/hold", { status: 403, body: { error: "HOST_BLOCKED" } });
+    await page.getByRole("button", { name: T.booking.confirmProceed }).click();
+
+    await expect(page.getByText(T.booking.errorHostStopped)).toBeVisible();
+    await expect(page.locator('[data-checkout="open"]')).toHaveCount(0);
+    await expect(page.getByText(T.booking.amountToTransfer)).toHaveCount(0);
+    expect(bookingPosts(s)).toEqual([]);
+  });
+
+  // NORMAL_NOT_ENABLED (2027-01-02): the host now takes quick bookings only.
+  for (const reason of ["HOST_BLOCKED", "NORMAL_NOT_ENABLED"] as const) {
+    test(`leaves the slip unused when the hold is gone too, and tells the guest not to transfer again (${reason})`, async ({ page, context }) => {
+      const slug = requireSlug();
+      const s = await open(page, context, "normal");
+      s.respond("POST /api/verify-slip", { status: 403, body: { reason } });
+      await reachPayment(page, slug);
+      await page.locator('input[type="file"]').setInputFiles({ name: "slip.png", mimeType: "image/png", buffer: SLIP_PNG });
+      await page.getByRole("button", { name: T.booking.submitBooking }).click();
+
+      await expect(page.getByRole("alert").filter({ hasText: T.booking[`slipError${reason}`] })).toBeVisible();
+      await expect(page.getByTestId("paid-not-booked")).toHaveCount(0);
+      expect(bookingPosts(s)).toEqual([]);
+    });
+  }
+});
+
+// 2027-01-02: each of these was refused only after the guest had paid. Now the review says so, and they decide again.
+test.describe("something the host changed while the page was open", () => {
+  for (const [error, message] of [
+    ["BOOKING_MODE_CHANGED", T.booking.errorBookingModeNew],
+    ["DEPOSIT_OFF", T.booking.errorDepositOff],
+  ]) {
+    test(`keeps the guest on the review, before they see how to pay (${error})`, async ({ page, context }) => {
+      const slug = requireSlug();
+      const s = await open(page, context, "normal");
+      await reachReview(page, slug);
+      s.respond("POST /api/bookings/hold", { status: 403, body: { error } });
+      await page.getByRole("button", { name: T.booking.confirmProceed }).click();
+
+      await expect(page.getByText(message)).toBeVisible();
+      await expect(page.getByRole("button", { name: T.booking.confirmProceed })).toBeEnabled();
+      await expect(page.getByText(T.booking.amountToTransfer)).toHaveCount(0);
+      expect(s.calls.find((c) => c.method === "POST" && c.path === "/api/bookings/hold")?.body).toMatchObject({ booking_mode: "normal", payment_type: "full" });
+      expect(bookingPosts(s)).toEqual([]);
+    });
+  }
+
+  test("drops a promo code that stopped working, and holds nothing until the guest has seen the new price", async ({ page, context }) => {
+    const slug = requireSlug();
+    const s = await open(page, context, "normal");
+    let answer: object = { valid: true, code_id: "promo-e2e", code: "E2E", discount_type: "percentage", discount_value: 10 };
+    await page.route("**/api/promos/validate", (route) => route.fulfill({ json: answer }));
+    await reachReview(page, slug);
+    await page.goBack();
+    await page.getByRole("dialog").filter({ hasText: T.booking.leaveTitle }).getByRole("button", { name: T.booking.leaveBackToDetails }).click();
+    await expect(page.locator("#bk-name")).toBeVisible();
+    test.skip((await page.locator("#bk-promo").count()) === 0, "this homestay has promo codes turned off");
+    await page.locator("#bk-promo").fill("E2E");
+    await page.getByRole("button", { name: T.booking.promoApply, exact: true }).click();
+    await expect(page.locator('[data-sonner-toast][data-type="success"]').first()).toBeVisible();
+    await page.getByRole("button", { name: T.booking.continuePayment }).click();
+
+    answer = { valid: false, reason: "MAX_USES" };
+    const confirm = page.getByRole("button", { name: T.booking.confirmProceed });
+    const before = await confirm.innerText();
+    await confirm.click();
+
+    await expect(page.getByText(T.booking.errorPromoDropped.replace("{reason}", T.booking.promoErrorMAX_USES))).toBeVisible();
+    await expect(confirm).not.toHaveText(before);
+    await expect(page.getByText(T.booking.amountToTransfer)).toHaveCount(0);
+    expect(s.calls.filter((c) => c.method === "POST" && c.path === "/api/bookings/hold")).toEqual([]);
+    expect(bookingPosts(s)).toEqual([]);
+  });
+});

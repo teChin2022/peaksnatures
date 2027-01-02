@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "./route";
 import { SITE_URL } from "@/lib/seo";
-import { makeRequest, readJson } from "../../../../../test/helpers/request";
+import { makeRequest, readJson, uniqueIp } from "../../../../../test/helpers/request";
 
 const h = vi.hoisted(() => ({
   signUp: vi.fn(),
@@ -22,8 +22,8 @@ const body = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-const register = async (payload: Record<string, unknown>) =>
-  readJson(await POST(makeRequest("/api/auth/register", { body: payload })));
+const register = async (payload: Record<string, unknown>, ip = uniqueIp()) =>
+  readJson(await POST(makeRequest("/api/auth/register", { body: payload, ip })));
 
 beforeEach(() => {
   h.verifyTurnstileToken.mockResolvedValue("pass");
@@ -44,7 +44,7 @@ describe("POST /api/auth/register", () => {
 
   it("points the confirmation link at the app's own URL, whatever Origin the request claims", async () => {
     await readJson(
-      await POST(makeRequest("/api/auth/register", { body: body(), headers: { origin: "https://attacker.example" } })),
+      await POST(makeRequest("/api/auth/register", { body: body(), headers: { origin: "https://attacker.example" }, ip: uniqueIp() })),
     );
 
     expect(h.signUp).toHaveBeenCalledWith(
@@ -84,5 +84,20 @@ describe("POST /api/auth/register: password length", () => {
 
     expect(status).toBe(400);
     expect(h.signUp).not.toHaveBeenCalled();
+  });
+});
+
+// Every sign-up sends an email, and the CAPTCHA lets an empty token through on purpose.
+describe("POST /api/auth/register: too many from one address", () => {
+  it("refuses the sixth in a minute before signing up, and leaves other addresses alone", async () => {
+    const ip = uniqueIp();
+    for (let i = 0; i < 5; i++) {
+      expect((await register(body({ turnstileToken: "" }), ip)).status).toBe(200);
+    }
+    h.signUp.mockClear();
+
+    expect((await register(body({ turnstileToken: "" }), ip)).status).toBe(429);
+    expect(h.signUp).not.toHaveBeenCalled();
+    expect((await register(body())).status).toBe(200);
   });
 });

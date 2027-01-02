@@ -108,3 +108,66 @@ describe("host login: where it goes after signing in", () => {
     },
   );
 });
+
+describe("host login: a confirmation link that did not work", () => {
+  const alert = () => container.querySelector('[role="alert"]')?.textContent;
+  const sendAgain = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "magicLinkButton");
+
+  /** Submits the form; send-otp answers `code`, send-magic-link answers `linkOk`. */
+  async function submitRefused(code: string, linkOk = true) {
+    const fetchMock = vi.fn<(url: string, init: RequestInit) => Promise<unknown>>(async (url) =>
+      url === "/api/auth/send-otp"
+        ? { ok: false, status: 401, json: async () => ({ error: code }) }
+        : { ok: linkOk, status: linkOk ? 200 : 500, json: async () => ({ success: linkOk }) },
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    await act(async () => root.render(createElement(LoginPage)));
+    await type("email", "host@example.com");
+    await type("password", "secret123");
+    await act(async () => {
+      container.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    return fetchMock;
+  }
+
+  // The callback sends every dead link here; the page used to say nothing.
+  it("says so when the link failed, and only then", async () => {
+    await act(async () => root.render(createElement(LoginPage)));
+    expect(alert()).toBeUndefined();
+
+    act(() => root.unmount());
+    root = createRoot(container);
+    h.query = "error=auth_failed";
+    await act(async () => root.render(createElement(LoginPage)));
+    expect(alert()).toBe("errorLinkFailed");
+  });
+
+  it("offers a new link to an unconfirmed email, and says it was sent", async () => {
+    const fetchMock = await submitRefused("EMAIL_NOT_CONFIRMED");
+    expect(alert()).toBe("errorEmailNotConfirmed");
+
+    await act(async () => sendAgain()!.click());
+
+    const [url, init] = fetchMock.mock.calls.at(-1)!;
+    expect(url).toBe("/api/auth/send-magic-link");
+    expect(JSON.parse(init.body as string)).toEqual({ email: "host@example.com" });
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("magicLinkSent");
+    expect(alert()).toBeUndefined();
+    expect(sendAgain()).toBeUndefined();
+  });
+
+  it("keeps the offer when sending fails, so the host can try again", async () => {
+    await submitRefused("EMAIL_NOT_CONFIRMED", false);
+    await act(async () => sendAgain()!.click());
+
+    expect(alert()).toBe("errorGeneric");
+    expect(sendAgain()).toBeDefined();
+  });
+
+  // Offering it here would tell a stranger which emails have an account (F-19).
+  it("offers nothing on a wrong email or password", async () => {
+    await submitRefused("INVALID_CREDENTIALS");
+    expect(alert()).toBe("errorInvalidCredentials");
+    expect(sendAgain()).toBeUndefined();
+  });
+});

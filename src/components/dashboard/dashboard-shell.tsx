@@ -39,7 +39,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
   const [accountEmail, setAccountEmail] = useState<string | null>(null);
   // Staff cannot open billing, so they get a plain notice when guests cannot book.
   const [staffBlocked, setStaffBlocked] = useState(false);
-  // Commission owner: guests refused because the wallet stayed negative (isHostBlocked).
+  // Commission owner: guests refused because the wallet stayed at ฿0 or less (isHostBlocked).
   const [walletBlocked, setWalletBlocked] = useState(false);
 
   useEffect(() => {
@@ -171,7 +171,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
               <div className="flex-1 min-w-0">
                 <p className="text-sm font-medium text-amber-800">{t("graceTitle")}</p>
                 <p className="text-sm text-amber-800 mt-0.5">
-                  {t("graceDesc", { days: expiryInfo.graceDaysRemaining ?? 0 })}
+                  {t("graceDesc")}
                 </p>
               </div>
               {/* Button asChild: one control, not a button inside a link (two tab stops). */}
@@ -209,7 +209,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
           </div>
         )}
 
-        {/* Commission owner: the wallet stayed negative past the grace days. */}
+        {/* Commission owner: the wallet stayed at ฿0 or less past the day to top it up. */}
         {!saysWhatIsOwed && role === "owner" && walletBlocked && (
           <div className="mx-4 sm:mx-6 lg:mx-8 mt-4">
             <div role="status" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 flex items-center gap-3 max-sm:flex-wrap">

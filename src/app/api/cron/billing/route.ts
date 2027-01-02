@@ -9,10 +9,13 @@ import {
   processBillingRetryQueue,
 } from "@/lib/billing";
 import { cronBillingDates } from "./dates";
+import { freePlanMessage } from "./free-plan";
 import { chargeGuestAiUsage } from "./guest-ai";
 import { lapsedInvoiceMessage, lapsedTermInvoice, termExpiryMessage } from "./lapsed";
+import { chargeMissedCommissions } from "./missed-commissions";
 import { LOW_WALLET_THRESHOLD } from "@/lib/wallet-thresholds";
-import { GRACE_PERIOD_DAYS } from "@/lib/plan-expiry";
+import { billingTodayStr } from "@/lib/billing-dates";
+import { walletBlockNotice } from "@/lib/wallet-block";
 import { sendSms, notifyHostAlert } from "@/lib/notifications";
 import { fmtDateStr } from "@/lib/format-date";
 import type { Host, PlatformBillingConfig } from "@/types/database";
@@ -59,11 +62,13 @@ async function runWithConcurrency<T>(
 /**
  * GET /api/cron/billing
  * Daily cron job (triggered by Vercel Cron via GET).
- * - Every day: send SMS 3 days before free plan expiry, send SMS on expiry day,
- *   send SMS 5 days after expiry (grace period reminder), remind fixed-rate
+ * - Every day: tell free hosts their plan is ending, and when bookings have
+ *   stopped (see ./free-plan), remind fixed-rate
  *   hosts 2 days before an invoice is due, mark past-due invoices overdue and
  *   alert those hosts that bookings have stopped, warn commission hosts whose
- *   wallet dipped below LOW_WALLET_THRESHOLD, apply pending plan switches
+ *   wallet dipped below LOW_WALLET_THRESHOLD or is about to stop bookings (see
+ *   lib/wallet-block), charge commissions that were missed (see
+ *   ./missed-commissions), apply pending plan switches
  *   whose effective date has arrived, and bill fixed-rate hosts whose term has
  *   run out (see ./lapsed — this used to happen on the 1st only), and charge
  *   finished days of guest AI replies to host wallets (see ./guest-ai).
@@ -89,88 +94,61 @@ export async function GET(req: NextRequest) {
       results.retryQueue = { error: err instanceof Error ? err.message : String(err) };
     }
 
+    // After the queue: a refund it has just paid back is charged again at the new price.
+    try {
+      results.missed_commissions = await chargeMissedCommissions(supabase);
+    } catch (err) {
+      console.error("[Cron] Missed commission check failed:", err);
+      results.missed_commissions = { error: err instanceof Error ? err.message : String(err) };
+    }
+
     const config = await getBillingConfig();
     if (!config) {
       return NextResponse.json({ error: "Billing config not found" }, { status: 500 });
     }
 
     // Every date this run works from, derived once off the Bangkok billing
-    // calendar. ago5Days/ago5DaysNext bound the grace-period reminder to hosts
-    // whose plan expired exactly 5 days ago.
+    // calendar.
     const dates = cronBillingDates();
     const {
       todayDate,
       today,
       tomorrow: tomorrowStr,
-      in3Days,
       in3DaysNext,
       in7Days,
       in7DaysNext,
-      ago5Days,
-      ago5DaysNext,
+      freeStoppedDay,
       dueWarnDay,
       dueInFiveDays,
       isFirstOfMonth,
     } = dates;
 
     // ============================================================
-    // DAILY: Send SMS 3 days before free plan expiry
+    // DAILY: Free plans — three days before the end, on the last day, and once
+    // bookings have stopped (see ./free-plan)
     // ============================================================
-    const { data: expiringIn3DaysHosts } = await supabase
+    const { data: freeHosts } = await supabase
       .from("hosts")
-      .select("id, name, phone")
+      .select("id, name, phone, email, notification_preference, line_channel_access_token, line_user_id, plan_free_expires_at")
       .eq("plan_type", "free")
-      .not("plan_free_expires_at", "is", null)
-      .gte("plan_free_expires_at", in3Days + "T00:00:00Z")
-      .lt("plan_free_expires_at", in3DaysNext + "T00:00:00Z");
+      .gte("plan_free_expires_at", freeStoppedDay + "T00:00:00+07:00")
+      .lt("plan_free_expires_at", in3DaysNext + "T00:00:00+07:00");
 
-    let preExpiryNotifications = 0;
+    let freePlanNotifications = 0;
     await runWithConcurrency(
-      (expiringIn3DaysHosts || []) as { id: string; name: string; phone: string | null }[],
+      (freeHosts || []) as (HostAlertRow & { plan_free_expires_at: string })[],
       10,
       async (host) => {
-        if (!host.phone) return;
+        const message = freePlanMessage(host.plan_free_expires_at, dates);
+        if (!message) return;
         try {
-          const result = await sendSms(
-            host.phone,
-            `แพลนฟรีของคุณจะหมดอายุใน 3 วัน กรุณาเข้าระบบเพื่อเปลี่ยนแพลน`,
-          );
-          if (result.success) preExpiryNotifications++;
+          const result = await notifyHostAlert(host, message.sms, message.subject, "choosePlan", message.text);
+          if (result.success) freePlanNotifications++;
         } catch (err) {
-          console.error("[Cron] Pre-expiry SMS error for host:", host.id, err);
-        }
-      },
-    );
-    results.pre_expiry_notifications = preExpiryNotifications;
-
-    // ============================================================
-    // DAILY: Check free plan expiry (already expired) — send SMS
-    // ============================================================
-    const { data: expiredFreeHosts } = await supabase
-      .from("hosts")
-      .select("id, name, phone")
-      .eq("plan_type", "free")
-      .not("plan_free_expires_at", "is", null)
-      .lt("plan_free_expires_at", tomorrowStr + "T00:00:00Z")
-      .gte("plan_free_expires_at", today + "T00:00:00Z");
-
-    let expiryNotifications = 0;
-    await runWithConcurrency(
-      (expiredFreeHosts || []) as { id: string; name: string; phone: string | null }[],
-      10,
-      async (host) => {
-        if (host.phone) {
-          try {
-            const result = await sendSms(
-              host.phone,
-              `แพลนฟรีหมดอายุแล้ว กรุณาเข้าระบบเพื่อเปลี่ยนแพลน`,
-            );
-            if (result.success) expiryNotifications++;
-          } catch (err) {
-            console.error("[Cron] Expiry SMS error for host:", host.id, err);
-          }
+          console.error("[Cron] Free plan alert error for host:", host.id, err);
         }
 
+        if (billingTodayStr(new Date(host.plan_free_expires_at)) !== today) return;
         await logEvent({
           entityType: "host",
           entityId: host.id,
@@ -181,38 +159,7 @@ export async function GET(req: NextRequest) {
         });
       },
     );
-    results.expiry_notifications = expiryNotifications;
-
-    // ============================================================
-    // DAILY: Grace period reminder — 5 days after expiry (2 days before block)
-    // ============================================================
-    const graceDaysLeft = GRACE_PERIOD_DAYS - 5; // = 2
-    const { data: graceReminderHosts } = await supabase
-      .from("hosts")
-      .select("id, name, phone")
-      .eq("plan_type", "free")
-      .not("plan_free_expires_at", "is", null)
-      .gte("plan_free_expires_at", ago5Days + "T00:00:00Z")
-      .lt("plan_free_expires_at", ago5DaysNext + "T00:00:00Z");
-
-    let graceNotifications = 0;
-    await runWithConcurrency(
-      (graceReminderHosts || []) as { id: string; name: string; phone: string | null }[],
-      10,
-      async (host) => {
-        if (!host.phone) return;
-        try {
-          const result = await sendSms(
-            host.phone,
-            `แพลนฟรีของคุณหมดอายุแล้ว การจองจะถูกระงับใน ${graceDaysLeft} วัน กรุณาเข้าระบบเพื่อเปลี่ยนแพลน`,
-          );
-          if (result.success) graceNotifications++;
-        } catch (err) {
-          console.error("[Cron] Grace reminder SMS error for host:", host.id, err);
-        }
-      },
-    );
-    results.grace_notifications = graceNotifications;
+    results.free_plan_notifications = freePlanNotifications;
 
     // ============================================================
     // DAILY: 7 days before fixed_rate term ends — pre-expiry alert (LINE/SMS/email)
@@ -236,6 +183,7 @@ export async function GET(req: NextRequest) {
             host,
             termExpiryMessage(dates),
             "แพลน Fixed Rate ใกล้หมดอายุ",
+            "choosePlan",
           );
           if (result.success) termExpiryPreNotifications++;
         } catch (err) {
@@ -266,6 +214,7 @@ export async function GET(req: NextRequest) {
             host,
             `แพลน Fixed Rate หมดอายุแล้ว ระบบจะออกใบแจ้งหนี้ต่ออายุให้อัตโนมัติ`,
             "แพลน Fixed Rate หมดอายุแล้ว",
+            "choosePlan",
           );
           if (result.success) termExpiryNotifications++;
         } catch (err) {
@@ -304,6 +253,7 @@ export async function GET(req: NextRequest) {
               host,
               `ใบแจ้งหนี้ครบกำหนดชำระใน 2 วัน (${fmtDateStr(dueWarnDay, "d MMM", "th")}) หากเกินกำหนด การจองใหม่จะถูกระงับ`,
               "ใบแจ้งหนี้ใกล้ครบกำหนด",
+              "payInvoice",
             );
             if (result.success) frDueSoonNotifications++;
           } catch (err) {
@@ -368,6 +318,7 @@ export async function GET(req: NextRequest) {
               host,
               `ใบแจ้งหนี้เกินกำหนด การจองใหม่ถูกระงับแล้ว กรุณาชำระเงินเพื่อเปิดรับการจองอีกครั้ง`,
               "การจองถูกระงับ",
+              "payInvoice",
             );
             if (result.success) frBlockedNotifications++;
           } catch (err) {
@@ -381,16 +332,16 @@ export async function GET(req: NextRequest) {
     // ============================================================
     // DAILY: Low wallet balance warning for commission hosts
     // Fires once per dip below LOW_WALLET_THRESHOLD, well before the balance
-    // goes negative. Hosts already negative are skipped — notifyNegativeBalance
-    // (fired at deduction time) owns those, and two overlapping warnings about
-    // the same wallet would just be noise.
+    // reaches ฿0. Hosts at ฿0 or less are skipped: the alert at deduction time and
+    // the wallet notice below own those, and two overlapping warnings about the
+    // same wallet would just be noise.
     // ============================================================
     const { data: lowWalletHosts } = await supabase
       .from("hosts")
       .select("id, name, phone, email, notification_preference, line_channel_access_token, line_user_id, wallet_balance")
       .eq("plan_type", "commission")
       .eq("status", "approved")
-      .gte("wallet_balance", 0)
+      .gt("wallet_balance", 0)
       .lt("wallet_balance", LOW_WALLET_THRESHOLD)
       .is("wallet_low_notified_at", null);
 
@@ -404,6 +355,7 @@ export async function GET(req: NextRequest) {
             host,
             `ยอดเงินในกระเป๋าเหลือ ฿${host.wallet_balance.toLocaleString()} กรุณาเติมเงินเพื่อไม่ให้การจองสะดุด`,
             "ยอดเงินเหลือน้อย",
+            "topUp",
           );
           // Only stamp on a successful send, so a failed delivery retries tomorrow.
           if (!result.success) return;
@@ -438,6 +390,31 @@ export async function GET(req: NextRequest) {
       .not("wallet_low_notified_at", "is", null)
       .select("id");
     results.low_wallet_rearmed = (rearmedHosts as unknown[] | null)?.length ?? 0;
+
+    // ============================================================
+    // DAILY: Commission wallets at ฿0 or less — on the last day to top up, and once
+    // bookings have stopped (see lib/wallet-block).
+    // ============================================================
+    const { data: emptyWalletHosts } = await supabase
+      .from("hosts")
+      .select("id, name, phone, email, notification_preference, line_channel_access_token, line_user_id, wallet_balance, wallet_credit_limit, wallet_negative_since")
+      .eq("plan_type", "commission")
+      .eq("status", "approved")
+      .lte("wallet_balance", 0)
+      .not("wallet_negative_since", "is", null);
+
+    let walletBlockNotifications = 0;
+    await runWithConcurrency(
+      (emptyWalletHosts || []) as (HostAlertRow & { wallet_balance: number; wallet_credit_limit: number | null; wallet_negative_since: string })[],
+      10,
+      async (host) => {
+        const notice = walletBlockNotice(host, dates);
+        if (!notice) return;
+        const result = await notifyHostAlert(host, notice.sms, notice.subject, "topUp", notice.text);
+        if (result.success) walletBlockNotifications++;
+      },
+    );
+    results.wallet_block_notifications = walletBlockNotifications;
 
     // ============================================================
     // DAILY: Apply pending plan switches whose effective date has arrived

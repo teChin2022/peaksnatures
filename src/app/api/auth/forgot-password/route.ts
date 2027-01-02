@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createServerClient } from "@supabase/ssr";
 import type { Database } from "@/types/database";
+import { createRateLimiter } from "@/lib/rate-limit";
 import { verifyTurnstileToken } from "@/lib/turnstile";
 import { SITE_URL } from "@/lib/seo";
+
+const forgotPasswordRateLimit = createRateLimiter({ limit: 5, windowMs: 60_000, name: "forgot-password" });
 
 const forgotPasswordSchema = z.object({
   email: z.string().email("Invalid email"),
@@ -11,6 +14,9 @@ const forgotPasswordSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const rateLimited = await forgotPasswordRateLimit.check(req);
+  if (rateLimited) return rateLimited;
+
   try {
     const body = await req.json();
     const parsed = forgotPasswordSchema.safeParse(body);

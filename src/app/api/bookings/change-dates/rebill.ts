@@ -38,8 +38,11 @@ export async function rebillAfterDateChange(
   // nothing on any other plan, so after a switch to Fixed Rate this pair
   // refunded the fee and never took it back. The fee was earned when the
   // booking was confirmed, so off Commission it stays as charged.
-  if (planType === "commission") {
-    await refundCommission(booking.id);
+  //
+  // And only for a booking that paid a fee: one made while the host was on Free
+  // or Fixed Rate owed none, and moving it must not charge it in full. If the
+  // old fee could not be given back yet, the cron does both steps tonight.
+  if (planType === "commission" && (await refundCommission(booking.id)) === "done") {
     await deductCommission(booking.id);
   }
 }

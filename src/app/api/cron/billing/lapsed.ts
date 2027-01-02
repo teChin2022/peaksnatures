@@ -63,7 +63,7 @@ export function lapsedInvoiceMessage(
     invoice.due_date === dates.today
       ? ` หากไม่ชำระ การจองใหม่จะถูกระงับตั้งแต่ ${fmtDateStr(dates.tomorrow, "d MMM", "th")}`
       : "";
-  return `ใบแจ้งหนี้${title} ฿${invoice.amount.toLocaleString()} ครบกำหนดชำระภายใน ${dueLabel}${blockNote} กรุณาเข้าระบบเพื่อชำระเงิน`;
+  return `ใบแจ้งหนี้${title} ฿${invoice.amount.toLocaleString()} ครบกำหนดชำระภายใน ${dueLabel}${blockNote} กรุณาเข้าระบบเพื่อชำระเงิน หรือเปลี่ยนเป็นแพลนค่าคอมมิชชั่น`;
 }
 
 /**

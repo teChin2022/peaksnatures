@@ -298,7 +298,7 @@ function History({ detail, tab }: { detail: AdminHostDetail; tab: Tab }) {
         {detail.invoices.map((i) => (
           <li key={i.id} className={PAID_ROW}>
             <What title={period(i.period_start, i.period_end)} note={i.status === "paid" && i.paid_at ? `Paid ${shortDay(dayOf(i.paid_at))}` : `Due ${shortDay(i.due_date)}`} />
-            <StatusBadge status={isInvoiceBlocking(i) ? "overdue" : i.status} className="justify-self-start" />
+            <StatusBadge status={isInvoiceBlocking(i) ? "overdue" : i.status} tone={i.status === "cancelled" ? "muted" : undefined} className="justify-self-start" />
             <span className={MONEY}>{fmtTHB(i.amount)}</span>
           </li>
         ))}

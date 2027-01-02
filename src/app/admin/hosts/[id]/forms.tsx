@@ -179,6 +179,11 @@ export function PlanForm({ host, config, saving, onSave, onCancel }: FormProps<P
       {plan === "commission" && (
         <p className={cn("mt-1.5", HINT)}>Each booking takes its rate from the wallet, which holds {fmtNetTHB(host.wallet_balance ?? 0)} now.</p>
       )}
+      {plan === "commission" && host.plan_type !== "commission" && (host.wallet_balance ?? 0) <= -(host.wallet_credit_limit ?? 0) && (
+        <p className="mt-2.5 rounded-[10px] border border-amber-200 bg-amber-50 px-3 py-2.5 text-amber-800 lining-nums">
+          Guests can book today and tomorrow. After that bookings stop, unless the wallet is topped up first.
+        </p>
+      )}
       {plan === "fixed_rate" && midTerm && (
         <p className={cn("mt-1.5", HINT)}>
           The {host.fixed_rate_term_months === 1 ? "monthly term" : termLabel(host.fixed_rate_term_months)} keeps running to {fullDay(host.fixed_rate_term_ends_at!)}. Nothing is billed.

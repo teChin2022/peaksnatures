@@ -337,7 +337,7 @@ describe("POST /api/guest-ai", () => {
     const claim = sc.builderFor("host_ai_settings", 1);
     expect(claim.update).toHaveBeenCalledWith({ wallet_low_notified_at: expect.any(String) });
     expect(claim.or).toHaveBeenCalledWith(expect.stringContaining("wallet_low_notified_at.is.null"));
-    expect(h.notifyHostAlert).toHaveBeenCalledWith(expect.objectContaining({ line_user_id: "U" }), expect.stringContaining("เติมเงิน"), expect.any(String));
+    expect(h.notifyHostAlert).toHaveBeenCalledWith(expect.objectContaining({ line_user_id: "U" }), expect.stringContaining("เติมเงิน"), expect.any(String), "topUp");
   });
 
   it("does not notify again within a day", async () => {

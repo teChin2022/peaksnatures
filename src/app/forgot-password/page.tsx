@@ -13,6 +13,7 @@ import { isValidEmail } from "@/lib/utils";
 
 export default function ForgotPasswordPage() {
   const t = useTranslations("auth");
+  const tc = useTranslations("common");
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -49,6 +50,8 @@ export default function ForgotPasswordPage() {
       if (!res.ok) {
         if (res.status === 403) {
           setError(t("errorCaptcha"));
+        } else if (res.status === 429) {
+          setError(tc("errorTooManyRequests"));
         } else {
           setError(t("errorGeneric"));
         }
