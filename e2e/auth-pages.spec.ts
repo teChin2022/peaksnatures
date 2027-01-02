@@ -69,3 +69,24 @@ test("an unconfirmed email can be sent the link again", async ({ page, context }
   await expect(main.getByRole("alert")).toHaveCount(0);
   expect(sent).toEqual([{ email: "host@example.com" }]);
 });
+
+// The rate limiter's 429 used to read as a general failure, which invites another try at once.
+for (const path of ["/register", "/forgot-password"]) {
+  test(`${path} says to wait when there were too many requests`, async ({ page, context }) => {
+    session = await startSession(page, context);
+    await page.route(`**/api/auth${path}`, (route) => route.fulfill({ status: 429, json: { error: "Too many requests. Please try again later." } }));
+    await page.goto(path);
+    await page.waitForFunction(() => (window as { __turnstilePassed?: boolean }).__turnstilePassed === true);
+    const main = page.getByRole("main");
+    await main.locator("#email").fill("host@example.com");
+    if (path === "/register") {
+      await main.locator("#name").fill("Somchai");
+      await main.locator("#phone").fill("0812345678");
+      await main.locator("#password").fill("Not_a_real_1");
+      await main.locator("#confirmPassword").fill("Not_a_real_1");
+      await main.getByRole("checkbox").check();
+    }
+    await main.locator("button[type=submit]").click();
+    await expect(main.getByText(T.common.errorTooManyRequests)).toBeVisible();
+  });
+}

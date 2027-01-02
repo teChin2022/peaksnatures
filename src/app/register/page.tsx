@@ -14,6 +14,7 @@ import { isValidEmail, isValidPhone, sanitizePhoneInput } from "@/lib/utils";
 
 export default function RegisterPage() {
   const t = useTranslations("auth");
+  const tc = useTranslations("common");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
@@ -98,6 +99,8 @@ export default function RegisterPage() {
         // "already registered" case to show here any more.
         if (res.status === 403) {
           setError(t("errorCaptcha"));
+        } else if (res.status === 429) {
+          setError(tc("errorTooManyRequests"));
         } else {
           setError(t(data.error === "REGISTRATION_FAILED" ? "errorRegistration" : "errorGeneric"));
         }
