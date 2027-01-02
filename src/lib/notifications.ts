@@ -1180,7 +1180,7 @@ export async function sendHostApprovalEmail(hostEmail: string, hostName: string)
 
     const appUrl = process.env.NEXT_PUBLIC_APP_URL || "";
 
-    await resend.emails.send({
+    const { error } = await resend.emails.send({
       from: fromEmail,
       to: hostEmail,
       subject: "บัญชีโฮสต์ของคุณได้รับการอนุมัติแล้ว – Peaksnature",
@@ -1203,6 +1203,11 @@ export async function sendHostApprovalEmail(hostEmail: string, hostName: string)
         </div>
       `,
     });
+    // Resend reports a refusal here; it does not throw.
+    if (error) {
+      console.error("[Email] Approval email refused:", JSON.stringify(error));
+      return { success: false, error };
+    }
     return { success: true };
   } catch (error) {
     console.error("[Email] Approval email error:", error);

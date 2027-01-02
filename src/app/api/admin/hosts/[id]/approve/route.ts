@@ -82,8 +82,10 @@ export async function PATCH(
       });
     });
 
-    sendHostApprovalEmail(hostRow.email, hostRow.name).catch((err) =>
-      console.error("[Admin Approve] email error:", err)
+    after(() =>
+      sendHostApprovalEmail(hostRow.email, hostRow.name).catch((err) =>
+        console.error("[Admin Approve] email error:", err)
+      )
     );
 
     return NextResponse.json({ id, status: "approved" });

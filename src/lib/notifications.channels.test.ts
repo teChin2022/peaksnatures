@@ -163,7 +163,6 @@ describeGuestEmail(
   "sendHostApprovalEmail",
   () => sendHostApprovalEmail("new@host.com", "Somchai"),
   "new@host.com",
-  false,
 );
 describeGuestEmail(
   "sendHostRejectionEmail",

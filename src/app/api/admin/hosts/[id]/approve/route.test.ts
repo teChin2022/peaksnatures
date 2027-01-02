@@ -71,15 +71,21 @@ describe("PATCH /api/admin/hosts/[id]/approve", () => {
     });
   });
 
-  it("emails the host the good news", async () => {
+  // Sent outside after(), the server could stop once it had answered, with the
+  // email half sent. It is the only notice the host gets.
+  it("emails the host the good news, in after() so the server waits for it", async () => {
     await patch();
+    expect(h.sendHostApprovalEmail).not.toHaveBeenCalled();
+
+    await runAfter();
     expect(h.sendHostApprovalEmail).toHaveBeenCalledWith("somchai@example.com", "Somchai");
   });
 
   it("still approves when the welcome email fails", async () => {
     h.sendHostApprovalEmail.mockRejectedValue(new Error("resend down"));
     expect((await patch()).status).toBe(200);
-    await vi.waitFor(() => expect(console.error).toHaveBeenCalled());
+    await runAfter();
+    expect(console.error).toHaveBeenCalled();
   });
 
   it("records who approved the host", async () => {
