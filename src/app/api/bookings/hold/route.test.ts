@@ -70,6 +70,46 @@ describe("POST /api/bookings/hold", () => {
     expect(supabase.rpc).toHaveBeenCalledWith("acquire_booking_hold", expect.objectContaining({ p_guest_phone: null }));
   });
 
+  // 2027-01-01: nothing checked this before the QR, so a page opened before the stop could still take a payment.
+  describe("a host whose bookings are stopped", () => {
+    const roomOf = (host: object) => ({
+      tables: {
+        rooms: {
+          data: {
+            homestays: {
+              host_id: "host-1",
+              hosts: { plan_type: "free", plan_free_expires_at: null, wallet_balance: 0, wallet_credit_limit: null, wallet_negative_since: null, ...host },
+            },
+          },
+        },
+      },
+      rpc: { acquire_booking_hold: { data: HOLD_ID } },
+    });
+
+    it("is refused before anything is held", async () => {
+      const supabase = mockClient(roomOf({ plan_free_expires_at: "2020-01-01" }));
+      await expect(readJson(await acquire(body()))).resolves.toEqual({
+        status: 403,
+        body: { error: "HOST_BLOCKED", message: "This homestay is not taking new bookings." },
+      });
+      expect(supabase.builderFor("rooms").eq).toHaveBeenCalledWith("id", ROOM_ID);
+      expect(supabase.rpc).not.toHaveBeenCalled();
+    });
+
+    it("is refused for an unpaid invoice on Fixed Rate too", async () => {
+      const options = roomOf({ plan_type: "fixed_rate" });
+      mockClient({ ...options, tables: { ...options.tables, invoices: { data: [{ id: "inv-1" }] } } });
+      expect((await acquire(body())).status).toBe(403);
+    });
+
+    it("does not stop a host in good standing, or a guest when the host cannot be read", async () => {
+      mockClient(roomOf({}));
+      expect((await acquire(body())).status).toBe(200);
+      mockClient({ tables: { rooms: { error: { message: "timeout" } } }, rpc: { acquire_booking_hold: { data: HOLD_ID } } });
+      expect((await acquire(body())).status).toBe(200);
+    });
+  });
+
   it.each([
     ["a missing room", { room_id: undefined }],
     ["a non-uuid room", { room_id: "not-a-uuid" }],

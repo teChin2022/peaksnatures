@@ -614,8 +614,8 @@ describe("placing a quick booking", () => {
 
 // 2026-12-27: a page opened before the host closed the nights let the guest pay for them, then refused the booking.
 describe("when the nights cannot be held for payment", () => {
-  const refuseHold = async (error: string) => {
-    responses["POST /api/bookings/hold"] = () => json({ error }, 409);
+  const refuseHold = async (error: string, status = 409) => {
+    responses["POST /api/bookings/hold"] = () => json({ error }, status);
     await renderForm("normal");
     await toDetails();
     await fillDetails();
@@ -626,6 +626,15 @@ describe("when the nights cannot be held for payment", () => {
   it("sends the guest back to the dates, and reads the closed nights again, when the host has closed them", async () => {
     await refuseHold("DATES_BLOCKED");
     await vi.waitFor(() => expect(h.toastError).toHaveBeenCalledWith("errorDatesUnavailable"));
+    await vi.waitFor(() => expect(checkoutState()).toBe("closed"));
+    expect(h.refresh).toHaveBeenCalledTimes(1);
+    expect(text()).not.toContain("amountToTransfer");
+  });
+
+  // 2027-01-01: the same page, opened before the host's bookings stopped.
+  it("says the homestay has stopped taking bookings, and never shows how to pay", async () => {
+    await refuseHold("HOST_BLOCKED", 403);
+    await vi.waitFor(() => expect(h.toastError).toHaveBeenCalledWith("errorHostStopped"));
     await vi.waitFor(() => expect(checkoutState()).toBe("closed"));
     expect(h.refresh).toHaveBeenCalledTimes(1);
     expect(text()).not.toContain("amountToTransfer");
@@ -650,6 +659,7 @@ describe("when the server turns a quick booking down", () => {
     ["the host closed quick booking", 403, "QUICK_NOT_ENABLED", "errorBookingModeChanged"],
     ["the house now takes fewer guests", 400, "GUEST_LIMIT", "errorGuestLimit"],
     ["Turnstile rejected the token", 403, "TURNSTILE_FAILED", "errorVerification"],
+    ["the host's bookings have stopped", 403, "HOST_BLOCKED", "errorHostStopped"],
     ["the rate limiter", 429, undefined, "errorTooManyRequests"],
   ])("explains %s, and keeps the guest on the payment step", async (_label, status, code, message) => {
     await renderForm("quick");
@@ -1050,6 +1060,8 @@ describe("when the 10-minute hold runs out on the payment step", () => {
     // The server needs this session's id to keep its hold, and nothing let go of it before the booking was made.
     const sent = (key: string) => calls.findIndex((c) => `${c.method} ${c.url}` === key);
     expect(calls[sent("POST /api/verify-slip")].body!.session_id).toBe(calls[sent("POST /api/bookings/hold")].body!.session_id);
+    // And the homestay, to refuse the slip before EasySlip once its bookings have stopped.
+    expect(calls[sent("POST /api/verify-slip")].body!.homestay_id).toBe(HOMESTAY.id);
     const released = sent("DELETE /api/bookings/hold");
     expect(released === -1 || released > sent("POST /api/bookings")).toBe(true);
   }, 15_000);

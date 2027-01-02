@@ -822,6 +822,11 @@ export function BookingSection({
           }
         } else if (failure.status === 429) {
           toast.error(t("errorTooManyRequests"));
+        } else if (failure.payload?.error === "HOST_BLOCKED") {
+          toast.error(t("errorHostStopped"));
+          // The page then sends the guest to the homestay's own page, which says it takes no bookings.
+          router.refresh();
+          setStep("dates");
         } else {
           toast.error(t("errorGeneric"));
         }
@@ -1014,6 +1019,7 @@ export function BookingSection({
     else if (code === "QUICK_NOT_ENABLED" || code === "NORMAL_NOT_ENABLED") toast.error(t("errorBookingModeChanged"));
     else if (code === "GUEST_LIMIT") toast.error(t("errorGuestLimit"));
     else if (code === "TURNSTILE_FAILED") toast.error(t("errorVerification"));
+    else if (code === "HOST_BLOCKED") toast.error(t("errorHostStopped"));
     else if (res.status === 429) toast.error(t("errorTooManyRequests"));
     else return false;
     return true;
@@ -1148,6 +1154,8 @@ export function BookingSection({
       }
       // Keeps this guest's hold from running out while the slip is checked.
       verifyForm.append("session_id", uploadSessionId);
+      // So a homestay that has stopped taking bookings never uses up the guest's slip.
+      verifyForm.append("homestay_id", homestay.id);
 
       const verifyRes = await fetch("/api/verify-slip", {
         method: "POST",

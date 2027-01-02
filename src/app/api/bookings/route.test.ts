@@ -364,7 +364,28 @@ describe("POST /api/bookings", () => {
 
       await expect(readJson(await post(body()))).resolves.toEqual({
         status: 403,
-        body: { error: "This homestay is temporarily unavailable for new bookings" },
+        body: { error: "This homestay is temporarily unavailable for new bookings", code: "HOST_BLOCKED" },
+      });
+    });
+
+    // 2027-01-01: a guest who reached the QR before the stop transferred, and only then was refused.
+    describe("when the guest was already paying", () => {
+      const held = { room_id: ROOM_ID, check_in: "2026-01-12", check_out: "2026-01-14" };
+
+      it("books and confirms the stay their live hold covers", async () => {
+        h.isHostBlocked.mockReturnValue(true);
+        const supabase = mockClient({ tables: tables({ booking_holds: { data: [held] } }) });
+        expect((await post(body({ session_id: "session-abc" }))).status).toBe(201);
+        expect(supabase.builderFor("booking_holds").eq).toHaveBeenCalledWith("session_id", "session-abc");
+        expect(supabase.rpc).toHaveBeenCalledWith("create_booking_atomic", expect.objectContaining({ p_status: "confirmed" }));
+      });
+
+      it("refuses, without using the slip, when the hold is for other nights", async () => {
+        h.isHostBlocked.mockReturnValue(true);
+        const supabase = mockClient({ tables: tables({ booking_holds: { data: [{ ...held, check_out: "2026-01-13" }] } }) });
+        expect((await post(body({ session_id: "session-abc" }))).status).toBe(403);
+        expect(supabase.rpc).not.toHaveBeenCalled();
+        expect(h.claimVerifiedSlip).not.toHaveBeenCalled();
       });
     });
 

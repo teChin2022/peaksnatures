@@ -130,6 +130,44 @@ describe("POST /api/verify-slip", () => {
     expect(supabase.calls.some((c) => c.table === "booking_holds")).toBe(false);
   });
 
+  // 2027-01-01: EasySlip calls a checked slip a duplicate forever, so a slip for a booking
+  // that will be refused must never reach it.
+  describe("a checkout at a homestay whose bookings are stopped", () => {
+    const HOMESTAY_ID = "11111111-1111-4111-8111-111111111111";
+    const checkout = { session_id: "session-abc", homestay_id: HOMESTAY_ID };
+    const standing = (plan_free_expires_at: string | null, holds: object[] = []) => ({
+      ...noDuplicates(),
+      homestays: { data: { host_id: "host-1", hosts: { plan_type: "free", plan_free_expires_at, wallet_balance: 0, wallet_credit_limit: null, wallet_negative_since: null } } },
+      // The first call extends the hold, the second reads it.
+      booking_holds: [{}, { data: holds }],
+    });
+
+    it("refuses before EasySlip sees the slip when the guest holds nothing any more", async () => {
+      const supabase = mockClient({ tables: standing("2020-01-01") });
+      await expect(readJson(await post(checkout))).resolves.toEqual({
+        status: 403,
+        body: { error: "This homestay is not taking new bookings.", reason: "HOST_BLOCKED" },
+      });
+      expect(supabase.builderFor("homestays").eq).toHaveBeenCalledWith("id", HOMESTAY_ID);
+      expect(callEasySlipV2).not.toHaveBeenCalled();
+      expect(supabase.storage.upload).not.toHaveBeenCalled();
+    });
+
+    it("checks the slip of a guest whose hold is still live: their booking will be taken", async () => {
+      mockClient({ tables: standing("2020-01-01", [{ id: "hold-1" }]) });
+      await expect(readJson(await post(checkout))).resolves.toMatchObject({ status: 200, body: { verified: true } });
+    });
+
+    it("checks slips as before for a host in good standing, and for a balance, which names no homestay", async () => {
+      mockClient({ tables: standing(null) });
+      expect((await post(checkout)).status).toBe(200);
+
+      const supabase = mockClient({ tables: standing("2020-01-01") });
+      expect((await post()).status).toBe(200);
+      expect(supabase.calls.some((c) => c.table === "homestays")).toBe(false);
+    });
+  });
+
   it("records nothing for a slip EasySlip flags as reused", async () => {
     const supabase = mockClient();
     callEasySlipV2.mockResolvedValue(easySlipSuccess({ isDuplicate: true }));

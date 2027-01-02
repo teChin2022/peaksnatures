@@ -117,12 +117,13 @@ const homestay = (mode: string | undefined, deposit = 0) => ({
 });
 
 /** `lookup` is the waiting-bookings check a quick request makes first. */
-function mockClient(mode: string | undefined, lookup?: QueryResponse, deposit = 0) {
+function mockClient(mode: string | undefined, lookup?: QueryResponse, deposit = 0, heldRooms: string[] = []) {
   const supabase = createSupabaseMock({
     tables: {
       homestays: { data: homestay(mode, deposit) },
       bookings: lookup ? [lookup, { data: MEMBERS }] : { data: MEMBERS },
       booking_groups: { data: { id: GROUP_ID } },
+      booking_holds: { data: heldRooms.map(item) },
     },
     rpc: { create_booking_group_atomic: { data: GROUP_ID } },
   });
@@ -293,9 +294,21 @@ describe("POST /api/bookings/group", () => {
       const supabase = mockClient("normal");
       await expect(readJson(await post(body()))).resolves.toEqual({
         status: 403,
-        body: { error: "This homestay is temporarily unavailable for new bookings" },
+        body: { error: "This homestay is temporarily unavailable for new bookings", code: "HOST_BLOCKED" },
       });
       expect(supabase.rpc).not.toHaveBeenCalled();
+    });
+
+    // 2027-01-01: a guest who reached the QR before the stop transferred, and only then was refused.
+    it.each([
+      ["books the cart when live holds cover every house", [ROOM_A, ROOM_B], 201],
+      ["refuses the cart when one house is not held", [ROOM_A], 403],
+    ])("once the host is stopped, %s", async (_label, heldRooms, status) => {
+      h.isHostBlocked.mockReturnValue(true);
+      const supabase = mockClient("normal", undefined, 0, heldRooms);
+      expect((await post(body({ session_id: "session-abc" }))).status).toBe(status);
+      expect(supabase.builderFor("booking_holds").eq).toHaveBeenCalledWith("session_id", "session-abc");
+      expect(supabase.rpc).toHaveBeenCalledTimes(status === 201 ? 1 : 0);
     });
   });
 

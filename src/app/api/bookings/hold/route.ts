@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { createRateLimiter } from "@/lib/rate-limit";
+import { hostBlockStateFrom, HOST_BLOCK_COLUMNS, type HostBlockRow } from "@/lib/billing";
+import { isHostBlocked } from "@/lib/plan-expiry";
 
 const holdRateLimit = createRateLimiter({ limit: 10, windowMs: 60_000, name: "bookings-hold" });
 
@@ -31,6 +33,21 @@ export async function POST(req: NextRequest) {
 
     const { room_id, check_in, check_out, session_id, guest_phone } = parsed.data;
     const supabase = createServiceRoleClient();
+
+    // The last step before the QR, so a host whose bookings are stopped is refused here, before the
+    // guest pays. The booking routes rely on it: to them, a live hold means the checkout began earlier.
+    const { data: roomRow } = await supabase
+      .from("rooms")
+      .select(`homestays(host_id, hosts(${HOST_BLOCK_COLUMNS}))`)
+      .eq("id", room_id)
+      .single();
+    const homestay = (roomRow as unknown as { homestays: { host_id: string; hosts: HostBlockRow | null } | null } | null)?.homestays;
+    if (homestay?.hosts && isHostBlocked(await hostBlockStateFrom(homestay.host_id, homestay.hosts, supabase))) {
+      return NextResponse.json(
+        { error: "HOST_BLOCKED", message: "This homestay is not taking new bookings." },
+        { status: 403 }
+      );
+    }
 
     const { data, error } = await supabase.rpc(
       "acquire_booking_hold" as never,

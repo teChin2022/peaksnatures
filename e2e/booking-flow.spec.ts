@@ -1797,3 +1797,32 @@ test("nights the host has just closed are refused before the guest sees how to p
   await openCalendar(page);
   expect(bookingPosts(s)).toEqual([]);
 });
+
+// 2027-01-01: the same page, opened before the host's bookings stopped. The guest paid, and only then was refused.
+test.describe("a host whose bookings stopped while the page was open", () => {
+  test("is refused before the guest sees how to pay, and says so", async ({ page, context }) => {
+    const slug = requireSlug();
+    const s = await open(page, context, "normal");
+    await reachReview(page, slug);
+    s.respond("POST /api/bookings/hold", { status: 403, body: { error: "HOST_BLOCKED" } });
+    await page.getByRole("button", { name: T.booking.confirmProceed }).click();
+
+    await expect(page.getByText(T.booking.errorHostStopped)).toBeVisible();
+    await expect(page.locator('[data-checkout="open"]')).toHaveCount(0);
+    await expect(page.getByText(T.booking.amountToTransfer)).toHaveCount(0);
+    expect(bookingPosts(s)).toEqual([]);
+  });
+
+  test("leaves the slip unused when the hold is gone too, and tells the guest not to transfer again", async ({ page, context }) => {
+    const slug = requireSlug();
+    const s = await open(page, context, "normal");
+    s.respond("POST /api/verify-slip", { status: 403, body: { reason: "HOST_BLOCKED" } });
+    await reachPayment(page, slug);
+    await page.locator('input[type="file"]').setInputFiles({ name: "slip.png", mimeType: "image/png", buffer: SLIP_PNG });
+    await page.getByRole("button", { name: T.booking.submitBooking }).click();
+
+    await expect(page.getByRole("alert").filter({ hasText: T.booking.slipErrorHOST_BLOCKED })).toBeVisible();
+    await expect(page.getByTestId("paid-not-booked")).toHaveCount(0);
+    expect(bookingPosts(s)).toEqual([]);
+  });
+});

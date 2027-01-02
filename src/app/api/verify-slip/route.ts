@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { createServiceRoleClient } from "@/lib/supabase/server";
 import { createRateLimiter } from "@/lib/rate-limit";
 import {
@@ -11,6 +12,8 @@ import {
   MAX_SLIP_AGE_MS,
 } from "@/lib/easyslip";
 import { recordVerifiedSlip } from "@/lib/verified-slips";
+import { hostBlockStateFrom, HOST_BLOCK_COLUMNS, type HostBlockRow } from "@/lib/billing";
+import { isHostBlocked } from "@/lib/plan-expiry";
 
 /**
  * Must exceed EASYSLIP_TOTAL_BUDGET_MS (45s) in src/lib/easyslip.ts. With no
@@ -91,8 +94,14 @@ export async function POST(req: NextRequest) {
     const slipHash = await computeSlipHash(fileBuffer);
     tHash = Date.now() - t0;
 
-    // Cross-table duplicate slip check
-    const [bk, grp, dc, inv, wtx] = await Promise.all([
+    // Only a new booking's checkout names its homestay: a balance or a date change is for a booking already made.
+    const homestayId = z.string().uuid().safeParse(formData.get("homestay_id"));
+
+    // Cross-table duplicate slip check, and whether the homestay is still taking bookings
+    const [{ data: homestayRow }, bk, grp, dc, inv, wtx] = await Promise.all([
+      homestayId.success
+        ? supabase.from("homestays").select(`host_id, hosts(${HOST_BLOCK_COLUMNS})`).eq("id", homestayId.data).single()
+        : Promise.resolve({ data: null }),
       supabase.from("bookings").select("id").eq("payment_slip_hash", slipHash).limit(1),
       supabase.from("booking_groups").select("id").eq("payment_slip_hash", slipHash).limit(1),
       supabase.from("date_change_requests").select("id").eq("slip_hash", slipHash).limit(1),
@@ -130,6 +139,24 @@ export async function POST(req: NextRequest) {
         .gt("expires_at", new Date(now).toISOString())
         .lt("expires_at", checkedBy);
       if (holdError) console.error("[Verify Slip] keeping the hold failed (non-fatal):", holdError);
+    }
+
+    // Bookings stopped and no live hold: the booking routes will refuse this guest (holdsStays), and
+    // EasySlip calls any slip it has checked a duplicate forever. Refuse while the slip is still unused.
+    const homestay = homestayRow as unknown as { host_id: string; hosts: HostBlockRow | null } | null;
+    if (homestay?.hosts && isHostBlocked(await hostBlockStateFrom(homestay.host_id, homestay.hosts, supabase))) {
+      const { data: liveHolds, error: liveError } = await supabase
+        .from("booking_holds")
+        .select("id")
+        .eq("session_id", typeof sessionId === "string" ? sessionId : "")
+        .gt("expires_at", new Date().toISOString())
+        .limit(1);
+      if (!liveError && !(liveHolds as unknown[] | null)?.length) {
+        return NextResponse.json(
+          { error: "This homestay is not taking new bookings.", reason: "HOST_BLOCKED" },
+          { status: 403 }
+        );
+      }
     }
 
     // Upload slip to temporary storage (will be moved to booking path after booking creation)

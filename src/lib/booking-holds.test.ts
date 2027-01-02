@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { guestClaim } from "./booking-holds";
+import { describe, expect, it, vi } from "vitest";
+import { guestClaim, holdsStays } from "./booking-holds";
 import { createSupabaseMock, type QueryResponse } from "../../test/helpers/supabase";
 
 const client = (over: Record<string, QueryResponse> = {}) =>
@@ -54,5 +54,47 @@ describe("guestClaim", () => {
 
   it("throws when the bookings cannot be read", async () => {
     await expect(claim(client({ booking_holds: { count: 1 }, bookings: { error: { message: "timeout" } } }))).rejects.toMatchObject({ message: "timeout" });
+  });
+});
+
+// 2027-01-01: a guest already paying when the host's bookings stopped transferred, then was refused.
+describe("holdsStays", () => {
+  const stay = (room_id: string, over: object = {}) => ({ room_id, check_in: "2027-01-12", check_out: "2027-01-14", ...over });
+  const holds = (data: object[], stays = [stay("room-a"), stay("room-b")], session: string | undefined = "session-abc") => {
+    const supabase = createSupabaseMock({ tables: { booking_holds: { data } } });
+    return { supabase, held: holdsStays(supabase as never, session, stays) };
+  };
+
+  it("is true when this session's live holds cover every house, and reads only those", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-02T17:05:00Z") });
+    try {
+      const { supabase, held } = holds([stay("room-b"), stay("room-a")]);
+      await expect(held).resolves.toBe(true);
+      const read = supabase.builderFor("booking_holds");
+      expect(read.eq).toHaveBeenCalledWith("session_id", "session-abc");
+      expect(read.gt).toHaveBeenCalledWith("expires_at", "2027-01-02T17:05:00.000Z");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["no hold is live", []],
+    ["one house of the cart is not held", [stay("room-a")]],
+    ["the hold is for other nights", [stay("room-a"), stay("room-b", { check_out: "2027-01-15" })]],
+  ])("is false when %s", async (_label, data) => {
+    await expect(holds(data).held).resolves.toBe(false);
+  });
+
+  it("is false without a session, and reads nothing", async () => {
+    const supabase = createSupabaseMock();
+    await expect(holdsStays(supabase as never, undefined, [stay("room-a")])).resolves.toBe(false);
+    expect(supabase.calls).toEqual([]);
+  });
+
+  it("counts a failed read as held: the guest may have paid", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const supabase = createSupabaseMock({ tables: { booking_holds: { error: { message: "timeout" } } } });
+    await expect(holdsStays(supabase as never, "session-abc", [stay("room-a")])).resolves.toBe(true);
   });
 });

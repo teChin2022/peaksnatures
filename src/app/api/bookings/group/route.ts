@@ -23,6 +23,7 @@ import { deductCommission } from "@/lib/billing";
 import { claimVerifiedSlip, releaseVerifiedSlip } from "@/lib/verified-slips";
 import { guestSlipPath } from "@/lib/slip-path";
 import { isHostApproved } from "@/lib/public-host";
+import { holdsStays } from "@/lib/booking-holds";
 import { guardGuestBookingMode, quickBookingRateLimit } from "../guest-quick";
 import { computeCommissionAmount, computePromoDiscount, evaluatePromoCode } from "@/lib/promo-codes";
 
@@ -164,16 +165,17 @@ export async function POST(req: NextRequest) {
         { status: 403 }
       );
     }
-    // Soft-block check (expired plan / overdue invoice / overdrawn wallet)
+    // Soft-block check (expired plan / overdue invoice / overdrawn wallet).
+    // A guest already at the QR when that happened may have paid: their live holds still book.
     if (homestayRow.host_id) {
       const [{ isHostBlocked }, { getHostBlockState }] = await Promise.all([
         import("@/lib/plan-expiry"),
         import("@/lib/billing"),
       ]);
       const blockState = await getHostBlockState(homestayRow.host_id);
-      if (blockState && isHostBlocked(blockState)) {
+      if (blockState && isHostBlocked(blockState) && !(await holdsStays(supabase, data.session_id, data.items))) {
         return NextResponse.json(
-          { error: "This homestay is temporarily unavailable for new bookings" },
+          { error: "This homestay is temporarily unavailable for new bookings", code: "HOST_BLOCKED" },
           { status: 403 },
         );
       }
